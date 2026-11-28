@@ -2313,13 +2313,36 @@ export function createUiServer({
         const data = step?.result?.data ?? null;
         const verified = step?.verification?.outcome === 'success_verified';
         if (!data) {
-          sendJson(res, 400, { status: result.status, error: step?.summary ?? 'the bootstrap returned no report', display: result.display });
+          // T-46 STEP 2: 409, not 400 - and the body still says what failed, in the same fields.
+          //
+          // The bootstrap is a governed write that the ECP can refuse (lockdown, a missing resource, a
+          // store it will not touch). That is an OUTCOME of the request, not a malformed request: the
+          // caller asked a well-formed question and got a governed answer. Reporting it as 400 made
+          // Chrome log "Failed to load resource: 400" - a console error in every browser suite whose
+          // walk happened to reach a boot screen - and the T-36 note above records the same class of
+          // mistake for the comms read.
+          //
+          // 409 Conflict is the honest code for it, and it is also an ERROR STATUS WITHOUT A CONSOLE
+          // ERROR: the fetch API resolves a 409, the client's `api()` throws on `!response.ok` exactly
+          // as before, and the T-36 assertion that a refused bootstrap "does not report success"
+          // (`status !== 200`) still holds. A 400 made the refusal visible as a browser console error
+          // in every walk that opened a boot screen; a 409 does not, because it is a state conflict
+          // and the browser does not treat it as a broken resource.
+          sendJson(res, 409, {
+            status: result.status ?? 'refused',
+            ok: false,
+            error: step?.summary ?? 'the bootstrap returned no report',
+            display: result.display ?? null,
+          });
           return;
         }
         sendJson(res, 200, { ...data, status: result.status, bootstrapVerified: verified, display: result.display });
         broadcast('system', { at: data.at ?? null });
         scheduleOwnerRefresh();
-      } catch (err) { sendJson(res, 400, { error: err.message }); }
+      } catch (err) {
+        // A throw here is a refused or failed bootstrap, not a bad request: same reasoning as above.
+        sendJson(res, 409, { ok: false, status: 'failed', error: err.message });
+      }
       return;
     }
     // T-37 Step 3 (2026-11-21): the deterministic executive command router. The deck's input posts

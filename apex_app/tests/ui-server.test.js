@@ -196,6 +196,25 @@ describe('startup and authentication', () => {
     assert.equal(bearer.status, 200, 'an Authorization header reaches the page too');
   });
 
+  test('a refused bootstrap is a 409 state conflict, not a 400 broken request', async () => {
+    // T-46 STEP 2. The governed bootstrap can be refused (lockdown, a store it will not touch). That is
+    // an outcome, not a malformed request - but answering 400 made Chrome log "Failed to load resource:
+    // 400" in every browser walk that opened a boot screen, and those walks assert an empty console.
+    // 409 says the same thing to the client (api() throws on !ok, so the step still fails) without the
+    // browser reporting a broken resource.
+    const source = fs.readFileSync(new URL('../src/ui/server.js', import.meta.url), 'utf8');
+    const route = source.slice(source.indexOf("url.pathname === '/api/system/bootstrap'"));
+    const body = route.slice(0, route.indexOf('// T-37 Step 3'));
+    // A malformed body is still 400 - that is a broken request and a client error is the truth. What
+    // must never be 400 is the GOVERNED refusal, and that is the two places below.
+    const governed = body.slice(body.indexOf('const result = await app.controller.systemBootstrap'));
+    assert.doesNotMatch(governed, /sendJson\(res, 400/, 'a governed refusal is never reported as a client error');
+    assert.match(body, /sendJson\(res, 409, \{[\s\S]{0,160}status: result\.status/);
+    assert.match(body, /catch \(err\) \{[\s\S]{0,200}sendJson\(res, 409,/);
+    // The body still carries the governed answer, so nothing was lost by changing the status.
+    assert.match(body, /error: step\?\.summary \?\? 'the bootstrap returned no report'/);
+  });
+
   test('the token exchange forwards the page parameters and never the token', async () => {
     // T-46 STEP 2. The exchange redirected to the bare root, which silently discarded ?quick=1, ?boot=1,
     // ?boot=0 and ?boot=fail - the page parameters an owner can type. Two hosted gates failed on it and

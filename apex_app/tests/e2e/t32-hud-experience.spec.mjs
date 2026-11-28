@@ -308,9 +308,15 @@ let handle = null;
 let idleHandle = null;
 let browser = null;
 
-async function openDeck(page, viewport) {
+// T-46 STEP 2 (2026-11-19): `query` is new, and it exists because the boot sequence is per session.
+// The first traversal of this page shows a transient overlay with a focusable Skip button; a reload in
+// the same session does not. A Tab order is deterministic only if nothing transient is in it, so the
+// sweep asks for the fast path (?quick=1) instead of racing the overlay. The product's behaviour is
+// unchanged and the rest of the walk still uses the ordinary URL.
+async function openDeck(page, viewport, query = '') {
   if (viewport) await page.setViewportSize({ width: viewport.width, height: viewport.height });
-  await page.goto(`${handle.base}/?token=${encodeURIComponent(handle.token)}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+  const suffix = query ? `${query}&token=${encodeURIComponent(handle.token)}` : `?token=${encodeURIComponent(handle.token)}`;
+  await page.goto(`${handle.base}/${suffix}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
   await page.waitForSelector('#main-content', { timeout: 20_000 });
   await page.waitForFunction(() => {
     const boot = document.getElementById('boot');
@@ -532,7 +538,8 @@ test.describe('T-32 HUD experience', () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await context.newPage();
     const sweepOnce = async () => {
-      await openDeck(page);
+      // ?quick=1: no transient boot overlay, so the two sweeps see the same page. See openDeck.
+      await openDeck(page, null, '?quick=1');
       const stops = [];
       for (let index = 0; index < 14; index += 1) {
         await page.keyboard.press('Tab');
