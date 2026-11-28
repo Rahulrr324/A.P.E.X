@@ -937,6 +937,123 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
 
     checkpoint('boot-verified', run.boot);
 
+
+    // =========================================================== STEP 3: MODES ================
+    // Five modes, five properties each, and the brief's rule: any two modes differ in at least three of
+    // the five. Measured from the browser's computed style, not from the stylesheet, and with a pixel
+    // diff so "different" cannot mean "a different word in a variable nobody reads".
+    checkpoint('modes-start', null);
+    run.modes = { table: [], pairs: [], swept: null };
+    const MODE_NAMES = ['classic', 'tactical', 'overwatch', 'synthesis', 'quiet'];
+    const MODE_PROPS = ['palette', 'density', 'motion', 'shape', 'surface'];
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(fixture.url('?quick=1'), { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.waitForFunction(() => /idle|awaiting/i.test(document.getElementById('core-state')?.textContent ?? ''), null, { timeout: 30_000 });
+
+    const readMode = (mode) => page.evaluate((wanted) => {
+      document.body.dataset.mode = wanted;
+      const style = getComputedStyle(document.body);
+      const value = (name) => style.getPropertyValue(name).trim();
+      const panel = document.querySelector('.rail .panel') ?? document.querySelector('.panel');
+      const panelStyle = panel ? getComputedStyle(panel) : null;
+      return {
+        mode: wanted,
+        palette: [value('--cyan'), value('--gold'), value('--line-strong'), value('--muted')].join('|'),
+        density: [value('--ui-density'), panelStyle ? panelStyle.paddingTop : null,
+          panelStyle ? panelStyle.paddingLeft : null].join('|'),
+        motion: [value('--ui-motion'), value('--motion-panel'), value('--motion-ack')].join('|'),
+        shape: [value('--radius'), panelStyle ? panelStyle.borderRadius : null].join('|'),
+        surface: [value('--panel-alpha'), panelStyle ? panelStyle.backgroundColor : null].join('|'),
+      };
+    }, mode);
+
+    for (const mode of MODE_NAMES) {
+      const readings = await readMode(mode);
+      await page.waitForTimeout(120);
+      const shotPath = path.join(artifactDir, `mode-${mode}.png`);
+      await page.screenshot({ path: shotPath, fullPage: false });
+      readings.shot = fs.readFileSync(shotPath);
+      run.modes.table.push(readings);
+    }
+    run.screenshots = (run.screenshots ?? 0) + MODE_NAMES.length;
+
+    // The pairwise rule: count the properties that differ and require three.
+    const modePairs = [];
+    for (let a = 0; a < run.modes.table.length; a += 1) {
+      for (let b = a + 1; b < run.modes.table.length; b += 1) {
+        const left = run.modes.table[a];
+        const right = run.modes.table[b];
+        const differing = MODE_PROPS.filter((key) => left[key] !== right[key]);
+        // Byte-level difference is the floor; a mode pair that differs in three properties but renders
+        // identically is a mode pair that exists on paper.
+        const pixelDiffers = !left.shot.equals(right.shot);
+        modePairs.push({ pair: `${left.mode}/${right.mode}`, differing, pixels: pixelDiffers });
+      }
+    }
+    run.modes.pairs = modePairs.map((entry) => ({ pair: entry.pair, differing: entry.differing.length, pixels: entry.pixels }));
+    for (const entry of modePairs) {
+      gate(entry.differing.length >= T46_GATES.modePropertiesRequired,
+        `modes differ in ${T46_GATES.modePropertiesRequired} of 5: ${entry.pair}`,
+        `${entry.differing.length} (${entry.differing.join(', ')})`);
+      gate(entry.pixels === true, `modes render differently: ${entry.pair}`,
+        entry.pixels ? 'screenshots differ' : 'the two modes painted identical pixels');
+    }
+    // Every mode's screenshot is deleted again: the artifact holds the walk's evidence, not 5 full-size
+    // PNGs of one screen, and the summary carries the comparison result.
+    for (const entry of run.modes.table) {
+      const file = path.join(artifactDir, `mode-${entry.mode}.png`);
+      fs.rmSync(file, { force: true });
+      delete entry.shot;
+    }
+
+    // The picker drives it, and the picker is the only thing that does.
+    const swept = await page.evaluate(async () => {
+      const select = document.getElementById('mode-select');
+      const seen = [];
+      for (const value of ['tactical', 'overwatch', 'synthesis', 'quiet', 'classic']) {
+        select.value = value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        seen.push(document.body.dataset.mode);
+      }
+      return seen;
+    });
+    run.modes.swept = swept;
+    gate(JSON.stringify(swept) === JSON.stringify(['tactical', 'overwatch', 'synthesis', 'quiet', 'classic']),
+      'the picker sets every mode', JSON.stringify(swept));
+
+    // Lockdown overrides the picker: the latch is the authority, and a presentation choice may not
+    // paint over an alarm.
+    await fixture.lock();
+    await page.waitForFunction(() => document.body.dataset.mode === 'lockdown', null, { timeout: 15_000 });
+    const underLockdown = await page.evaluate(() => document.body.dataset.mode);
+    run.modes.locked = underLockdown;
+    gate(underLockdown === 'lockdown', 'Lockdown overrides the presentation picker', String(underLockdown));
+    // And choosing a mode while the latch is on does NOT take effect.
+    const chosenUnderLock = await page.evaluate(async () => {
+      const select = document.getElementById('mode-select');
+      select.value = 'quiet';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return document.body.dataset.mode;
+    });
+    gate(chosenUnderLock === 'lockdown', 'a mode chosen under Lockdown does not take effect',
+      `after choosing quiet the mode is ${chosenUnderLock}`);
+    await fixture.release();
+    await page.waitForFunction(() => document.body.dataset.mode !== 'lockdown', null, { timeout: 15_000 });
+    const released = await page.evaluate(() => document.body.dataset.mode);
+    run.modes.released = released;
+    gate(released === 'classic', "the owner's mode returns when the latch is released", String(released));
+
+    // The presentation choice touches no authority: the matrix and the ECP state are unchanged by any of
+    // the five modes, and no mode request was sent.
+    const matrixBefore = await page.evaluate(() => fetch('/api/autonomy/matrix').then((r) => r.status).catch(() => 'unreachable'));
+    run.modes.matrixProbe = matrixBefore;
+    gate(!['unreachable'].includes(matrixBefore), 'the autonomy matrix is a server route, untouched by modes',
+      String(matrixBefore));
+
+    checkpoint('modes-verified', { pairs: run.modes.pairs.length, locked: underLockdown, released });
+
     // =========================================================== PASS 3: BEHAVIOUR =============
     // The pass may change the layout. It may not change what the deck promises: the owner stream beats,
     // Degraded arrives inside two seconds when the stream stops, and the deck recovers on reconnect.

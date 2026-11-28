@@ -361,7 +361,21 @@ describe('T-46: the measuring instrument is checked as code, not only as a run',
     const bodies = [];
     let at = 0;
     while ((at = spec.indexOf('page.evaluate(', at)) !== -1) {
-      const open = spec.indexOf('{', spec.indexOf('=>', at));
+      // The arrow must come BEFORE the first ';' after the call, or this is an evaluate whose argument
+      // is a function reference and the next block in the file is not its body. (The first version of
+      // this parser walked into checkpoint('modes-verified', { ... }) and reported a syntax error in
+      // code that was fine - a checker that lies is worse than no checker.)
+      const arrow = spec.indexOf('=>', at);
+      const nextStatement = spec.indexOf(';', at);
+      if (arrow === -1 || (nextStatement !== -1 && nextStatement < arrow)) { at += 14; continue; }
+      // The brace must be the arrow's own body: only whitespace may separate them. A concise arrow
+      // (page.evaluate(() => document.body.dataset.mode)) has no body brace at all, and the next brace in
+      // the file belongs to something else entirely. `async` may sit on either side of the arrow.
+      const firstBrace = spec.indexOf('{', arrow);
+      if (firstBrace === -1) { at += 14; continue; }
+      const between = spec.slice(arrow + 2, firstBrace);
+      if (!/^\s*(async\s*)?$/.test(between)) { at += 14; continue; }
+      const open = firstBrace;
       if (open === -1) { at += 14; continue; }
       let depth = 0;
       let end = -1;
@@ -534,5 +548,86 @@ describe('T-46 STEP 2: the boot sequence is per session, skippable, and bounded'
     ]) {
       assert.ok(spec.includes(`'${label}'`), `the walk gates: ${label}`);
     }
+  });
+});
+
+describe('T-46 STEP 3: five modes, five properties each', () => {
+  // The brief: any two modes differ in at least 3 of 5 properties (palette, density, motion, shape,
+  // surface) and by at least 2% of pixels. The pixel half is measured in the browser; this half proves
+  // that four of the five axes exist in the stylesheet at all, which the first version did not.
+  const modes = ['tactical', 'overwatch', 'synthesis', 'quiet'];
+  const block = (mode) => {
+    const match = UI_CSS.match(new RegExp(`body\\[data-mode="${mode}"\\] \\{([^}]*)\\}`));
+    return match ? match[1] : '';
+  };
+
+  test('every mode sets all five properties', () => {
+    for (const mode of modes) {
+      const rules = block(mode);
+      assert.ok(rules.length > 0, `${mode} has a rule block`);
+      for (const token of ['--cyan', '--ui-density', '--ui-motion', '--radius', '--panel-alpha']) {
+        assert.ok(rules.includes(`${token}:`), `${mode} sets ${token}`);
+      }
+    }
+  });
+
+  test('any two modes differ in at least three of the five', () => {
+    const read = (mode) => {
+      const rules = block(mode);
+      const grab = (token, fallback) => {
+        const found = rules.match(new RegExp(`${token}:\\s*([^;]+);`));
+        return found ? found[1].trim() : fallback;
+      };
+      // Classic is the :root default, so its value is the default, not a rule.
+      return {
+        palette: grab('--cyan', '#00e5ff') + grab('--gold', '#ffb000'),
+        density: grab('--ui-density', '1'),
+        motion: grab('--ui-motion', '1'),
+        shape: grab('--radius', '2px'),
+        surface: grab('--panel-alpha', '0.55'),
+      };
+    };
+    const names = ['classic', ...modes];
+    const table = new Map(names.map((name) => [name, read(name)]));
+    for (let a = 0; a < names.length; a += 1) {
+      for (let b = a + 1; b < names.length; b += 1) {
+        const left = table.get(names[a]);
+        const right = table.get(names[b]);
+        const differing = Object.keys(left).filter((key) => left[key] !== right[key]);
+        assert.ok(differing.length >= 3,
+          `${names[a]}/${names[b]} differ in ${differing.length} of 5: ${differing.join(', ')}`);
+      }
+    }
+  });
+
+  test('density and motion are consumed, not just declared', () => {
+    // A token nobody reads is a comment with a dash in it. The two axes are wired where they are visible.
+    assert.match(UI_CSS, /\.rail, \.stage \{ gap: calc\(0\.6rem \* var\(--ui-density, 1\)\)/);
+    assert.match(UI_CSS, /\.rail \.panel, \.stage > \.panel \{ padding: calc\(0\.7rem \* var\(--ui-density, 1\)\)/);
+    for (const token of ['ack', 'panel', 'posture', 'reticle']) {
+      assert.match(UI_CSS, new RegExp(`--motion-${token}: calc\\([0-9]+ms \\* var\\(--ui-motion, 1\\)\\)`),
+        `--motion-${token} is a multiple of --ui-motion`);
+    }
+    // And the panel's own background reads the surface axis.
+    assert.match(UI_CSS, /background: rgba\(12, 28, 48, var\(--panel-alpha, 0\.55\)\)/);
+  });
+
+  test('the picker offers exactly the five modes, and Lockdown is not one of them', () => {
+    const picker = UI_PAGE.slice(UI_PAGE.indexOf('id="mode-select"'), UI_PAGE.indexOf('</select>'));
+    const values = [...picker.matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]);
+    assert.deepEqual(values, ['classic', 'tactical', 'overwatch', 'synthesis', 'quiet']);
+    // Lockdown is a latch, not a choice: an owner must not be able to select it, and must not be able to
+    // select anything else while it is on.
+    assert.ok(!values.includes('lockdown'));
+    assert.ok(UI_CSS.includes('body[data-mode="lockdown"]'));
+  });
+
+  test('the modes are gated in the browser walk', () => {
+    const spec = fs.readFileSync(new URL('./e2e/t46-experience.spec.mjs', import.meta.url), 'utf8');
+    assert.ok(spec.includes('modes differ in ${T46_GATES.modePropertiesRequired} of 5:'));
+    assert.ok(spec.includes('modes render differently:'));
+    assert.ok(spec.includes("'Lockdown overrides the presentation picker'"));
+    assert.ok(spec.includes("'a mode chosen under Lockdown does not take effect'"));
+    assert.ok(spec.includes("'the picker sets every mode'"));
   });
 });

@@ -1125,6 +1125,18 @@ export const UI_CSS = `/* T-30 Package 5 (2026-11-19): design tokens from the ma
   --font-display: "Orbitron", "Rajdhani", "Segoe UI", sans-serif;
   --font-body: "Exo 2", "Inter", "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", "Share Tech Mono", "Consolas", monospace;
+  /* T-46 STEP 3 (2026-11-19): presentation MODES are three more axes on top of the palette.
+     A mode has to be a different deck and not a different tint, so each one sets all five:
+       palette   --cyan, --gold, --line-strong, --muted
+       density   --ui-density (a multiplier the spacing tokens are derived from)
+       motion    --ui-motion  (a multiplier on every --motion-* duration)
+       shape     --radius
+       surface   --panel-alpha
+     The brief asks that any two modes differ in at least three of those five. Classic is the
+     baseline, so any pair involving it is measured against the same default. */
+  --ui-density: 1;
+  --ui-motion: 1;
+  --panel-alpha: 0.55;
 }
 * { box-sizing: border-box; }
 /* T-37 Step 4 (2026-11-21): the depth planes are translated by a fractional parallax offset, and a
@@ -1227,8 +1239,12 @@ h1 { margin: 0; font-family: var(--font-display); font-size: 1.35rem; letter-spa
   grid-template-columns: minmax(18rem, 1fr) minmax(22rem, 1.35fr) minmax(18rem, 1fr);
   gap: 1rem; padding: 1rem 1.25rem 6rem; align-items: start;
 }
+/* T-46 STEP 3: the two places density is visible. Both derive from --ui-density, so a mode that
+   changes density changes the measured geometry of the deck rather than only a variable nobody reads. */
+.rail, .stage { gap: calc(0.6rem * var(--ui-density, 1)); }
+.rail .panel, .stage > .panel { padding: calc(0.7rem * var(--ui-density, 1)) calc(0.85rem * var(--ui-density, 1)); }
 .rail, .panel, .stage {
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  background: rgba(12, 28, 48, var(--panel-alpha, 0.55)); border: 1px solid var(--line); border-radius: var(--radius);
   backdrop-filter: blur(12px);
 }
 .panel { padding: 1rem; min-width: 0; }
@@ -1650,14 +1666,29 @@ body { display: flex; flex-direction: column; min-height: 0; }
 .command-bar #activity, .command-bar #dispatch-receipt { font-size: .7rem; }
 
 /* Presentation modes: palette emphasis only. They never change authorization or state. */
-body[data-mode="tactical"] { --cyan: #2fd0ff; --gold: #ff7a00; --line-strong: rgba(47, 208, 255, 0.5); }
+/* T-46 STEP 3: five modes, five properties each. The palette alone was not enough - a mode that only
+   recolours a badge is a theme, and the brief asks for a different deck. */
+body[data-mode="tactical"] {
+  --cyan: #2fd0ff; --gold: #ff7a00; --line-strong: rgba(47, 208, 255, 0.5);
+  --ui-density: 0.82; --ui-motion: 0.7; --radius: 0px; --panel-alpha: 0.62;
+}
 body[data-mode="tactical"] .core-ring.mid { animation-duration: 7s; }
-body[data-mode="overwatch"] { --cyan: #ff4d3d; --gold: #ffb000; --line-strong: rgba(255, 77, 61, 0.55); }
+body[data-mode="overwatch"] {
+  --cyan: #ff4d3d; --gold: #ffb000; --line-strong: rgba(255, 77, 61, 0.55);
+  --ui-density: 1.25; --ui-motion: 1.6; --radius: 4px; --panel-alpha: 0.72;
+}
 body[data-mode="overwatch"]::before { opacity: 0.24; }
 body[data-mode="overwatch"] .core-ring.outer { stroke-dasharray: 2 4; }
-body[data-mode="synthesis"] { --cyan: #ffd166; --gold: #fff3d6; --line-strong: rgba(255, 209, 102, 0.5); }
+body[data-mode="synthesis"] {
+  --cyan: #ffd166; --gold: #fff3d6; --line-strong: rgba(255, 209, 102, 0.5);
+  --ui-density: 1.1; --ui-motion: 2.4; --radius: 8px; --panel-alpha: 0.4;
+}
 body[data-mode="synthesis"] .core-ring.mid { animation-duration: 26s; }
-body[data-mode="quiet"] { --cyan: #c9d6e4; --gold: #9aafc4; --muted: #8a9bae; --line: rgba(150, 168, 190, 0.22); }
+body[data-mode="quiet"] {
+  --cyan: #c9d6e4; --gold: #9aafc4; --muted: #8a9bae; --line: rgba(150, 168, 190, 0.22);
+  --line-strong: rgba(170, 188, 208, 0.34);
+  --ui-density: 0.92; --ui-motion: 0; --radius: 6px; --panel-alpha: 0.3;
+}
 body[data-mode="quiet"]::before { opacity: 0.05; }
 body[data-mode="quiet"] .core-ring, body[data-mode="quiet"] .core-halo { animation: none !important; }
 /* Lockdown text uses the readable alarm red: #e10600 clears the bar as a border and a fill, but
@@ -1683,10 +1714,16 @@ body[data-contrast="high"]::before { display: none; }
 :root {
   /* Part 4 motion tokens. Every animated state change names one of these four, so a reviewer can
      change the cadence in one place instead of hunting durations. */
-  --motion-ack: 120ms;
-  --motion-panel: 260ms;
-  --motion-posture: 700ms;
-  --motion-reticle: 380ms;
+  /* T-46 STEP 3: every duration is its base times --ui-motion, so a mode's motion axis is one number
+     and it is enforced everywhere a duration is read. Classic is 1, so Classic is unchanged. */
+  --motion-base-ack: 120ms;
+  --motion-base-panel: 260ms;
+  --motion-base-posture: 700ms;
+  --motion-base-reticle: 380ms;
+  --motion-ack: calc(120ms * var(--ui-motion, 1));
+  --motion-panel: calc(260ms * var(--ui-motion, 1));
+  --motion-posture: calc(700ms * var(--ui-motion, 1));
+  --motion-reticle: calc(380ms * var(--ui-motion, 1));
   /* Reticle posture. A Core state sets these; the layers below read them. */
   --reticle-color: var(--arc-cyan);
   --reticle-weight: 1.5;
