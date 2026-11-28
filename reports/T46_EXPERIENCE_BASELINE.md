@@ -156,6 +156,47 @@ Each of these was a real defect, and each was found by a hosted run rather than 
 6. **Chrome logs *every* non-2xx as a console error** — 409 as well as 400. Changing the code was not a
    fix; removing the write was.
 
+## STEP 3 — modes: measured
+
+The gates are in the same walk. Run **`46188916197`** (head `57a7c23`) reported **`gates 95/95 passed`**
+— STEP 1, STEP 2 and STEP 3 together — with the mode table below measured from computed style in a real
+Chromium. The run after it (`84197cc`) is the calc() fix and is **committed but not yet pushed**: the
+sandbox's GitHub credential expired mid-session (see "An honest note on the last commit" below).
+
+| Mode | palette | density | motion (panel) | shape | surface |
+| --- | --- | --- | --- | --- | --- |
+| classic | `--cyan #00e5ff` | 1 | 260 ms | 2 px | 0.55 |
+| tactical | `#2fd0ff` | 0.82 | 182 ms | 0 px | 0.62 |
+| overwatch | `#ff4d3d` | 1.25 | 416 ms | 4 px | 0.72 |
+| synthesis | `#ffd166` | 1.1 | 624 ms | 8 px | 0.40 |
+| quiet | `#c9d6e4` | 0.92 | 0 ms | 6 px | 0.30 |
+
+Ten pairwise gates (five modes, every pair) each assert **≥ 3 of the 5 properties differ** *and* that the
+two screenshots differ at byte level. Lockdown is gated separately: it overrides the picker, a mode chosen
+while the latch is on does not take effect, and the owner's mode returns on release.
+
+### Two defects STEP 3 found, both of the same shape
+
+**The density axis lost the cascade.** The rules deriving gap and padding from `--ui-density` were placed
+*before* `.rail`/`.panel`, so `.rail`'s own `gap` and `padding` overrode them. Every mode declared a
+density, no mode's density did anything, and the pairwise gates passed anyway — because a custom property
+that is *set* reads back as set whether or not anything consumes it. The rules now follow the ones they
+override, and the local test asserts their position in the stylesheet.
+
+**A `calc()` in a custom property is not a value.** `--motion-panel: calc(260ms * var(--ui-motion, 1))`
+works at every use site and reads back from `getComputedStyle` as the literal string `calc(260ms * 1)`,
+because custom properties are substituted as tokens and not computed. The four durations are literal now,
+each mode states its own, and the mode gate reads the panel's **resolved** `transitionDuration` as well as
+the token.
+
+### An honest note on the last commit
+
+`84197cc` is committed locally and the tree is clean, but **it is not pushed**. Mid-session the sandbox's
+GitHub credential stopped authenticating (`gh api user` → "Requires authentication"; `git push` →
+"could not read Username"), so the CI run for it has not happened. Everything it contains is verified
+locally (4,434 / 4,432 pass / 0 fail / 2 skipped, t46 pin 37/37) and the previous commit's hosted run is
+the 95/95 above. It needs one push and one CI run to close.
+
 ## Old tests changed, and why (the complete list)
 
 The additive rule says an old test may only change where it pinned the old layout, and that every such
