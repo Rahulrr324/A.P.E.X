@@ -103,6 +103,59 @@ has a gate above that fails until it is fixed.
    `@media (max-width: 720px)` adjustments; the deck keeps its three-column intent, the rails keep
    their order, and the command bar is still wherever the document puts it.
 
+## STEP 2 — boot: measured
+
+The gates are in the same walk as STEP 1, so the numbers below come from the same annotation. Run
+**`46178907999`** (head `d95bb31`, browser `158.0.4370.33`), which is the first run in the milestone
+that is green **end to end** — every suite t31..t46 at `notice`, not only T-46:
+
+```
+gates 70/70 passed
+heartbeat beats=3 firstMs=82 degradedMs=2 recovered=Connected
+console 0 page 0 requests 0 reloadAborts 4
+```
+
+| Gate | Value | Measured |
+| --- | --- | --- |
+| Runs per browser session | once — `sessionStorage apex.boot.shown` | marker written at start |
+| A reload replays it | **no** | second load in the same context |
+| Steps reported | **6**, every one a real state | 2 read by the doctor, 4 reported *not run* by the read-only reveal |
+| A forced replay reads | **6 of 6** | `?boot=1` — a replay *is* a bootstrap |
+| Finishes inside the budget | yes, ≤ **4000 ms** | the sequence's own clock, gated |
+| `?quick=1` | skips | connectivity still reported |
+| `?boot=0` | skips | — |
+| Reduced motion | skips, no pacing | `prefers-reduced-motion` context |
+| A failed bootstrap still leaves | yes | `?boot=fail` — an ordinary failed request |
+| Flash | **0 changes in 1.2 s** | sampled live, while the overlay is visible |
+
+### The reading I chose, and why
+
+The brief says "per-session" without saying per what. **Once per browser session**: not per page load,
+because a refresh is the same session and replaying a four-second check on every refresh is the thing an
+owner complains about; not per workstation, because the first thing a returning owner sees should not be
+a boot screen. The marker is written when the sequence *starts*, so a failed sequence is not retried in
+a loop. An unseeded directory is unchanged (T-36): it shows on every load, because setting up a
+workstation is not a per-session event.
+
+### What STEP 2 found, in the order it found it
+
+Each of these was a real defect, and each was found by a hosted run rather than by reading:
+
+1. **A session reveal took the "a sequence is running" slot.** When the first read then reported an
+   *unseeded* directory, T-36's genuine wake was refused and the workstation looked awake before it had
+   been set up. The decision and the start moved into the snapshot handler.
+2. **A session reveal held the Core at Dormant** — a Core *hiding* a Degraded, which the brief forbids.
+   `maskCore` is a parameter now: only a genuine wake may claim the Core.
+3. **`bootSkipReason()` was never called.** The rules were written, described in a comment, pinned by
+   tests that asserted they existed — and nothing ever asked it. `?quick=1` did nothing.
+4. **The token exchange dropped every page parameter.** `location: '/'` on the 303, so the client's
+   `location.search` was always empty. Two rounds of "`?quick=1` does nothing" were this.
+5. **A splash screen ran a governed write.** The session reveal called `POST /api/system/bootstrap`, so
+   under lockdown it was refused, the browser logged a failed resource, and every walk asserting an
+   empty console recorded it. `readOnly` is now a second axis beside `maskCore`.
+6. **Chrome logs *every* non-2xx as a console error** — 409 as well as 400. Changing the code was not a
+   fix; removing the write was.
+
 ## Old tests changed, and why (the complete list)
 
 The additive rule says an old test may only change where it pinned the old layout, and that every such
