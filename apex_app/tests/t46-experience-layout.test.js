@@ -602,8 +602,13 @@ describe('T-46 STEP 3: five modes, five properties each', () => {
 
   test('density and motion are consumed, not just declared', () => {
     // A token nobody reads is a comment with a dash in it. The two axes are wired where they are visible.
-    assert.match(UI_CSS, /\.rail, \.stage \{ gap: calc\(0\.6rem \* var\(--ui-density, 1\)\)/);
-    assert.match(UI_CSS, /\.rail \.panel, \.stage > \.panel \{ padding: calc\(0\.7rem \* var\(--ui-density, 1\)\)/);
+    assert.match(UI_CSS, /\.rail, \.stage \{ gap: calc\(1rem \* var\(--ui-density, 1\)\)/);
+    assert.match(UI_CSS, /\.rail \.panel, \.stage > \.panel \{[^}]*padding: calc\(1rem \* var\(--ui-density, 1\)\)/);
+    // AND they must come after the rules they override, or they lose the cascade and the axis is a
+    // declaration nobody computes. This is the mistake the hosted walk caught.
+    const densityAt = UI_CSS.indexOf('.rail, .stage { gap: calc(1rem * var(--ui-density, 1));');
+    const railAt = UI_CSS.indexOf('.rail { padding: .85rem; display: grid; gap: 1rem;');
+    assert.ok(densityAt > railAt, 'the density rules override .rail, so they must follow it');
     for (const token of ['ack', 'panel', 'posture', 'reticle']) {
       assert.match(UI_CSS, new RegExp(`--motion-${token}: calc\\([0-9]+ms \\* var\\(--ui-motion, 1\\)\\)`),
         `--motion-${token} is a multiple of --ui-motion`);

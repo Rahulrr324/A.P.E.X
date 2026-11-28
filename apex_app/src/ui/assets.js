@@ -1239,16 +1239,20 @@ h1 { margin: 0; font-family: var(--font-display); font-size: 1.35rem; letter-spa
   grid-template-columns: minmax(18rem, 1fr) minmax(22rem, 1.35fr) minmax(18rem, 1fr);
   gap: 1rem; padding: 1rem 1.25rem 6rem; align-items: start;
 }
-/* T-46 STEP 3: the two places density is visible. Both derive from --ui-density, so a mode that
-   changes density changes the measured geometry of the deck rather than only a variable nobody reads. */
-.rail, .stage { gap: calc(0.6rem * var(--ui-density, 1)); }
-.rail .panel, .stage > .panel { padding: calc(0.7rem * var(--ui-density, 1)) calc(0.85rem * var(--ui-density, 1)); }
 .rail, .panel, .stage {
   background: rgba(12, 28, 48, var(--panel-alpha, 0.55)); border: 1px solid var(--line); border-radius: var(--radius);
   backdrop-filter: blur(12px);
 }
 .panel { padding: 1rem; min-width: 0; }
 .rail { padding: .85rem; display: grid; gap: 1rem; align-content: start; }
+/* T-46 STEP 3: the two places density is visible, and they must come AFTER the rules above - the first
+   version put them before, so .rail's own gap and padding overrode them and the density axis was
+   declared, measured as unchanged, and did nothing. */
+.rail, .stage { gap: calc(1rem * var(--ui-density, 1)); }
+.rail .panel, .stage > .panel {
+  padding: calc(1rem * var(--ui-density, 1)) calc(1rem * var(--ui-density, 1));
+}
+.rail { padding: calc(.85rem * var(--ui-density, 1)); }
 h2 { margin: 0 0 .6rem; font-family: var(--font-display); font-size: .95rem; letter-spacing: .12em; color: var(--cyan); }
 h3 { margin: .8rem 0 .4rem; font-size: .85rem; color: var(--gold); }
 .work { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; }
