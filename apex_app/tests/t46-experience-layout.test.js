@@ -612,6 +612,20 @@ describe('T-46 STEP 3: five modes, five properties each', () => {
     assert.match(UI_CSS, /background: rgba\(12, 28, 48, var\(--panel-alpha, 0\.55\)\)/);
   });
 
+  test('a mode chosen under Lockdown is refused, not stored for later', () => {
+    // The hosted walk found this: after the latch released, the deck showed 'quiet' - a mode chosen
+    // while the alarm was up - because applyMode stored the choice and let lockdown paint over it. The
+    // latch owns the presentation while it is on, and the owner's real preference is what returns.
+    assert.match(UI_CLIENT,
+      /if \(state\.core === 'lockdown' \|\| document\.body\.dataset\.mode === 'lockdown'\) \{/);
+    // And the refusal is total: the select is pulled back to the showing mode, and state.mode is not
+    // assigned on that path.
+    const start = UI_CLIENT.indexOf("if (state.core === 'lockdown' || document.body.dataset.mode === 'lockdown') {");
+    const refusal = UI_CLIENT.slice(start, UI_CLIENT.indexOf('state.mode = next;', start));
+    assert.ok(refusal.length > 0, 'the refusal branch precedes the assignment');
+    assert.match(refusal, /return state\.mode;/);
+  });
+
   test('the picker offers exactly the five modes, and Lockdown is not one of them', () => {
     const picker = UI_PAGE.slice(UI_PAGE.indexOf('id="mode-select"'), UI_PAGE.indexOf('</select>'));
     const values = [...picker.matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]);

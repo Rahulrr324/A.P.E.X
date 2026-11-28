@@ -7243,6 +7243,19 @@ const MODES = ['classic', 'tactical', 'overwatch', 'synthesis', 'quiet'];
 
 function applyMode(mode) {
   const next = MODES.includes(mode) ? mode : 'classic';
+  // T-46 STEP 3: while the latch is on, a mode chosen here is NOT taken.
+  //
+  // It is tempting to accept it and let lockdown paint over it, which is what this did: it stored the
+  // choice, so when the latch released the deck showed a mode the owner picked WHILE the alarm was up -
+  // touching the picker under an alarm is not a considered choice, and the owner's actual preference was
+  // silently replaced. The latch owns the presentation while it is on, and releasing it (or turning it
+  // on and off with no choice made) returns the deck to the mode the owner had set.
+  if (state.core === 'lockdown' || document.body.dataset.mode === 'lockdown') {
+    // The select is pulled back to the mode that is actually showing, so the control cannot claim a
+    // choice the deck refused.
+    if (els.modeSelect) els.modeSelect.value = MODES.includes(state.mode) ? state.mode : 'classic';
+    return state.mode;
+  }
   state.mode = next;
   if (state.core !== 'lockdown') document.body.dataset.mode = next;
   if (els.modeSelect && els.modeSelect.value !== next) els.modeSelect.value = next;
