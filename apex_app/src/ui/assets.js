@@ -1675,23 +1675,31 @@ body { display: flex; flex-direction: column; min-height: 0; }
 body[data-mode="tactical"] {
   --cyan: #2fd0ff; --gold: #ff7a00; --line-strong: rgba(47, 208, 255, 0.5);
   --ui-density: 0.82; --ui-motion: 0.7; --radius: 0px; --panel-alpha: 0.62;
+  /* 0.7 x the base cadence */
+  --motion-ack: 84ms; --motion-panel: 182ms; --motion-posture: 490ms; --motion-reticle: 266ms;
 }
 body[data-mode="tactical"] .core-ring.mid { animation-duration: 7s; }
 body[data-mode="overwatch"] {
   --cyan: #ff4d3d; --gold: #ffb000; --line-strong: rgba(255, 77, 61, 0.55);
   --ui-density: 1.25; --ui-motion: 1.6; --radius: 4px; --panel-alpha: 0.72;
+  /* 1.6 x the base cadence */
+  --motion-ack: 192ms; --motion-panel: 416ms; --motion-posture: 1120ms; --motion-reticle: 608ms;
 }
 body[data-mode="overwatch"]::before { opacity: 0.24; }
 body[data-mode="overwatch"] .core-ring.outer { stroke-dasharray: 2 4; }
 body[data-mode="synthesis"] {
   --cyan: #ffd166; --gold: #fff3d6; --line-strong: rgba(255, 209, 102, 0.5);
   --ui-density: 1.1; --ui-motion: 2.4; --radius: 8px; --panel-alpha: 0.4;
+  /* 2.4 x the base cadence */
+  --motion-ack: 288ms; --motion-panel: 624ms; --motion-posture: 1680ms; --motion-reticle: 912ms;
 }
 body[data-mode="synthesis"] .core-ring.mid { animation-duration: 26s; }
 body[data-mode="quiet"] {
   --cyan: #c9d6e4; --gold: #9aafc4; --muted: #8a9bae; --line: rgba(150, 168, 190, 0.22);
   --line-strong: rgba(170, 188, 208, 0.34);
   --ui-density: 0.92; --ui-motion: 0; --radius: 6px; --panel-alpha: 0.3;
+  /* 0 x the base cadence: Quiet is the mode with no motion, and "no motion" has to be a duration */
+  --motion-ack: 0ms; --motion-panel: 0ms; --motion-posture: 0ms; --motion-reticle: 0ms;
 }
 body[data-mode="quiet"]::before { opacity: 0.05; }
 body[data-mode="quiet"] .core-ring, body[data-mode="quiet"] .core-halo { animation: none !important; }
@@ -1718,16 +1726,16 @@ body[data-contrast="high"]::before { display: none; }
 :root {
   /* Part 4 motion tokens. Every animated state change names one of these four, so a reviewer can
      change the cadence in one place instead of hunting durations. */
-  /* T-46 STEP 3: every duration is its base times --ui-motion, so a mode's motion axis is one number
-     and it is enforced everywhere a duration is read. Classic is 1, so Classic is unchanged. */
-  --motion-base-ack: 120ms;
-  --motion-base-panel: 260ms;
-  --motion-base-posture: 700ms;
-  --motion-base-reticle: 380ms;
-  --motion-ack: calc(120ms * var(--ui-motion, 1));
-  --motion-panel: calc(260ms * var(--ui-motion, 1));
-  --motion-posture: calc(700ms * var(--ui-motion, 1));
-  --motion-reticle: calc(380ms * var(--ui-motion, 1));
+  /* T-46 STEP 3: these four stay LITERAL durations.
+     The first attempt derived them - calc(120ms * var(--ui-motion, 1)) - which is valid CSS and resolves
+     at every use site, but a custom property is substituted as TOKENS, not computed: getComputedStyle
+     returns the string "calc(120ms * 1)", so the durations stopped being readable as values. A mode
+     states its four durations explicitly instead (see the mode blocks), and --ui-motion records the
+     factor they were derived from, so the axis is still one number in the source. */
+  --motion-ack: 120ms;
+  --motion-panel: 260ms;
+  --motion-posture: 700ms;
+  --motion-reticle: 380ms;
   /* Reticle posture. A Core state sets these; the layers below read them. */
   --reticle-color: var(--arc-cyan);
   --reticle-weight: 1.5;

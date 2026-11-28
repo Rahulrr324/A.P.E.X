@@ -609,9 +609,22 @@ describe('T-46 STEP 3: five modes, five properties each', () => {
     const densityAt = UI_CSS.indexOf('.rail, .stage { gap: calc(1rem * var(--ui-density, 1));');
     const railAt = UI_CSS.indexOf('.rail { padding: .85rem; display: grid; gap: 1rem;');
     assert.ok(densityAt > railAt, 'the density rules override .rail, so they must follow it');
+    // The durations are LITERAL, and that is the fix, not a shortcut: a custom property is substituted
+    // as tokens and not computed, so calc(120ms * 1) came back from getComputedStyle as that string and
+    // the durations stopped being readable as values. Each mode states its four explicitly and states
+    // the factor they came from.
     for (const token of ['ack', 'panel', 'posture', 'reticle']) {
-      assert.match(UI_CSS, new RegExp(`--motion-${token}: calc\\([0-9]+ms \\* var\\(--ui-motion, 1\\)\\)`),
-        `--motion-${token} is a multiple of --ui-motion`);
+      assert.match(UI_CSS, new RegExp(`--motion-${token}: [0-9]+ms;`),
+        `--motion-${token} is a literal duration`);
+      assert.doesNotMatch(UI_CSS, new RegExp(`--motion-${token}: calc\\(`),
+        `--motion-${token} is not a calc: it would not read back as a value`);
+    }
+    // Every mode sets all four, so the motion axis is real for each one.
+    for (const mode of ['tactical', 'overwatch', 'synthesis', 'quiet']) {
+      const block = UI_CSS.match(new RegExp(`body\\[data-mode="${mode}"\\] \\{([^}]*)\\}`))?.[1] ?? '';
+      for (const token of ['ack', 'panel', 'posture', 'reticle']) {
+        assert.ok(block.includes(`--motion-${token}:`), `${mode} sets --motion-${token}`);
+      }
     }
     // And the panel's own background reads the surface axis.
     assert.match(UI_CSS, /background: rgba\(12, 28, 48, var\(--panel-alpha, 0\.55\)\)/);

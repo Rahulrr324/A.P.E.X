@@ -961,7 +961,12 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         palette: [value('--cyan'), value('--gold'), value('--line-strong'), value('--muted')].join('|'),
         density: [value('--ui-density'), panelStyle ? panelStyle.paddingTop : null,
           panelStyle ? panelStyle.paddingLeft : null].join('|'),
-        motion: [value('--ui-motion'), value('--motion-panel'), value('--motion-ack')].join('|'),
+        // The RESOLVED duration, not only the token: a custom property reads back as the tokens it was
+        // written with, so a calc() in a token returns the string 'calc(120ms * 1)' and two modes could
+        // "differ" in a value neither of them actually uses. panelStyle.transitionDuration is what the
+        // browser will run.
+        motion: [value('--ui-motion'), value('--motion-panel'), value('--motion-ack'),
+          panelStyle ? panelStyle.transitionDuration : null].join('|'),
         shape: [value('--radius'), panelStyle ? panelStyle.borderRadius : null].join('|'),
         surface: [value('--panel-alpha'), panelStyle ? panelStyle.backgroundColor : null].join('|'),
       };
