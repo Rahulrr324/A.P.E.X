@@ -459,8 +459,14 @@ describe('T-46 STEP 2: the boot sequence is per session, skippable, and bounded'
     // The Core is Dormant only while the machine is genuinely waking (unseeded, or a forced replay).
     // The per-session reveal runs when the deck already has the owners' answer, so it is passive:
     // maskCore false. This is the "must not mask Degraded" clause, in the one place it could be broken.
-    assert.match(UI_CLIENT, /async function runBootSequence\(\{ trigger = 'manual', maskCore = true \} = \{\}\)/);
-    assert.match(UI_CLIENT, /runBootSequence\(\{ trigger: 'session start', maskCore: false \}\)/);
+    assert.match(UI_CLIENT, /async function runBootSequence\(\{ trigger = 'manual', maskCore = true, readOnly = false \} = \{\}\)/);
+    assert.match(UI_CLIENT, /runBootSequence\(\{ trigger: 'session start', maskCore: false, readOnly: true \}\)/);
+    // readOnly is a SECOND axis, not a synonym: a reveal that does not claim the Core also must not run
+    // a governed bootstrap to show a splash. Under lockdown that write is refused, and a refused write
+    // is a failed resource in the console of every walk that opens a boot screen.
+    assert.match(UI_CLIENT, /async function runBootSequence\(\{ trigger = 'manual', maskCore = true, readOnly = false \} = \{\}\)/);
+    assert.match(UI_CLIENT, /const notRun = readOnly === true;/);
+    assert.match(UI_CLIENT, /not run: this reveal is read-only and does not bootstrap anything/);
     // The projection honours the flag rather than testing the overlay's mere presence.
     assert.match(UI_CLIENT, /state\.bootSequence\.active && state\.bootSequence\.maskCore === true/);
     // An unseeded directory and a forced replay still mask: the machine really is waking then.
@@ -516,7 +522,9 @@ describe('T-46 STEP 2: the boot sequence is per session, skippable, and bounded'
     const spec = fs.readFileSync(new URL('./e2e/t46-experience.spec.mjs', import.meta.url), 'utf8');
     for (const label of [
       'the boot sequence marks the session when it starts',
-      'the boot sequence reads real sources',
+      'the boot sequence reports all six subsystems',
+      'a read-only reveal reports the steps it did not run as not run',
+      'a forced replay reads all six subsystems',
       'the boot sequence finishes inside the budget',
       'a reload in the same session does not replay the sequence',
       '?quick=1 skips the boot sequence',

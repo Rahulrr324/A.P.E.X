@@ -803,8 +803,15 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       run.boot.firstSession = { ...state, wallMs: elapsed };
       gate(state.marker === '1', 'the boot sequence marks the session when it starts',
         'sessionStorage apex.boot.shown = ' + JSON.stringify(state.marker));
-      gate(state.stepsRead >= 3, 'the boot sequence reads real sources',
+      // The session reveal is read-only, so it reads the two doctor checks and reports the three that
+      // would have needed a write as not run. That is the honest shape: six rows, and a row that says
+      // "not run" is a reading. The forced replay below is where all six are actually read, because a
+      // forced replay IS a bootstrap and is allowed to write.
+      gate(state.stepsRead === 6, 'the boot sequence reports all six subsystems',
         state.stepsRead + ' steps, states ' + JSON.stringify(state.stepStates));
+      gate(state.stepStates.includes('unavailable'),
+        'a read-only reveal reports the steps it did not run as not run',
+        JSON.stringify(state.stepStates));
       gate(Array.isArray(state.stepStates) && state.stepStates.length > 0
         && state.stepStates.every((value) => ['ok', 'degraded', 'failed', 'unavailable'].includes(String(value))),
       'every boot step reports an honest state',
@@ -857,6 +864,8 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       ).catch(() => {});
       const forcedState = await readBoot(forced.bootPage);
       run.boot.forcedFailure = forcedState;
+      gate(forcedState.stepsRead === 6, 'a forced replay reads all six subsystems',
+        forcedState.stepsRead + ' steps');
       gate(forcedState.stepStates.includes('failed'),
         'a failed bootstrap read reports a failed step, not a success',
         JSON.stringify(forcedState.stepStates));

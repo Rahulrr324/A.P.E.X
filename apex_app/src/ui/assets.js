@@ -7032,7 +7032,8 @@ async function refresh() {
       state.bootSequence.sessionReveal = false;
       state.bootSequence.triggered = true;
       markBootSession();
-      runBootSequence({ trigger: 'session start', maskCore: false });
+      // Passive AND read-only: a session reveal shows what was verified, it does not verify again.
+      runBootSequence({ trigger: 'session start', maskCore: false, readOnly: true });
     }
   } else {
     const reason = stateResult.error || 'the authoritative state read failed';
@@ -8959,7 +8960,19 @@ function bootStepDetail(state, detail) {
 // The sequence proper. It runs the doctor read first - the safety latch and the ECP authority
 // are known before anything is written - and then the governed bootstrap, which does the reading,
 // the enrollment and the briefing.
-async function runBootSequence({ trigger = 'manual', maskCore = true } = {}) {
+// T-46 STEP 2: readOnly is a separate axis from maskCore, and the distinction matters.
+//
+// maskCore says "this sequence may claim the Core". readOnly says "this sequence may not WRITE".
+// The once-per-session reveal is both passive and read-only: it shows the owner what the machine
+// verified, and it does not run a governed bootstrap to do it. Running one was wrong on its own terms -
+// a splash screen is not a reason to ask the ECP to create a marker, enrol a device and record a
+// perception reading every time a tab opens - and it was wrong in the console too: under lockdown, or
+// on a store that refuses, the bootstrap answers a refusal, the browser logs a failed resource, and
+// every walk that asserts an empty console records it.
+//
+// A read-only reveal skips the write and says so, in its own step: the bootstrap line reads
+// "not run: this reveal is read-only" rather than "ok", which would be the lie.
+async function runBootSequence({ trigger = 'manual', maskCore = true, readOnly = false } = {}) {
   if (state.bootSequence.running) {
     // T-46 STEP 2: an explicit request PRE-EMPTS a passive reveal, and never pre-empts a real wake.
     //
@@ -9033,6 +9046,11 @@ async function runBootSequence({ trigger = 'manual', maskCore = true } = {}) {
 
     let report = null;
     let failure = null;
+    if (readOnly) {
+      // No write. The three steps that would have read the bootstrap report are reported as what they
+      // are - not run - rather than being filled with a reading that was never taken.
+      state.bootSequence.readOnly = true;
+    } else {
     try {
       // T-46 STEP 2: ?boot=fail makes this read fail on purpose, so the failure path can be walked in a
       // browser rather than reasoned about. It is an ordinary failed request - the same catch, the same
@@ -9043,47 +9061,60 @@ async function runBootSequence({ trigger = 'manual', maskCore = true } = {}) {
     } catch (error) {
       failure = String(error?.message || error);
     }
+    }
     const reading = report?.perception?.reading ?? null;
     const workspace = reading?.workspace ?? null;
     const device = report?.device ?? null;
     const briefing = report?.briefing ?? null;
     const resourceFact = Array.isArray(briefing?.facts) ? briefing.facts.find((fact) => fact.kind === 'resource') : null;
 
+    // A read-only reveal reports these three as not run, in the honest vocabulary the panel already has
+    // ('unavailable' is a check with nothing to look at, which is exactly true here).
+    const notRun = readOnly === true;
+    const notRunDetail = 'not run: this reveal is read-only and does not bootstrap anything';
     await reveal({
       id: 'resource_fabric',
-      state: report ? (reading ? 'ok' : 'degraded') : 'failed',
-      detail: report
-        ? bootStepDetail(null, reading
-          ? (reading.host?.cpu?.logicalCount ?? 'unavailable') + ' CPU · '
-            + Math.round((reading.host?.memory?.freeBytes ?? 0) / 1048576) + '/'
-            + Math.round((reading.host?.memory?.totalBytes ?? 0) / 1048576) + ' MB free'
-          : resourceFact?.text ?? 'the host reading was not recorded')
-        : bootStepDetail(null, failure ?? 'the bootstrap failed'),
+      state: notRun ? 'unavailable' : report ? (reading ? 'ok' : 'degraded') : 'failed',
+      detail: notRun
+        ? bootStepDetail(null, notRunDetail)
+        : report
+          ? bootStepDetail(null, reading
+            ? (reading.host?.cpu?.logicalCount ?? 'unavailable') + ' CPU · '
+              + Math.round((reading.host?.memory?.freeBytes ?? 0) / 1048576) + '/'
+              + Math.round((reading.host?.memory?.totalBytes ?? 0) / 1048576) + ' MB free'
+            : resourceFact?.text ?? 'the host reading was not recorded')
+          : bootStepDetail(null, failure ?? 'the bootstrap failed'),
     });
     await reveal({
       id: 'git_workspace',
-      state: report ? (workspace?.available === true ? 'ok' : 'unavailable') : 'failed',
-      detail: report
-        ? bootStepDetail(null, workspace?.available === true
-          ? (workspace.branch ?? 'detached') + ' at ' + (workspace.head ?? '(no head)')
-          : 'unavailable (' + (workspace?.reason ?? 'no reason recorded') + ')')
-        : 'the bootstrap did not complete',
+      state: notRun ? 'unavailable' : report ? (workspace?.available === true ? 'ok' : 'unavailable') : 'failed',
+      detail: notRun
+        ? bootStepDetail(null, notRunDetail)
+        : report
+          ? bootStepDetail(null, workspace?.available === true
+            ? (workspace.branch ?? 'detached') + ' at ' + (workspace.head ?? '(no head)')
+            : 'unavailable (' + (workspace?.reason ?? 'no reason recorded') + ')')
+          : 'the bootstrap did not complete',
     });
     await reveal({
       id: 'device_trust',
-      state: report ? (device?.deviceId ? 'ok' : 'degraded') : 'failed',
-      detail: report
-        ? bootStepDetail(null, device?.deviceId
-          ? device.deviceId + ' (' + (device.status ?? 'unknown') + ')'
-          : device?.detail ?? 'no device was enrolled')
-        : 'the bootstrap did not complete',
+      state: notRun ? 'unavailable' : report ? (device?.deviceId ? 'ok' : 'degraded') : 'failed',
+      detail: notRun
+        ? bootStepDetail(null, notRunDetail)
+        : report
+          ? bootStepDetail(null, device?.deviceId
+            ? device.deviceId + ' (' + (device.status ?? 'unknown') + ')'
+            : device?.detail ?? 'no device was enrolled')
+          : 'the bootstrap did not complete',
     });
     await reveal({
       id: 'executive_briefing',
-      state: report ? (briefing ? 'ok' : 'degraded') : 'failed',
-      detail: report
-        ? bootStepDetail(null, briefing?.concise ?? 'no briefing was compiled')
-        : 'the bootstrap did not complete',
+      state: notRun ? 'unavailable' : report ? (briefing ? 'ok' : 'degraded') : 'failed',
+      detail: notRun
+        ? bootStepDetail(null, notRunDetail)
+        : report
+          ? bootStepDetail(null, briefing?.concise ?? 'no briefing was compiled')
+          : 'the bootstrap did not complete',
     });
     state.bootSequence.report = report ?? null;
     state.bootSequence.error = failure ?? null;
