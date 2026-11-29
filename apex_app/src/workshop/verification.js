@@ -14,6 +14,10 @@ import { JsonlStore } from '../memory/jsonl-store.js';
 
 export const WORKSHOP_VERIFICATION_SCHEMA = 'apex.workshop.verification/1';
 export const WORKSHOP_PROMOTION_SCHEMA = 'apex.workshop.promotion/1';
+// T-46 STEP 5: a decline is the other decision an owner makes about a sheet, and it is recorded in the
+// same ledger so one read answers "what did the owner decide about this sheet" without joining two
+// files. It carries the reason, because a decline nobody can explain is not auditable.
+export const WORKSHOP_DECLINE_SCHEMA = 'apex.workshop.decline/1';
 export const WORKSHOP_VERIFICATION_LEDGER = 'workshop-verifications.jsonl';
 export const MAX_VERIFICATION_RECORDS = 5_000;
 
@@ -93,12 +97,16 @@ export function verifyArtifact(artifact, inspection, simulation, { now = () => n
 
 function validateRecord(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return 'workshop verification record must be an object';
-  if (record.schema !== WORKSHOP_VERIFICATION_SCHEMA && record.schema !== WORKSHOP_PROMOTION_SCHEMA) return 'unknown verification record schema';
+  if (record.schema !== WORKSHOP_VERIFICATION_SCHEMA && record.schema !== WORKSHOP_PROMOTION_SCHEMA
+    && record.schema !== WORKSHOP_DECLINE_SCHEMA) return 'unknown verification record schema';
   if (typeof record.artifactId !== 'string' || record.artifactId.length === 0) return 'a verification record needs an artifact id';
   if (typeof record.id !== 'string' || record.id.length === 0) return 'a verification record needs an id';
   if (record.authorizesExecution !== false) return 'a verification may never authorize execution';
   if (record.executedCode !== false) return 'a verification may never claim code ran';
   if (record.schema === WORKSHOP_VERIFICATION_SCHEMA && typeof record.verified !== 'boolean') return 'a verification must state whether it passed';
+  if (record.schema === WORKSHOP_DECLINE_SCHEMA && (typeof record.reason !== 'string' || record.reason.trim().length === 0)) {
+    return 'a decline must carry the reason it was made for';
+  }
   return null;
 }
 

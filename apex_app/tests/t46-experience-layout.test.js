@@ -799,3 +799,207 @@ describe('T-46 STEP 4: corner brackets are a claim, and the claim has rules', ()
     }
   });
 });
+
+
+describe('T-46 STEP 5: the composition map draws the sheet, and the decisions are the owner\'s', () => {
+  const ARTIFACT = {
+    artifactId: 'ws-0123456789abcdef',
+    identityDigest: '0123456789abcdef'.repeat(4),
+    title: 'a three-part plan',
+    domain: 'plan',
+    components: [
+      { id: 'api', label: 'API', kind: 'service', supply: 10, demand: 0, cost: 2 },
+      { id: 'db', label: 'DB', kind: 'store', supply: 0, demand: 8, cost: 1 },
+      { id: 'cache', label: 'Cache', kind: 'store' },
+    ],
+    connections: [
+      { from: 'api', to: 'db', label: 'writes' },
+      { from: 'db', to: 'api' },
+      { from: 'api', to: 'ghost' },
+    ],
+    budget: { total: 12 },
+  };
+
+  // The map is driven through the shipped functions, on the shipped markup, in the fake DOM. A
+  // separate context per case, because the view is held in module state and one case's pan must not
+  // be another's starting point.
+  const withMap = async ({ artifact = ARTIFACT, routes = new Map() } = {}) => {
+    const map = baseRoutes();
+    for (const [path, body] of routes) map.set(path, body);
+    if (artifact) {
+      map.set('/api/workshop/artifact', {
+        found: true, artifact, verification: null, promotion: null,
+        authorizesExecution: false, executedCode: false,
+      });
+    }
+    const browser = client({ routes: map });
+    await flushMicrotasks();
+    return browser;
+  };
+
+  test('the map is laid out from the sheet, and the same sheet always draws the same picture', async () => {
+    const browser = await withMap();
+    const out = vm.runInContext('(() => { const layout = layoutComposition(compositionOf('
+      + JSON.stringify(ARTIFACT) + ')); return { nodes: layout.nodes.length, links: layout.links.length,'
+      + ' orphans: layout.orphans, isolated: layout.isolated, cycles: layout.cycles,'
+      + ' first: layout.nodes.map((node) => [node.id, node.xPercent, node.yPercent]) }; })()',
+    browser.sandbox);
+    assert.equal(out.nodes, 3, 'every declared component is drawn');
+    // api->db and db->api are declared; api->ghost names a component the sheet does not hold.
+    assert.equal(out.links, 2, 'the connection to a component that is not on the sheet is not drawn');
+    // Compared as JSON because an array built inside the vm has the vm's Array prototype, and
+    // deepEqual across the boundary compares prototypes as well as values.
+    assert.equal(JSON.stringify(out.orphans), JSON.stringify([{ from: 'api', to: 'ghost' }]),
+      'and it is reported rather than silently dropped');
+    assert.equal(JSON.stringify(out.isolated), JSON.stringify(['cache']),
+      'a component no declared connection touches is isolated');
+    assert.equal(JSON.stringify(out.cycles), JSON.stringify(['api', 'db']),
+      'the two-component cycle is found by the same rule the backend uses');
+    // Determinism: the coordinates are a function of the declared order, with no clock and no seed.
+    const again = vm.runInContext('JSON.stringify(layoutComposition(compositionOf('
+      + JSON.stringify(ARTIFACT) + ')).nodes.map((node) => [node.id, node.xPercent, node.yPercent]))',
+    browser.sandbox);
+    assert.equal(again, JSON.stringify(out.first), 'the same sheet lays out to the same coordinates twice');
+  });
+
+  test('zoom is clamped to the declared bounds and never silently exceeds them', async () => {
+    const browser = await withMap();
+    const out = vm.runInContext(`(() => {
+      const seen = [];
+      for (const zoom of [1, 2, 3, 3.5, 10, 0.9, 0.5, 0.2, -4, null, 'not a number']) {
+        const clamped = clampMapView({ zoom, panX: 0, panY: 0 });
+        seen.push([String(zoom), clamped.zoom]);
+      }
+      const pans = [clampMapView({ zoom: 1, panX: 900, panY: -900 }), clampMapView({ zoom: 1, panX: 41.6, panY: 0 })];
+      return { seen, pans, bounds: window.__apexWorkshopMapBounds };
+    })()`, browser.sandbox);
+    // JSON, not deepEqual: the array is built inside the vm and carries the vm's prototypes.
+    assert.equal(JSON.stringify(out.seen), JSON.stringify([['1', 1], ['2', 2], ['3', 3], ['3.5', 3], ['10', 3], ['0.9', .9],
+      ['0.5', .5], ['0.2', .5], ['-4', .5], ['null', 1], ['not a number', 1]]),
+    // Number(null) is 0, not NaN, so a null zoom would clamp to the floor rather than to the default.
+    // The setter treats a non-finite value as "no zoom was asked for" - and so does null, because
+    // "0.5x because the field was empty" is not a zoom anybody requested.
+    'zoom stays inside 0.5..3, and a value that is not a number falls back to 1 rather than to the floor');
+    assert.equal(JSON.stringify([out.pans[0].panX, out.pans[0].panY]), JSON.stringify([400, -400]),
+      'pan is clamped in both directions');
+    assert.equal(out.pans[1].panX, 42, 'pan is a whole number of pixels');
+    // The bounds are published, so the walk and the page agree on them for the reason the tag cap
+    // taught: a constant with two homes will disagree.
+    assert.equal(JSON.stringify(out.bounds), JSON.stringify({ zoomMin: 0.5, zoomMax: 3, panMaxPx: 400, ringRadiusPx: 150 }));
+    assert.match(UI_CLIENT, /window\.__apexWorkshopMapBounds = WORKSHOP_MAP_BOUNDS;/);
+  });
+
+  test('panning past the bound is reported as clamped, not as the pan the owner asked for', async () => {
+    const browser = await withMap();
+    const out = vm.runInContext(`(() => {
+      applyCompositionView({ zoom: 1, panX: 0, panY: 0 });
+      applyCompositionView({ zoom: 1, panX: 5000, panY: 0 }, 'Panned');
+      const viewport = document.getElementById('workshop-map-viewport');
+      return {
+        panX: viewport.dataset.panX,
+        zoom: viewport.dataset.zoom,
+        state: document.getElementById('workshop-map-status').dataset.state,
+        text: document.getElementById('workshop-map-status').textContent,
+        plane: document.getElementById('workshop-map-plane').style.getPropertyValue('--composition-pan-x'),
+      };
+    })()`, browser.sandbox);
+    assert.equal(out.panX, '400', 'the viewport reports the clamp it actually applied');
+    assert.equal(out.plane, '400px', 'and the plane carries the same number, so the two cannot disagree');
+    assert.equal(out.state, 'refused');
+    assert.match(out.text, /clamped to the map bounds/,
+      'the bound is named rather than the request being quietly reduced');
+  });
+
+  test('selecting a node is a read, and a node the sheet left blank says so', async () => {
+    const browser = await withMap();
+    const out = vm.runInContext(`(() => {
+      renderCompositionMap(${JSON.stringify(ARTIFACT)});
+      const nodes = [...document.getElementById('workshop-map-components').children];
+      selectCompositionNode('cache');
+      const blank = document.getElementById('workshop-map-selection').textContent;
+      const cacheDeclared = nodes.find((node) => node.dataset.compositionId === 'cache').dataset.declared;
+      selectCompositionNode('db');
+      const isolated = document.getElementById('workshop-map-selection').textContent;
+      const selected = nodes.map((node) => node.dataset.compositionId + ':' + node.getAttribute('aria-selected'));
+      return { blank, cacheDeclared, isolated, selected };
+    })()`, browser.sandbox);
+    // A sheet that declares no numbers for a component gets no invented zeroes.
+    assert.match(out.blank, /no numbers for this component/);
+    assert.equal(out.cacheDeclared, 'false');
+    assert.match(out.isolated, /demand 8/);
+    assert.equal(out.selected.filter((entry) => entry.endsWith(':true')).length, 1,
+      'exactly one node is selected, so selection is a choice and not a decoration');
+    assert.ok(out.selected.every((entry) => !entry.startsWith('cache:true')), 'cache was deselected');
+  });
+
+  test('a record that does not carry its components is refused, not drawn empty', async () => {
+    const browser = await withMap();
+    const out = vm.runInContext(`(() => {
+      renderCompositionMap({ artifactId: 'ws-summary-only', title: 'a summary', components: 3, connections: 2 });
+      return {
+        nodes: document.getElementById('workshop-map-components').children.length,
+        links: document.getElementById('workshop-map-links').children.length,
+        state: document.getElementById('workshop-map-status').dataset.state,
+        text: document.getElementById('workshop-map-status').textContent,
+      };
+    })()`, browser.sandbox);
+    assert.equal(out.nodes, 0);
+    assert.equal(out.links, 0);
+    assert.equal(out.state, 'refused');
+    assert.match(out.text, /will not invent them/);
+  });
+
+  test('accepting is refused before the request when the ledger has not verified the sheet', async () => {
+    const browser = await withMap();
+    const out = vm.runInContext(`(() => {
+      state.compositionArtifacts = [{ artifactId: 'ws-0123456789abcdef', verified: false, verification: null, promotion: null }];
+      state.compositionMap.artifactId = 'ws-0123456789abcdef';
+      state.compositionMap.last = { nodes: [], links: [], isolated: [], orphans: [], cycles: [], cycled: new Set() };
+      updateCompositionDecisionButtons();
+      const accept = document.getElementById('workshop-accept');
+      return { disabled: accept.disabled, title: accept.title };
+    })()`, browser.sandbox);
+    // The backend would refuse this request; a button that can only produce a refusal teaches the
+    // owner to distrust refusals, so it is refused where the reason can be read.
+    assert.equal(out.disabled, true);
+    assert.match(out.title, /requires a passed sandbox verification/);
+  });
+
+  test('a decline needs a reason before anything is recorded', async () => {
+    const browser = await withMap();
+    // runInContext returns the promise the async IIFE produced; it must be awaited here, outside the
+    // vm, or the assertion reads the text before the function has written it.
+    const out = await vm.runInContext(`(async () => {
+      state.compositionArtifacts = [{ artifactId: 'ws-0123456789abcdef', verified: false, verification: null, promotion: null }];
+      state.compositionMap.artifactId = 'ws-0123456789abcdef';
+      state.compositionMap.last = { nodes: [], links: [], isolated: [], orphans: [], cycles: [], cycled: new Set() };
+      document.getElementById('workshop-decline-reason').value = '   ';
+      await declineComposition(null);
+      return { text: document.getElementById('workshop-decision-status').textContent };
+    })()`, browser.sandbox);
+    // The fetch log lives on the browser harness, not inside the vm sandbox.
+    const posts = browser.events.fetches.filter((entry) => entry.method === 'POST').length;
+    assert.match(out.text, /needs your reason/);
+    assert.equal(posts, 0, 'nothing was sent: a decision without a reason is not recorded');
+  });
+
+  test('the walk gates STEP 5 with the same bound the page publishes', () => {
+    const spec = fs.readFileSync(new URL('./e2e/t46-experience.spec.mjs', import.meta.url), 'utf8');
+    for (const label of [
+      'the map draws every declared component',
+      'the map reports a connection to a component the sheet does not hold',
+      'the same sheet lays out to the same coordinates',
+      'zoom clamps at the top of its range',
+      'zoom clamps at the bottom of its range',
+      'panning past the bound is refused and named',
+      'the recentre button returns the map to 100% and the centre',
+      'a node the sheet declared blank says so',
+      'a summary without its components is refused',
+      'accepting an unverified sheet is refused before the request',
+      'declining a sheet records the reason the owner typed',
+      'the walk and the page agree on the map bounds',
+    ]) {
+      assert.ok(spec.includes(`'${label}'`), `the walk gates: ${label}`);
+    }
+  });
+});

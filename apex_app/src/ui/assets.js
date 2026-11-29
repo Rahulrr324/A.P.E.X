@@ -1064,6 +1064,48 @@ export const UI_PAGE = `<!doctype html>
       <p id="git-checkpoint-refusal" class="meta" role="alert" hidden></p>
       <ul id="workshop-checkpoints-list" class="work"></ul>
     </section>
+    <!-- T-46 STEP 5 (2026-11-19): the composition map. A stored sheet already carries its components and
+         connections; the map is those same numbers drawn in space so an owner can see the shape of what
+         they declared. Pan and zoom are a transform on one plane, clamped to the declared bounds, and
+         the map draws nothing a record does not already hold: the coordinates are computed from the
+         declared graph, not stored with it, so the map can never disagree with the sheet.
+
+         It is a map, not an editor. Selecting is a read. Accepting records a promotion (which the
+         backend refuses without a passed verification) and rejecting records that the sheet was
+         declined, with the reason the owner typed. Neither writes a file. -->
+    <section class="panel" id="workshop-composition" aria-labelledby="workshop-composition-heading">
+      <h3 id="workshop-composition-heading">Composition map</h3>
+      <p class="meta">The stored sheet, drawn from its own declared components and connections. Pan with the arrows or the mouse, zoom with + and −. Nothing here executes, and accepting a sheet authorizes nothing beyond recording that you accepted it.</p>
+      <div class="row">
+        <label for="workshop-map-artifact" class="visually-hidden">Sheet to draw</label>
+        <select id="workshop-map-artifact"></select>
+        <button id="workshop-map-zoom-out" type="button" class="small" aria-label="Zoom out">−</button>
+        <span id="workshop-map-zoom-label" class="badge" role="status" aria-live="polite">100%</span>
+        <button id="workshop-map-zoom-in" type="button" class="small" aria-label="Zoom in">+</button>
+        <button id="workshop-map-recenter" type="button" class="small">Recentre</button>
+        <span id="workshop-map-status" class="meta" role="status" aria-live="polite">No sheet is drawn yet.</span>
+      </div>
+      <div id="workshop-map-viewport" class="composition-viewport" tabindex="0"
+           role="application" aria-label="Composition map. Arrow keys pan, plus and minus zoom."
+           data-zoom="1" data-pan-x="0" data-pan-y="0">
+        <div id="workshop-map-plane" class="composition-plane">
+          <ul id="workshop-map-components" class="composition-components"></ul>
+          <!-- Connections are DOM elements rather than SVG: a line is a positioned box, and keeping
+               them in the same tree as the nodes means the local fake DOM can exercise the map too.
+               An SVG canvas would have made the whole feature untestable outside a browser, and an
+               untestable map is one that silently draws nothing. -->
+          <ul id="workshop-map-links" class="composition-links" aria-hidden="true"></ul>
+        </div>
+      </div>
+      <p id="workshop-map-selection" class="meta" role="status" aria-live="polite">Nothing is selected.</p>
+      <div class="row">
+        <label for="workshop-decline-reason" class="visually-hidden">Reason for declining</label>
+        <input id="workshop-decline-reason" maxlength="240" placeholder="why you are declining (recorded, not inferred)">
+        <button id="workshop-accept" type="button" class="small" disabled>Accept sheet</button>
+        <button id="workshop-reject" type="button" class="small" disabled>Decline</button>
+        <span id="workshop-decision-status" class="meta" role="status" aria-live="polite"></span>
+      </div>
+    </section>
     <div id="workshop-report" class="panel"></div>
     <ul id="workshop" class="work"></ul>
     <h3>Evolution Lab — controlled self-change</h3>
@@ -1259,6 +1301,71 @@ h1 { margin: 0; font-family: var(--font-display); font-size: 1.35rem; letter-spa
 /* T-46 STEP 4: an evidence tag is four corner brackets and a tier. The brackets are drawn with borders
    on four zero-content spans, so no glyph is needed and no font can change the shape. */
 .evidence-tags { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin: .35rem 0 0; }
+/* ---------------------------------------------------- T-46 STEP 5: the composition map ------------ */
+/* Placed after .rail/.panel/.deck rules on purpose: STEP 3 lost the cascade by putting derived rules
+   before the rules they were meant to override, and a map that inherits the panel's padding computes a
+   geometry nobody wrote. */
+.composition-viewport {
+  position: relative;
+  overflow: hidden;
+  height: 22rem;
+  margin: .4rem 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(5, 8, 15, 0.55);
+  cursor: grab;
+  /* The transform is the pan; the plane inside carries the zoom. Two properties rather than one
+     matrix, so each can be clamped and read on its own without inverting a matrix to ask "what is
+     the zoom". */
+  touch-action: none;
+}
+.composition-viewport:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.composition-plane {
+  position: absolute;
+  inset: 0;
+  transform: scale(var(--composition-zoom, 1)) translate(var(--composition-pan-x, 0px), var(--composition-pan-y, 0px));
+  transform-origin: 50% 50%;
+  /* The plane must not become a scroll container: a scrollbar here would let the owner reach a node
+     the pan bounds were written to keep reachable, and the two would disagree about where it is. */
+  overflow: visible;
+}
+.composition-components, .composition-links { list-style: none; margin: 0; padding: 0; position: absolute; inset: 0; }
+.composition-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 4.5rem;
+  padding: .25rem .45rem;
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: 3px;
+  background: rgba(8, 13, 24, 0.92);
+  color: var(--text, #cfe9ff);
+  font-size: .72rem;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.composition-node[aria-selected="true"] { border-color: var(--cyan); box-shadow: 0 0 0 1px var(--cyan); }
+.composition-node[data-declared="false"] { border-style: dashed; color: var(--muted); }
+.composition-node .composition-node-label { display: block; }
+.composition-node .composition-node-numbers { display: block; color: var(--muted); font-size: .66rem; }
+.composition-link {
+  position: absolute;
+  height: 1px;
+  transform-origin: 0 50%;
+  background: var(--line-strong, var(--line));
+}
+.composition-link[data-cycled="true"] { background: var(--gold); height: 2px; }
+.composition-link .composition-link-label {
+  position: absolute;
+  top: -1.1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--muted);
+  font-size: .62rem;
+  white-space: nowrap;
+}
+#workshop-map-status[data-state="refused"] { color: var(--gold); }
+
 .evidence-tag {
   position: relative; display: inline-flex; align-items: center; padding: .12rem .4rem;
   font-family: var(--font-mono); font-size: .66rem; letter-spacing: .08em; color: var(--text-dim);
@@ -2415,6 +2522,21 @@ ${CLIENT_CONTRACT_SOURCE}\nconst els = {
   workshopCompose: document.getElementById('workshop-compose'),
   workshopStatus: document.getElementById('workshop-status'),
   workshopReport: document.getElementById('workshop-report'),
+  workshopMapArtifact: document.getElementById('workshop-map-artifact'),
+  workshopMapViewport: document.getElementById('workshop-map-viewport'),
+  workshopMapPlane: document.getElementById('workshop-map-plane'),
+  workshopMapComponents: document.getElementById('workshop-map-components'),
+  workshopMapLinks: document.getElementById('workshop-map-links'),
+  workshopMapZoomIn: document.getElementById('workshop-map-zoom-in'),
+  workshopMapZoomOut: document.getElementById('workshop-map-zoom-out'),
+  workshopMapZoomLabel: document.getElementById('workshop-map-zoom-label'),
+  workshopMapRecenter: document.getElementById('workshop-map-recenter'),
+  workshopMapStatus: document.getElementById('workshop-map-status'),
+  workshopMapSelection: document.getElementById('workshop-map-selection'),
+  workshopAccept: document.getElementById('workshop-accept'),
+  workshopReject: document.getElementById('workshop-reject'),
+  workshopDeclineReason: document.getElementById('workshop-decline-reason'),
+  workshopDecisionStatus: document.getElementById('workshop-decision-status'),
   // T-43 Package 3: the git panel and the host telemetry. One entry per element the renderers write
   // to, so a missing node is a null check rather than an exception thrown from a render path.
   gitStatusText: document.getElementById('git-status-text'),
@@ -2584,6 +2706,12 @@ const state = {
   ownerSnapshots: Object.create(null),
   eventReconciled: false,
   stateReadAvailable: false,
+  // T-46 STEP 5: the composition map's view. zoom and pan are clamped at the setter, so what is stored
+  // here is always what the plane is showing - there is no second copy in the DOM to disagree with it.
+  compositionMap: { artifactId: null, selectedId: null, zoom: 1, panX: 0, panY: 0, last: null },
+  // The verification entries the last Workshop read returned. The decision buttons and the picker's
+  // option text are drawn from this list, and from nothing else.
+  compositionArtifacts: [],
   thinking: false,
   safetyLatchFresh: false,
   safetyMutationInFlight: false,
@@ -4492,6 +4620,90 @@ function renderWorkshop(result) {
     return li;
   }, 'No design sheets are recorded in WorkshopStore.');
   renderWorkshopReport(state.workshopReport ?? null);
+  // T-46 STEP 5: the map's sheet list and its decisions come from the same read as the rows above, so
+  // the selector can never offer a sheet the list does not hold.
+  state.compositionArtifacts = verificationEntries.map((entry) => ({ ...entry }));
+  renderCompositionPicker(artifacts, verificationEntries);
+}
+
+
+// The selector offers what the store holds. Selection is a read; loading the sheet is what draws it.
+function renderCompositionPicker(artifacts, verificationEntries) {
+  const picker = els.workshopMapArtifact;
+  if (!picker) return;
+  const previous = state.compositionMap.artifactId;
+  picker.replaceChildren();
+  for (const artifact of artifacts) {
+    const option = el('option', '', (artifact.title || artifact.artifactId) + ' — ' + artifact.artifactId);
+    option.value = artifact.artifactId;
+    const record = verificationEntries.find((entry) => entry.artifactId === artifact.artifactId) ?? null;
+    // The state is in the option's text rather than only in its colour: a decider who cannot see the
+    // badge can still read what the ledger says.
+    const state = record?.promotion ? 'accepted' : record?.decline ? 'declined'
+      : record?.verification?.verified === true ? 'verified' : 'unverified';
+    option.textContent = (artifact.title || artifact.artifactId) + ' — ' + artifact.artifactId + ' (' + state + ')';
+    option.dataset.state = state;
+    picker.append(option);
+  }
+  if (artifacts.length === 0) {
+    const option = el('option', '', 'No stored sheets');
+    option.value = '';
+    picker.append(option);
+    picker.disabled = true;
+    // A sheet that was on screen and is no longer in the store cannot stay drawn: the map would be
+    // showing a record the owner store no longer holds.
+    if (state.compositionMap.artifactId) {
+      state.compositionMap.artifactId = null;
+      state.compositionMap.last = null;
+      state.compositionMap.selectedId = null;
+      if (els.workshopMapComponents) els.workshopMapComponents.replaceChildren();
+      if (els.workshopMapLinks) els.workshopMapLinks.replaceChildren();
+      if (els.workshopMapStatus) {
+        els.workshopMapStatus.textContent = 'No stored sheet remains, so nothing is drawn.';
+        els.workshopMapStatus.dataset.state = 'empty';
+      }
+    }
+  } else {
+    picker.disabled = false;
+    if (previous && artifacts.some((artifact) => artifact.artifactId === previous)) picker.value = previous;
+  }
+  updateCompositionDecisionButtons();
+}
+
+async function loadComposition(artifactId) {
+  if (!artifactId) return;
+  if (els.workshopMapStatus) {
+    els.workshopMapStatus.textContent = 'Reading ' + artifactId + '…';
+    els.workshopMapStatus.dataset.state = 'loading';
+  }
+  try {
+    const result = await api('/api/workshop/artifact?artifactId=' + encodeURIComponent(artifactId));
+    // The artifact is what is drawn; the verification and promotion travel with it so the decision
+    // buttons are driven by the same read that drew the map.
+    state.compositionMap.artifactId = artifactId;
+    renderCompositionMap(result.artifact);
+    if (els.workshopMapComponents && state.compositionArtifacts) {
+      const entry = state.compositionArtifacts.find((candidate) => candidate.artifactId === artifactId) ?? null;
+      if (entry) {
+        entry.verification = result.verification ?? null;
+        entry.promotion = result.promotion ?? null;
+        entry.verified = result.verification?.verified === true;
+      }
+    }
+    if (els.workshopDecisionStatus) {
+      els.workshopDecisionStatus.textContent = result.promotion
+        ? 'Accepted on ' + result.promotion.at + '. That decision stands.'
+        : result.verification?.verified === true
+          ? 'Verified in the sandbox; you can accept or decline it.'
+          : 'Not yet verified in the sandbox, so it cannot be accepted. You can still draw it and inspect it.';
+    }
+    updateCompositionDecisionButtons();
+  } catch (error) {
+    if (els.workshopMapStatus) {
+      els.workshopMapStatus.textContent = 'The sheet could not be read: ' + String(error?.message || error);
+      els.workshopMapStatus.dataset.state = 'refused';
+    }
+  }
 }
 
 
@@ -4808,6 +5020,349 @@ async function promoteWorkshop(artifactId, button) {
     if (button) button.disabled = false;
     await refresh();
   }
+}
+
+// ------------------------------------------------------- T-46 STEP 5: the composition map ----------
+//
+// The map draws a stored sheet. Every coordinate is computed from the declared graph - a ring, in
+// declared order - so the picture is a function of the record and can never disagree with it. Nothing
+// is stored with the sheet, and nothing here executes.
+//
+// The two bounds are the brief's, and they live in one place: WORKSHOP_MAP_BOUNDS. They are published
+// on the window so the walk and the page read the same numbers, which is the lesson STEP 4 learned the
+// hard way when a cap had two homes and the gate read the wrong one.
+const WORKSHOP_MAP_BOUNDS = Object.freeze({
+  zoomMin: 0.5,
+  zoomMax: 3,
+  panMaxPx: 400,
+  ringRadiusPx: 150,
+});
+window.__apexWorkshopMapBounds = WORKSHOP_MAP_BOUNDS;
+
+// A stored sheet is what the map may draw. The listing gives components and connections as COUNTS;
+// the artifact's own record carries the arrays, so the map reads the artifact and refuses to draw
+// from a summary. That refusal is the point: a map drawn from counts would have positions for nodes
+// it has never seen.
+function compositionOf(artifact) {
+  if (!artifact || typeof artifact !== 'object') return null;
+  const components = Array.isArray(artifact.components) ? artifact.components : null;
+  const connections = Array.isArray(artifact.connections) ? artifact.connections : null;
+  if (!components || !connections) return null;
+  return { components, connections };
+}
+
+// Ring layout: declared order is the order on the ring, and that order is in the record. No force
+// simulation, no iteration to a fixed point, no seeding from a clock - the same sheet always draws
+// the same picture, which is what makes the walk's geometry assertions meaningful.
+function layoutComposition(composition) {
+  const { components, connections } = composition;
+  const count = components.length;
+  const nodes = components.map((component, index) => {
+    const angle = count === 0 ? 0 : (2 * Math.PI * index) / count - Math.PI / 2;
+    const radius = count <= 1 ? 0 : WORKSHOP_MAP_BOUNDS.ringRadiusPx;
+    return {
+      id: String(component.id),
+      label: String(component.label ?? component.id),
+      kind: String(component.kind ?? 'component'),
+      supply: Number.isFinite(component.supply) ? component.supply : null,
+      demand: Number.isFinite(component.demand) ? component.demand : null,
+      cost: Number.isFinite(component.cost) ? component.cost : null,
+      // Percentages of the plane, so the map scales with the viewport rather than assuming pixels.
+      xPercent: 50 + (Math.cos(angle) * radius) / 5,
+      yPercent: 50 + (Math.sin(angle) * radius) / 3.6,
+    };
+  });
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const links = [];
+  const orphans = [];
+  for (const connection of connections) {
+    const from = byId.get(String(connection.from));
+    const to = byId.get(String(connection.to));
+    // A connection to a component that is not on the sheet is not drawn and is reported. It cannot be
+    // silently dropped: a map that omits a declared connection is a map that lies about the sheet.
+    if (!from || !to) { orphans.push({ from: String(connection.from), to: String(connection.to) }); continue; }
+    const dx = ((to.xPercent - from.xPercent) * 10);
+    const dy = ((to.yPercent - from.yPercent) * 10);
+    links.push({
+      from: from.id,
+      to: to.id,
+      label: connection.label ? String(connection.label) : null,
+      // The line is a 1px box rotated about its left edge; the numbers are the box's own geometry.
+      leftPercent: from.xPercent,
+      topPercent: from.yPercent,
+      lengthPx: Math.round(Math.hypot(dx, dy)),
+      angleDeg: Math.round((Math.atan2(dy, dx) * 180) / Math.PI * 100) / 100,
+    });
+  }
+  // Isolation is read from the declared connections, the same definition the backend's inspection
+  // uses: a component with no incoming and no outgoing connection is isolated.
+  const connected = new Set(links.flatMap((link) => [link.from, link.to]));
+  const isolated = nodes.filter((node) => !connected.has(node.id)).map((node) => node.id);
+  // A link is marked when it is part of a directed cycle, found the same way the backend's inspection
+  // finds one: depth-first, with the stack telling a cycle apart from a mere revisit. Drawing every
+  // link one colour and describing the cycles in prose would be a map that knows something it does not
+  // show.
+  const adjacency = new Map(nodes.map((node) => [node.id, []]));
+  for (const link of links) adjacency.get(link.from).push(link.to);
+  const state_ = new Map(nodes.map((node) => [node.id, 0]));
+  const stack = [];
+  const onCycle = new Set();
+  const visit = (id) => {
+    state_.set(id, 1);
+    stack.push(id);
+    for (const next of adjacency.get(id)) {
+      if (state_.get(next) === 0) visit(next);
+      else if (state_.get(next) === 1) {
+        for (const member of stack.slice(stack.indexOf(next))) onCycle.add(member);
+      }
+    }
+    stack.pop();
+    state_.set(id, 2);
+  };
+  for (const node of nodes) if (state_.get(node.id) === 0) visit(node.id);
+  const cycled = new Set(links
+    .filter((link) => onCycle.has(link.from) && onCycle.has(link.to))
+    .map((link) => link.from + '\u0000' + link.to));
+  return { nodes, links, orphans, isolated, cycles: [...onCycle].sort(), cycled };
+}
+
+function clampMapView({ zoom, panX, panY }) {
+  const bound = (value) => {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return 0;
+    return Math.max(-WORKSHOP_MAP_BOUNDS.panMaxPx, Math.min(WORKSHOP_MAP_BOUNDS.panMaxPx, Math.round(number)));
+  };
+  // Number(null) is 0 and Number('') is 0, so a missing zoom would clamp to the FLOOR rather than to
+  // the default: an owner who cleared a field would find the map at 50% for a reason nobody asked for.
+  // A zoom that is absent or not a number means "no zoom was requested", and the default is 1.
+  const requested = zoom === null || zoom === undefined || zoom === '' ? NaN : Number(zoom);
+  const clampedZoom = Number.isFinite(requested)
+    ? Math.max(WORKSHOP_MAP_BOUNDS.zoomMin, Math.min(WORKSHOP_MAP_BOUNDS.zoomMax, Math.round(requested * 100) / 100))
+    : 1;
+  return { zoom: clampedZoom, panX: bound(panX), panY: bound(panY) };
+}
+
+function compositionZoomStep(direction) {
+  const map = state.compositionMap;
+  const next = clampMapView({ zoom: map.zoom + direction * 0.25, panX: map.panX, panY: map.panY });
+  applyCompositionView(next, direction > 0 ? 'zoomed in' : 'zoomed out');
+}
+
+function applyCompositionView(view, note = null) {
+  const map = state.compositionMap;
+  const clamped = clampMapView(view);
+  map.zoom = clamped.zoom;
+  map.panX = clamped.panX;
+  map.panY = clamped.panY;
+  const clampNotice = (Math.abs(Number(view.zoom) - clamped.zoom) > 1e-9
+    || Math.abs(Number(view.panX) - clamped.panX) > 1e-9
+    || Math.abs(Number(view.panY) - clamped.panY) > 1e-9) ? ' (clamped to the map bounds)' : '';
+  if (els.workshopMapViewport) {
+    els.workshopMapViewport.dataset.zoom = String(map.zoom);
+    els.workshopMapViewport.dataset.panX = String(map.panX);
+    els.workshopMapViewport.dataset.panY = String(map.panY);
+    els.workshopMapViewport.style.setProperty('--composition-zoom', String(map.zoom));
+  }
+  if (els.workshopMapPlane) {
+    els.workshopMapPlane.style.setProperty('--composition-zoom', String(map.zoom));
+    els.workshopMapPlane.style.setProperty('--composition-pan-x', map.panX + 'px');
+    els.workshopMapPlane.style.setProperty('--composition-pan-y', map.panY + 'px');
+  }
+  if (els.workshopMapZoomLabel) els.workshopMapZoomLabel.textContent = Math.round(map.zoom * 100) + '%';
+  if (note && els.workshopMapStatus) {
+    els.workshopMapStatus.textContent = note + clampNotice + '.';
+    els.workshopMapStatus.dataset.state = clampNotice ? 'refused' : 'available';
+  }
+}
+
+function panCompositionBy(dx, dy) {
+  const map = state.compositionMap;
+  applyCompositionView({ zoom: map.zoom, panX: map.panX + dx, panY: map.panY + dy }, 'Panned');
+}
+
+function selectCompositionNode(id) {
+  const map = state.compositionMap;
+  const layout = map.last;
+  const node = layout?.nodes?.find((candidate) => candidate.id === id) ?? null;
+  map.selectedId = node ? node.id : null;
+  if (els.workshopMapComponents) {
+    for (const child of [...els.workshopMapComponents.children]) {
+      const selected = child.dataset?.compositionId === map.selectedId;
+      child.setAttribute('aria-selected', selected ? 'true' : 'false');
+    }
+  }
+  if (els.workshopMapSelection) {
+    if (!node) {
+      els.workshopMapSelection.textContent = 'Nothing is selected.';
+      return;
+    }
+    const parts = [node.label + ' (' + node.id + ', ' + node.kind + ')'];
+    if (node.supply !== null) parts.push('supply ' + node.supply);
+    if (node.demand !== null) parts.push('demand ' + node.demand);
+    if (node.cost !== null) parts.push('cost ' + node.cost);
+    const isolated = layout.isolated.includes(node.id);
+    const blank = node.supply === null && node.demand === null && node.cost === null;
+    els.workshopMapSelection.textContent = parts.join(' · ')
+      + (isolated ? ' · no declared connection touches this component' : '')
+      // A node with no declared numbers is drawn, because it is in the sheet, and said to be blank,
+      // because the sheet declared nothing for it. The map does not fill in a zero.
+      + (blank ? ' · the sheet declares no numbers for this component' : '');
+  }
+}
+
+function renderCompositionMap(artifact) {
+  const map = state.compositionMap;
+  const composition = compositionOf(artifact);
+  if (!composition) {
+    map.last = null;
+    map.selectedId = null;
+    if (els.workshopMapComponents) els.workshopMapComponents.replaceChildren();
+    if (els.workshopMapLinks) els.workshopMapLinks.replaceChildren();
+    if (els.workshopMapStatus) {
+      els.workshopMapStatus.textContent = 'This record does not carry its components, so it cannot be drawn. The map will not invent them.';
+      els.workshopMapStatus.dataset.state = 'refused';
+    }
+    updateCompositionDecisionButtons();
+    return;
+  }
+  const layout = layoutComposition(composition);
+  map.last = layout;
+  map.artifactId = String(artifact.artifactId ?? '') || null;
+  map.selectedId = null;
+  if (els.workshopMapComponents) {
+    els.workshopMapComponents.replaceChildren();
+    for (const node of layout.nodes) {
+      const item = el('li', 'composition-node');
+      item.dataset.compositionId = node.id;
+      item.dataset.kind = node.kind;
+      // Declared numbers are optional in the schema, and a node that declares none says so rather
+      // than showing three zeroes, which would be a claim the sheet never made.
+      item.dataset.declared = node.supply === null && node.demand === null && node.cost === null ? 'false' : 'true';
+      item.style.setProperty('left', node.xPercent + '%');
+      item.style.setProperty('top', node.yPercent + '%');
+      item.setAttribute('aria-selected', 'false');
+      item.setAttribute('role', 'option');
+      item.setAttribute('tabindex', '0');
+      item.append(el('span', 'composition-node-label', node.label));
+      const numbers = [node.supply !== null ? 's ' + node.supply : null,
+        node.demand !== null ? 'd ' + node.demand : null,
+        node.cost !== null ? 'c ' + node.cost : null].filter(Boolean);
+      if (numbers.length > 0) item.append(el('span', 'composition-node-numbers', numbers.join(' · ')));
+      item.addEventListener('click', () => selectCompositionNode(node.id));
+      item.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          selectCompositionNode(node.id);
+        }
+      });
+      els.workshopMapComponents.append(item);
+    }
+  }
+  if (els.workshopMapLinks) {
+    els.workshopMapLinks.replaceChildren();
+    // A link that participates in a cycle is marked with the gold the deck already uses for the
+    // things that come back around. The backend finds cycles for the verification; this is the same
+    // definition applied to the same declared connections, drawn rather than described.
+    for (const link of layout.links) {
+      const item = el('li', 'composition-link');
+      item.dataset.from = link.from;
+      item.dataset.to = link.to;
+      item.dataset.cycled = layout.cycled.has(link.from + '\u0000' + link.to) ? 'true' : 'false';
+      item.style.setProperty('left', link.leftPercent + '%');
+      item.style.setProperty('top', link.topPercent + '%');
+      item.style.setProperty('width', link.lengthPx + 'px');
+      item.style.setProperty('transform', 'rotate(' + link.angleDeg + 'deg)');
+      if (link.label) item.append(el('span', 'composition-link-label', link.label));
+      els.workshopMapLinks.append(item);
+    }
+  }
+  applyCompositionView({ zoom: map.zoom, panX: map.panX, panY: map.panY });
+  if (els.workshopMapStatus) {
+    const parts = [layout.nodes.length + ' component(s), ' + layout.links.length + ' connection(s) drawn'];
+    if (layout.isolated.length > 0) parts.push('isolated: ' + layout.isolated.join(', '));
+    if (layout.orphans.length > 0) parts.push('not drawn, no such component: '
+      + layout.orphans.map((entry) => entry.from + '→' + entry.to).join(', '));
+    if (layout.cycles.length > 0) parts.push('a directed cycle runs through: ' + layout.cycles.join(' → '));
+    els.workshopMapStatus.textContent = parts.join(' · ') + '.';
+    els.workshopMapStatus.dataset.state = layout.orphans.length > 0 ? 'partial' : 'available';
+  }
+  if (els.workshopMapSelection) els.workshopMapSelection.textContent = 'Nothing is selected.';
+  updateCompositionDecisionButtons();
+}
+
+// Accept and decline are the two decisions an owner makes about a sheet. Accepting a sheet that the
+// ledger has not verified is refused BEFORE the request, with the reason stated - the backend would
+// refuse it too, and a button that can only produce a refusal teaches the owner to ignore refusals.
+function updateCompositionDecisionButtons() {
+  const map = state.compositionMap;
+  const record = map.last ? state.compositionArtifacts?.find((entry) => entry.artifactId === map.artifactId) ?? null : null;
+  const drawable = record !== null;
+  const verified = record?.verification?.verified === true;
+  const promoted = record?.promotion !== undefined && record?.promotion !== null;
+  if (els.workshopAccept) {
+    els.workshopAccept.disabled = !drawable || !verified || promoted;
+    els.workshopAccept.title = !drawable ? 'Draw a sheet first.'
+      : promoted ? 'This sheet is already accepted.'
+        : !verified ? 'Accepting requires a passed sandbox verification for this exact content.' : '';
+  }
+  if (els.workshopReject) {
+    els.workshopReject.disabled = !drawable || promoted;
+    els.workshopReject.title = !drawable ? 'Draw a sheet first.' : promoted ? 'This sheet is already accepted.' : '';
+  }
+}
+
+async function declineComposition(button) {
+  const map = state.compositionMap;
+  const artifactId = map.artifactId;
+  const reasonField = els.workshopDeclineReason;
+  const reason = reasonField ? String(reasonField.value ?? '').trim() : '';
+  if (!artifactId) {
+    if (els.workshopDecisionStatus) els.workshopDecisionStatus.textContent = 'No sheet is drawn, so there is nothing to decline.';
+    return;
+  }
+  if (reason.length === 0) {
+    // The reason is required by the caller, not inferred later. A decline recorded without one is a
+    // decision nobody can audit, and the owner is the only one who knows why.
+    if (els.workshopDecisionStatus) els.workshopDecisionStatus.textContent = 'A decline needs your reason; nothing was recorded.';
+    if (reasonField) reasonField.focus();
+    return;
+  }
+  if (button) button.disabled = true;
+  if (els.workshopDecisionStatus) els.workshopDecisionStatus.textContent = 'Recording the decline…';
+  let message = null;
+  try {
+    const result = await api('/api/workshop/decline', { method: 'POST', body: { artifactId, reason } });
+    message = 'Declined ' + artifactId + (result.recorded === true
+      ? ': recorded with your reason.'
+      : ': the backend did not record it (' + (result.reasonCode ?? 'no reason given') + ').');
+    if (result.recorded === true && reasonField) reasonField.value = '';
+  } catch (error) {
+    message = 'The decline was refused: ' + String(error?.message || error);
+  } finally {
+    if (button) button.disabled = false;
+    // The refresh rebuilds the selector from the ledger, and it runs BEFORE the status is written so
+    // the line the owner reads is the decision, not a message the re-render replaced.
+    await refresh();
+    if (els.workshopDecisionStatus && message) els.workshopDecisionStatus.textContent = message;
+  }
+}
+
+async function acceptComposition(button) {
+  const map = state.compositionMap;
+  const artifactId = map.artifactId;
+  if (!artifactId) {
+    if (els.workshopDecisionStatus) els.workshopDecisionStatus.textContent = 'No sheet is drawn, so there is nothing to accept.';
+    return;
+  }
+  if (button) button.disabled = true;
+  if (els.workshopDecisionStatus) els.workshopDecisionStatus.textContent = 'Accepting ' + artifactId + '…';
+  await promoteWorkshop(artifactId, button);
+  const outcome = els.workshopSandboxStatus?.textContent ?? '';
+  // promoteWorkshop refreshes too; this second read is what re-renders the selector with the new
+  // decision in its option text. The status is written after it, for the same reason decline writes
+  // then.
+  await refresh();
+  if (els.workshopDecisionStatus) els.workshopDecisionStatus.textContent = outcome;
 }
 
 // ------------------------------------------------------------------- T-43 Package 3: git and host ---
@@ -7653,6 +8208,73 @@ if (els.dagCancel) {
 }
 if (els.workshopStageTelemetry) {
   els.workshopStageTelemetry.addEventListener('click', () => { composeFromTelemetry(els.workshopStageTelemetry); });
+}
+
+// T-46 STEP 5: the composition map's controls. Zoom is stepped and clamped, pan is a drag or an arrow
+// key, and both are refused at the bound with the bound named rather than silently ignored.
+if (els.workshopMapArtifact) {
+  els.workshopMapArtifact.addEventListener('change', () => { loadComposition(els.workshopMapArtifact.value); });
+}
+if (els.workshopMapZoomIn) els.workshopMapZoomIn.addEventListener('click', () => compositionZoomStep(1));
+if (els.workshopMapZoomOut) els.workshopMapZoomOut.addEventListener('click', () => compositionZoomStep(-1));
+if (els.workshopMapRecenter) {
+  els.workshopMapRecenter.addEventListener('click', () => {
+    applyCompositionView({ zoom: 1, panX: 0, panY: 0 }, 'Recentred at 100%');
+  });
+}
+if (els.workshopMapViewport) {
+  const PAN_STEP = 40;
+  els.workshopMapViewport.addEventListener('keydown', (event) => {
+    const steps = {
+      ArrowLeft: [-PAN_STEP, 0], ArrowRight: [PAN_STEP, 0], ArrowUp: [0, -PAN_STEP], ArrowDown: [0, PAN_STEP],
+    };
+    if (event.key in steps) {
+      event.preventDefault();
+      panCompositionBy(steps[event.key][0], steps[event.key][1]);
+      return;
+    }
+    if (event.key === '+' || event.key === '=') {
+      event.preventDefault();
+      compositionZoomStep(1);
+    } else if (event.key === '-' || event.key === '_') {
+      event.preventDefault();
+      compositionZoomStep(-1);
+    }
+  });
+  // A pointer drag pans. Bounded by the same clamp as the keys, so a drag that leaves the viewport
+  // stops at the edge instead of carrying the plane somewhere the recentre cannot find it.
+  let drag = null;
+  els.workshopMapViewport.addEventListener('pointerdown', (event) => {
+    drag = { x: event.clientX, y: event.clientY, panX: state.compositionMap.panX, panY: state.compositionMap.panY };
+    if (typeof els.workshopMapViewport.setPointerCapture === 'function') {
+      try { els.workshopMapViewport.setPointerCapture(event.pointerId); } catch { /* capture is a nicety */ }
+    }
+  });
+  els.workshopMapViewport.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    applyCompositionView({
+      zoom: state.compositionMap.zoom,
+      panX: drag.panX + (event.clientX - drag.x),
+      panY: drag.panY + (event.clientY - drag.y),
+    });
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    drag = null;
+    if (els.workshopMapStatus) {
+      els.workshopMapStatus.textContent = 'Panned to ' + state.compositionMap.panX + ', ' + state.compositionMap.panY + '.';
+      els.workshopMapStatus.dataset.state = 'available';
+    }
+  };
+  els.workshopMapViewport.addEventListener('pointerup', endDrag);
+  els.workshopMapViewport.addEventListener('pointercancel', endDrag);
+  els.workshopMapViewport.addEventListener('pointerleave', endDrag);
+}
+if (els.workshopAccept) {
+  els.workshopAccept.addEventListener('click', () => { acceptComposition(els.workshopAccept); });
+}
+if (els.workshopReject) {
+  els.workshopReject.addEventListener('click', () => { declineComposition(els.workshopReject); });
 }
 // T-38 Step 3: the search bar. Submitting an empty query is allowed and searches every ledger.
 if (els.traceSearchForm) {

@@ -7,7 +7,8 @@ import {
 } from './index.js';
 import { WorkshopStore } from './store.js';
 import {
-  WorkshopVerificationLedger, verifyArtifact, WORKSHOP_PROMOTION_SCHEMA, WORKSHOP_VERIFICATION_SCHEMA,
+  WorkshopVerificationLedger, verifyArtifact, WORKSHOP_DECLINE_SCHEMA, WORKSHOP_PROMOTION_SCHEMA,
+  WORKSHOP_VERIFICATION_SCHEMA,
 } from './verification.js';
 import { randomUUID } from 'node:crypto';
 
@@ -116,19 +117,56 @@ export class WorkshopService {
     return { found: true, promoted: true, promotion: record, verification: latest.verification, artifact };
   }
 
-  // One ledger read for the whole list: what each artifact's newest verification and promotion say.
-  // A UI badge is drawn from this, and from nothing else.
+  // T-46 STEP 5: the other half of accepting. A sheet that has already been accepted cannot be
+  // declined - the owner would be recording two opposite decisions about one record - so the refusal
+  // names the promotion that stands. A reason is required, because a decline is audited by it.
+  async decline(artifactId, { reason = null } = {}) {
+    const found = await this.store.get(artifactId);
+    if (!found.found) return found;
+    const text = reason === null ? '' : String(reason).trim().slice(0, 240);
+    if (text.length === 0) {
+      return { found: true, recorded: false, reasonCode: 'REASON_REQUIRED', detail: 'a decline must carry the reason it was made for', artifact: found.artifact };
+    }
+    const promotion = await this.verificationLedger.latestPromotion(artifactId);
+    if (promotion) {
+      return {
+        found: true, recorded: false, reasonCode: 'ALREADY_ACCEPTED',
+        detail: 'this sheet was accepted on ' + promotion.at + ' and that decision stands',
+        promotion, artifact: found.artifact,
+      };
+    }
+    const record = Object.freeze({
+      schema: WORKSHOP_DECLINE_SCHEMA,
+      kind: 'decline',
+      id: `wsd-${this.#idFactory().replace(/[^a-z0-9]/gi, '').slice(0, 12)}`,
+      artifactId: artifactId,
+      identityDigest: found.artifact.identityDigest,
+      at: this.#now().toISOString(),
+      reason: text,
+      declinedBy: 'user',
+      authorizesExecution: false,
+      executedCode: false,
+    });
+    await this.verificationLedger.append(record);
+    return { found: true, recorded: true, decline: record, artifact: found.artifact };
+  }
+
+  // One ledger read for the whole list: what each artifact's newest verification, promotion and
+  // decline say. A UI badge is drawn from this, and from nothing else.
   async verificationSummary() {
     const { records, corrupt } = await this.verificationLedger.list({ limit: 200 });
     const byArtifact = new Map();
     for (const record of [...records].reverse()) {
-      const entry = byArtifact.get(record.artifactId) ?? { artifactId: record.artifactId, verified: false, verification: null, promotion: null, at: null };
+      const entry = byArtifact.get(record.artifactId) ?? { artifactId: record.artifactId, verified: false, verification: null, promotion: null, decline: null, at: null };
       if (record.schema === WORKSHOP_VERIFICATION_SCHEMA) {
         entry.verification = { id: record.id, verified: record.verified === true, at: record.at, failed: record.failed ?? [] };
         entry.verified = record.verified === true;
         entry.at = record.at;
       } else if (record.schema === WORKSHOP_PROMOTION_SCHEMA) {
         entry.promotion = { id: record.id, at: record.at, verificationId: record.verificationId, reason: record.reason ?? null };
+        entry.at = entry.at ?? record.at;
+      } else if (record.schema === WORKSHOP_DECLINE_SCHEMA) {
+        entry.decline = { id: record.id, at: record.at, reason: record.reason };
         entry.at = entry.at ?? record.at;
       }
       byArtifact.set(record.artifactId, entry);

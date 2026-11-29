@@ -52,7 +52,19 @@ function createElement(tagName, ownerDocument) {
     children: [],
     parentNode: null,
     dataset: {},
-    style: { setProperty() {}, removeProperty() {}, getPropertyValue: () => '' },
+    // T-46 STEP 5: recorded rather than discarded. A map's geometry is written as custom properties,
+    // and a stub that throws the writes away makes every geometry pin assert nothing. The values are
+    // readable from `style.getPropertyValue` exactly as a browser would report them.
+    style: (() => {
+      const written = new Map();
+      const style = {
+        setProperty(name, value) { written.set(String(name), String(value)); },
+        removeProperty(name) { written.delete(String(name)); },
+        getPropertyValue(name) { return written.get(String(name)) ?? ''; },
+      };
+      Object.defineProperty(style, '__written', { get: () => written });
+      return style;
+    })(),
     classList: createClassList(),
     attributes: {},
     addEventListener(type, handler) { (this.__listeners[type] ||= []).push(handler); },
@@ -83,7 +95,9 @@ function createElement(tagName, ownerDocument) {
     closest() { return null; },
     matches() { return false; },
     contains() { return false; },
-    focus() {},
+    // T-46 STEP 5: focus is recorded, not ignored. A refusal that moves the owner to the field it
+    // needs them to fill in is a behaviour worth pinning, and a no-op stub hides it.
+    focus() { this.__focused = true; (this.ownerDocument || {}).activeElement = this; },
     blur() {},
     click() { this.dispatchEvent({ type: 'click', target: this, preventDefault() {}, stopPropagation() {} }); },
     scrollIntoView() {},

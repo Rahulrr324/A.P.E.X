@@ -1247,6 +1247,293 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
 
     checkpoint('tags-verified', run.tags);
 
+    // =========================================================== STEP 5: THE WORKSHOP =============
+    // The brief's workshop gate: accept/reject, select, pan/zoom, path escape refused. The map draws a
+    // stored sheet, so the walk composes one through the real route and then draws it.
+    checkpoint('workshop-start', null);
+    run.workshop = {};
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(fixture.url('?quick=1'), { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.waitForFunction(() => /idle|awaiting/i.test(document.getElementById('core-state')?.textContent ?? ''), null, { timeout: 30_000 });
+
+    // A sheet with a cycle, an isolated component and a declared connection to a component that is not
+    // on it: three properties the map must draw or report, all of them declared by the caller.
+    const composed = await page.evaluate(async () => {
+      const response = await fetch('/api/workshop/compose', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title: 'T-46 composition walk',
+          domain: 'plan',
+          components: [
+            { id: 'api', label: 'API', kind: 'service', supply: 10, demand: 0, cost: 2 },
+            { id: 'db', label: 'DB', kind: 'store', supply: 0, demand: 8, cost: 1 },
+            { id: 'cache', label: 'Cache', kind: 'store' },
+          ],
+          connections: [
+            { from: 'api', to: 'db', label: 'writes' },
+            { from: 'db', to: 'api' },
+          ],
+          budget: { total: 12 },
+        }),
+      });
+      const body = await response.json().catch(() => null);
+      return { status: response.status, artifactId: body?.artifactId ?? null, body };
+    });
+    run.workshop.composed = composed;
+    gate(composed.status === 200 && typeof composed.artifactId === 'string',
+      'the walk stores a sheet through the real route', `${composed.status} ${composed.artifactId}`);
+
+    const openWorkshop = async () => {
+      await page.evaluate(() => {
+        const nav = [...document.querySelectorAll('.nav-item')].find((node) => node.dataset.view === 'workshop');
+        if (nav) nav.click();
+      });
+      await page.waitForTimeout(700);
+    };
+    await openWorkshop();
+
+    // The page publishes its bounds, and the fixture must agree with the page, not the other way
+    // round: STEP 4's cap had two homes and the gate read the one the product did not use.
+    const mapBounds = await page.evaluate(() => window.__apexWorkshopMapBounds ?? null);
+    run.workshop.bounds = mapBounds;
+    gate(mapBounds !== null && mapBounds.zoomMin === T46_GATES.workshopZoomMin && mapBounds.zoomMax === T46_GATES.workshopZoomMax,
+      'the walk and the page agree on the map bounds',
+      `page ${JSON.stringify(mapBounds)}, fixture ${T46_GATES.workshopZoomMin}..${T46_GATES.workshopZoomMax}`);
+
+    const drawSheet = async (artifactId) => {
+      const drawn = await page.evaluate(async (id) => {
+        const select = document.getElementById('workshop-map-artifact');
+        if (!select) return { error: 'no sheet selector' };
+        select.value = id;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        // The handler awaits one fetch; wait for the nodes rather than sleeping a fixed time.
+        const started = Date.now();
+        while (Date.now() - started < 8000) {
+          if (document.getElementById('workshop-map-components')?.children.length > 0) break;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        const nodes = [...document.querySelectorAll('#workshop-map-components .composition-node')];
+        const links = [...document.querySelectorAll('#workshop-map-links .composition-link')];
+        return {
+          nodes: nodes.map((node) => ({
+            id: node.dataset.compositionId,
+            x: node.style.getPropertyValue('left'),
+            y: node.style.getPropertyValue('top'),
+            declared: node.dataset.declared,
+          })),
+          links: links.map((link) => ({ from: link.dataset.from, to: link.dataset.to, cycled: link.dataset.cycled })),
+          status: document.getElementById('workshop-map-status')?.textContent ?? null,
+          statusState: document.getElementById('workshop-map-status')?.dataset.state ?? null,
+        };
+      }, artifactId);
+      return drawn;
+    };
+
+    const drawn = await drawSheet(composed.artifactId);
+    run.workshop.drawn = drawn;
+    gate(drawn.nodes?.length === 3, 'the map draws every declared component',
+      `${drawn.nodes?.length} node(s): ${JSON.stringify((drawn.nodes ?? []).map((node) => node.id))}`);
+    gate(drawn.links?.length === 2, 'the map draws every declared connection', `${drawn.links?.length} link(s)`);
+    gate((drawn.links ?? []).filter((link) => link.cycled === 'true').length === 2,
+      'the map marks the connections that form a cycle',
+      JSON.stringify(drawn.links));
+    // A sheet whose connection names a component it does not hold must say so. The compose route
+    // refuses such a sheet at the backend, so the walk builds the report from the map's own renderer:
+    // the point is that the map cannot silently drop a connection it was given.
+    const orphanReport = await page.evaluate(() => {
+      const layout = layoutComposition(compositionOf({
+        components: [{ id: 'a', label: 'A', kind: 'service' }, { id: 'b', label: 'B', kind: 'store' }],
+        connections: [{ from: 'a', to: 'b' }, { from: 'a', to: 'ghost' }],
+      }));
+      renderCompositionMap({
+        artifactId: 'ws-orphan-case', title: 'orphan case',
+        components: [{ id: 'a', label: 'A', kind: 'service' }, { id: 'b', label: 'B', kind: 'store' }],
+        connections: [{ from: 'a', to: 'b' }, { from: 'a', to: 'ghost' }],
+      });
+      return {
+        drawn: document.querySelectorAll('#workshop-map-links .composition-link').length,
+        orphans: layout.orphans,
+        status: document.getElementById('workshop-map-status')?.textContent ?? null,
+        state: document.getElementById('workshop-map-status')?.dataset.state ?? null,
+      };
+    });
+    run.workshop.orphanReport = orphanReport;
+    gate(orphanReport.drawn === 1 && orphanReport.orphans.length === 1
+      && orphanReport.orphans[0].to === 'ghost'
+      && /not drawn, no such component/.test(orphanReport.status ?? '')
+      && orphanReport.state === 'partial',
+    'the map reports a connection to a component the sheet does not hold',
+    `${orphanReport.drawn} drawn, orphans ${JSON.stringify(orphanReport.orphans)}, ${orphanReport.state}`);
+
+    // Redraw the real sheet: the orphan case above drew a different one.
+    await drawSheet(composed.artifactId);
+    gate(drawn.nodes?.filter((node) => node.declared === 'false').length === 1,
+      'a node the sheet declared blank says so', JSON.stringify(drawn.nodes?.map((node) => node.declared)));
+    // Determinism, measured on the page: redraw the same sheet and the coordinates must be identical.
+    const redrawn = await drawSheet(composed.artifactId);
+    run.workshop.redrawn = redrawn;
+    gate(JSON.stringify(redrawn.nodes) === JSON.stringify(drawn.nodes),
+      'the same sheet lays out to the same coordinates',
+      `${JSON.stringify(redrawn.nodes?.map((node) => node.x + ',' + node.y))}`);
+
+    // Selection: clicking a node selects exactly one, and the read names its declared numbers.
+    const selection = await page.evaluate(() => {
+      const nodes = [...document.querySelectorAll('#workshop-map-components .composition-node')];
+      const target = nodes.find((node) => node.dataset.compositionId === 'db');
+      if (target) target.click();
+      return {
+        selected: nodes.map((node) => node.dataset.compositionId + ':' + node.getAttribute('aria-selected')),
+        text: document.getElementById('workshop-map-selection')?.textContent ?? null,
+        target: target ? true : false,
+      };
+    });
+    run.workshop.selection = selection;
+    gate(selection.target && selection.selected.filter((entry) => entry.endsWith(':true')).length === 1
+      && /demand 8/.test(selection.text ?? ''),
+    'selecting a component is a read that names its declared numbers', JSON.stringify(selection));
+
+    // Zoom: the buttons move the scale and refuse at the bound with the bound named.
+    const zoomed = await page.evaluate(async () => {
+      const step = async (id, times) => {
+        const button = document.getElementById(id);
+        for (let index = 0; index < times; index += 1) button.click();
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      };
+      const read = () => ({
+        zoom: document.getElementById('workshop-map-viewport')?.dataset.zoom ?? null,
+        label: document.getElementById('workshop-map-zoom-label')?.textContent ?? null,
+        plane: document.getElementById('workshop-map-plane')?.style.getPropertyValue('--composition-zoom') ?? null,
+        status: document.getElementById('workshop-map-status')?.textContent ?? null,
+        statusState: document.getElementById('workshop-map-status')?.dataset.state ?? null,
+      });
+      // Zoom the map to 100% first: a previous case may have left it elsewhere.
+      document.getElementById('workshop-map-recenter').click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const start = read();
+      await step('workshop-map-zoom-in', 12);
+      const top = read();
+      await step('workshop-map-zoom-out', 20);
+      const bottom = read();
+      document.getElementById('workshop-map-recenter').click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const recentred = read();
+      return { start, top, bottom, recentred };
+    });
+    run.workshop.zoomed = zoomed;
+    gate(Number(zoomed.start.zoom) === 1, 'the map starts at 100%', `${zoomed.start.zoom} (${zoomed.start.label})`);
+    gate(Number(zoomed.top.zoom) === T46_GATES.workshopZoomMax,
+      'zoom clamps at the top of its range', `${zoomed.top.zoom} must be ${T46_GATES.workshopZoomMax}`);
+    gate(Number(zoomed.bottom.zoom) === T46_GATES.workshopZoomMin,
+      'zoom clamps at the bottom of its range', `${zoomed.bottom.zoom} must be ${T46_GATES.workshopZoomMin}`);
+    gate(zoomed.top.label === Math.round(T46_GATES.workshopZoomMax * 100) + '%',
+      'the badge states the zoom the plane is actually using', `${zoomed.top.label} vs ${zoomed.top.plane}`);
+    gate(zoomed.recentred.zoom === '1' && zoomed.recentred.status !== null
+      && zoomed.recentred.label === '100%',
+    'the recentre button returns the map to 100% and the centre', JSON.stringify(zoomed.recentred));
+
+    // Pan: the arrow keys move the plane, and a drag past the bound is clamped and named.
+    const panned = await page.evaluate(async () => {
+      const viewport = document.getElementById('workshop-map-viewport');
+      const read = () => ({
+        panX: viewport.dataset.panX, panY: viewport.dataset.panY,
+        planeX: document.getElementById('workshop-map-plane').style.getPropertyValue('--composition-pan-x'),
+        status: document.getElementById('workshop-map-status').textContent,
+        statusState: document.getElementById('workshop-map-status').dataset.state,
+      });
+      document.getElementById('workshop-map-recenter').click();
+      viewport.focus();
+      viewport.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      viewport.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const keyed = read();
+      for (let index = 0; index < 20; index += 1) {
+        viewport.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const clamped = read();
+      document.getElementById('workshop-map-recenter').click();
+      return { keyed, clamped };
+    });
+    run.workshop.panned = panned;
+    gate(Number(panned.keyed.panX) === 40 && Number(panned.keyed.panY) === 40,
+      'an arrow key pans by one step', `${panned.keyed.panX}, ${panned.keyed.panY}`);
+    gate(Number(panned.clamped.panX) === 400 && /clamped to the map bounds/.test(panned.clamped.status)
+      && panned.clamped.statusState === 'refused',
+    'panning past the bound is refused and named', JSON.stringify(panned.clamped));
+
+    // Accept: refused before the request while the ledger holds no verification for this content.
+    const acceptance = await page.evaluate(() => {
+      const accept = document.getElementById('workshop-accept');
+      const reject = document.getElementById('workshop-reject');
+      return { acceptDisabled: accept.disabled, acceptTitle: accept.title, rejectDisabled: reject.disabled };
+    });
+    run.workshop.acceptance = acceptance;
+    gate(acceptance.acceptDisabled === true && /verification/.test(acceptance.acceptTitle),
+      'accepting an unverified sheet is refused before the request', JSON.stringify(acceptance));
+    gate(acceptance.rejectDisabled === false, 'declining one is not', JSON.stringify(acceptance));
+
+    // Decline: recorded with the reason the owner typed, and visible afterwards in the selector.
+    const declined = await page.evaluate(async (artifactId) => {
+      document.getElementById('workshop-decline-reason').value = 'refused in the T-46 walk: the cycle is real';
+      document.getElementById('workshop-reject').click();
+      const started = Date.now();
+      let text = '';
+      while (Date.now() - started < 8000) {
+        text = document.getElementById('workshop-decision-status')?.textContent ?? '';
+        if (/Declined/.test(text)) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      const option = [...document.querySelectorAll('#workshop-map-artifact option')]
+        .find((entry) => entry.value === artifactId) ?? null;
+      const response = await fetch('/api/workshop?limit=20');
+      const body = await response.json().catch(() => null);
+      const entry = (body?.verificationSummary?.entries ?? []).find((row) => row.artifactId === artifactId) ?? null;
+      return { text, optionState: option?.dataset.state ?? null, optionText: option?.textContent ?? null, decline: entry?.decline ?? null };
+    }, composed.artifactId);
+    run.workshop.declined = declined;
+    gate(/Declined/.test(declined.text), 'declining a sheet records the reason the owner typed', declined.text);
+    gate(declined.decline?.reason === 'refused in the T-46 walk: the cycle is real',
+      'the reason is the one that was typed, not a default', JSON.stringify(declined.decline));
+    gate(declined.optionState === 'declined', 'the selector says the sheet was declined', `${declined.optionState} ${declined.optionText}`);
+
+    // Accepting after a decline is allowed (a decline is a decision, not a tombstone), but it is still
+    // refused while the ledger holds no passing verification.
+    const acceptAfterDecline = await page.evaluate(() => document.getElementById('workshop-accept').disabled);
+    gate(acceptAfterDecline === true, 'a decline does not make an unverified sheet acceptable', String(acceptAfterDecline));
+
+    // Path escape: the backend refuses it, and the refusal is a refusal rather than a silent read.
+    const escape = await page.evaluate(async () => {
+      const response = await fetch('/api/workshop/file?path=' + encodeURIComponent('../../etc/passwd'));
+      const body = await response.json().catch(() => null);
+      return { status: response.status, code: body?.code ?? null, error: body?.error ?? null };
+    });
+    run.workshop.escape = escape;
+    gate(escape.status === 403 && escape.code === 'WORKSPACE_PATH_ESCAPE',
+      'a path outside the workspace is refused by the backend',
+      `${escape.status} ${escape.code} ${escape.error}`);
+
+    // A record that carries counts and no components cannot be drawn. The listing route returns
+    // exactly that shape, so the walk hands one to the map's own renderer and asserts the refusal:
+    // a map built from a count would have drawn three nodes it had never seen.
+    const summaryOnly = await page.evaluate(() => {
+      const summary = { artifactId: 'ws-summary-only', title: 'a summary', components: 3, connections: 2 };
+      const before = document.querySelectorAll('#workshop-map-components .composition-node').length;
+      renderCompositionMap(summary);
+      return {
+        before,
+        after: document.querySelectorAll('#workshop-map-components .composition-node').length,
+        state: document.getElementById('workshop-map-status')?.dataset.state ?? null,
+        text: document.getElementById('workshop-map-status')?.textContent ?? null,
+      };
+    });
+    run.workshop.summaryOnly = summaryOnly;
+    gate(summaryOnly.before === 3 && summaryOnly.after === 0 && summaryOnly.state === 'refused'
+      && /will not invent them/.test(summaryOnly.text ?? ''),
+    'a summary without its components is refused', JSON.stringify(summaryOnly));
+
+    checkpoint('workshop-verified', run.workshop);
+
     // =========================================================== PASS 3: BEHAVIOUR =============
     // The pass may change the layout. It may not change what the deck promises: the owner stream beats,
     // Degraded arrives inside two seconds when the stream stops, and the deck recovers on reconnect.

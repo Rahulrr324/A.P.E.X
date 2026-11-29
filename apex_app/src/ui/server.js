@@ -3102,6 +3102,63 @@ export function createUiServer({
       }
       return;
     }
+    // T-46 STEP 5: one stored sheet, in full. The listing carries counts; the map draws geometry from
+    // the components and connections themselves, so it reads the artifact. A map drawn from a count
+    // would have positions for nodes it has never seen.
+    if (method === 'GET' && url.pathname === '/api/workshop/artifact') {
+      try {
+        if (!app.workshop) { sendJson(res, 503, { unavailable: true, error: 'Workshop is not configured' }); return; }
+        const artifactId = url.searchParams.get('artifactId');
+        if (typeof artifactId !== 'string' || artifactId.length === 0) {
+          sendJson(res, 400, { error: 'an artifactId is required' }); return;
+        }
+        const found = await app.workshop.get(artifactId);
+        if (!found.found) { sendJson(res, 404, { error: 'no stored sheet has that id' }); return; }
+        // The verification state travels with it: the decision buttons are driven by the ledger, and
+        // two reads that could disagree is how a button ends up enabled for a sheet that will be
+        // refused.
+        let record = null;
+        if (typeof app.workshop.verificationSummary === 'function') {
+          const summary = await app.workshop.verificationSummary();
+          const entries = Array.isArray(summary?.entries) ? summary.entries : [];
+          record = entries.find((entry) => entry.artifactId === artifactId) ?? null;
+        }
+        sendJson(res, 200, {
+          found: true,
+          artifact: found.artifact,
+          verification: record?.verification ?? null,
+          promotion: record?.promotion ?? null,
+          authorizesExecution: false,
+          executedCode: false,
+        });
+      } catch (err) {
+        sendJson(res, 503, { unavailable: true, error: `the sheet could not be read: ${err.message}` });
+      }
+      return;
+    }
+    if (method === 'POST' && url.pathname === '/api/workshop/decline') {
+      // T-46 STEP 5: a decline is a decision and is recorded as one, with the owner's own reason. It
+      // writes no file and changes no sheet; it records that the sheet was looked at and turned down,
+      // which is the other half of "accept" and the half a ledger of promotions alone cannot hold.
+      const body = await readJson(req, UI_LIMITS.maxBodyBytes);
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) { sendJson(res, 400, { error: 'the body must be a JSON object' }); return; }
+      const artifactId = typeof body.artifactId === 'string' ? body.artifactId : '';
+      const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+      if (artifactId.length === 0) { sendJson(res, 400, { error: 'an artifactId is required' }); return; }
+      if (reason.length === 0) { sendJson(res, 400, { error: 'a decline requires a reason' }); return; }
+      try {
+        if (!app.workshop) { sendJson(res, 503, { unavailable: true, error: 'Workshop is not configured' }); return; }
+        const found = await app.workshop.get(artifactId);
+        if (!found.found) { sendJson(res, 404, { error: 'no stored sheet has that id' }); return; }
+        if (typeof app.workshop.decline !== 'function') {
+          sendJson(res, 503, { error: 'this Workshop cannot record a decline' }); return;
+        }
+        const record = await app.workshop.decline(artifactId, { reason });
+        sendJson(res, 200, { recorded: true, decline: record, authorizesExecution: false });
+        scheduleOwnerRefresh();
+      } catch (err) { sendJson(res, 400, { error: err.message }); }
+      return;
+    }
     if (method === 'POST' && url.pathname === '/api/workshop/compose') {
       const body = await readJson(req, UI_LIMITS.maxBodyBytes);
       if (body === null || typeof body !== 'object' || Array.isArray(body)) { sendJson(res, 400, { error: 'the body must be a JSON object' }); return; }
