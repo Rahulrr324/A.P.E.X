@@ -158,10 +158,20 @@ Each of these was a real defect, and each was found by a hosted run rather than 
 
 ## STEP 3 — modes: measured
 
-The gates are in the same walk. Run **`46188916197`** (head `57a7c23`) reported **`gates 95/95 passed`**
+The gates are in the same walk. Run **`46261011711`** (head `58e5c65`) reported **`gates 95/95 passed`**
 — STEP 1, STEP 2 and STEP 3 together — with the mode table below measured from computed style in a real
-Chromium. The run after it (`84197cc`) is the calc() fix and is **committed but not yet pushed**: the
-sandbox's GitHub credential expired mid-session (see "An honest note on the last commit" below).
+Chromium. The annotation, verbatim:
+
+```
+desktop 1600x900 header 64px/1row coreX 800 delta 0% coreWidest True scroll 900/900 scrolls False deck 752px barOnScreen True (relative)
+laptop  1280x720 header 64px/1row coreX 640 delta 0% coreWidest True scroll 720/720 scrolls False deck 574px barOnScreen True (relative)
+phone   390x844  header 56px/1row coreX 195 delta 0% coreWidest True scroll 844/844 scrolls False deck 632px barOnScreen True (relative)
+heartbeat beats=3 firstMs=16 degradedMs=4 recovered=Connected
+console 0 page 0 requests 0 reloadAborts 6
+gates 95/95 passed
+```
+
+Every suite t31..t46 reports `notice` on that run and the workflow conclusion is `success`.
 
 | Mode | palette | density | motion (panel) | shape | surface |
 | --- | --- | --- | --- | --- | --- |
@@ -189,13 +199,16 @@ because custom properties are substituted as tokens and not computed. The four d
 each mode states its own, and the mode gate reads the panel's **resolved** `transitionDuration` as well as
 the token.
 
-### An honest note on the last commit
+### An honest note on the credential, and how it closed
 
-`84197cc` is committed locally and the tree is clean, but **it is not pushed**. Mid-session the sandbox's
-GitHub credential stopped authenticating (`gh api user` → "Requires authentication"; `git push` →
-"could not read Username"), so the CI run for it has not happened. Everything it contains is verified
-locally (4,434 / 4,432 pass / 0 fail / 2 skipped, t46 pin 37/37) and the previous commit's hosted run is
-the 95/95 above. It needs one push and one CI run to close.
+For part of one session the sandbox's GitHub credential stopped authenticating: `gh api user` answered
+"Requires authentication" and `git push` answered "could not read Username", against a `GH_TOKEN` that
+was a 24-character placeholder rather than a credential. Two commits (`84197cc`, `58e5c65`) sat locally
+for that period, and this file said so instead of claiming a run that had not happened.
+
+When the connection was restored they pushed and ran: **`46261011711` is green end to end**, and the
+95/95 above is that run, not an earlier one. The note is kept because a baseline that silently rewrites
+its own history is worth less than one that records a gap and then closes it.
 
 ## Old tests changed, and why (the complete list)
 
