@@ -34,15 +34,21 @@ and the CI annotation all quote it.
 | Contrast | ≥ 4.5 : 1 | every viewport |
 | Boot sequence | ≤ 4000 ms, ≤ 3 Hz flash, real sources, skippable | 1280×720 |
 | Mode pairs | differ in ≥ 3 of 5 properties, and ≥ 2 % of pixels | 1280×720 |
-| Overlay tags | 0 with no records, N with N records, every id resolves | 1280×720 |
+| Overlay tags | 0 with no records, N with N records, every id resolves, every tier agrees with its record | 1280×720 |
 | Workshop | accept/reject, select, pan/zoom, path escape refused | 1280×720 |
+| Evidence brackets | cap 12 + "+k more", id-less not framed, empty hidden, four corners, visible | 1280×720 |
 
 ## Measured
 
-Every cell below is copied from the CI annotation `t46-experience-pass` of run **`46051793546`**
-(workflow run 46051793546, head `c817d0d`, browser `158.0.4370.33`, platform `linux`), whose last
-field reads **`gates 53/53 passed`**. Nothing here is estimated, and the one cell the annotation does
-not carry says so instead of guessing.
+Every cell below is copied from the CI annotation `t46-experience-pass` of run **`46288431453`**
+(head `a50d927`, browser `158.0.4370.33`, platform `linux`), whose last field reads
+**`gates 112/112 passed`** — STEP 1 through STEP 4 in one walk. Nothing here is estimated, and the one
+cell the annotation does not carry says so instead of guessing.
+
+This section was first measured at run `46051793546` (`gates 53/53 passed`, STEP 1 alone). The table has
+not changed since — the geometry held across every later run — but the citation now points at the
+run that also carries the boot, mode and bracket evidence, so a reader who checks any one number is
+checking it against the same walk as the rest of this file.
 
 The annotation, verbatim:
 
@@ -50,9 +56,14 @@ The annotation, verbatim:
 desktop 1600x900 header 64px/1row coreX 800 delta 0% coreWidest True scroll 900/900 scrolls False deck 752px barOnScreen True (relative)
 laptop  1280x720 header 64px/1row coreX 640 delta 0% coreWidest True scroll 720/720 scrolls False deck 574px barOnScreen True (relative)
 phone   390x844  header 56px/1row coreX 195 delta 0% coreWidest True scroll 844/844 scrolls False deck 632px barOnScreen True (relative)
-heartbeat beats=3 firstMs=185 degradedMs=8 recovered=Connected
-console 0 page 0 requests 0 reloadAborts 4
-gates 53/53 passed
+heartbeat beats=3 firstMs=69 degradedMs=2 recovered=Connected
+tags seeded 2/2 drawn visible 2 corners [4] tiers ['inferred', 'observed'] resolved 2/2 (server holds 2)
+tiers agree 2/2 pairs ['model_conclusion->inferred', 'user_fact->observed']
+tags empty 0 drawn hidden True
+tags capped 12 of 30 more +18
+tags idless 1 drawn ids ['mem_real_1']
+console 0 page 0 requests 0 reloadAborts 11
+gates 112/112 passed
 ```
 
 | Measurement | 1600×900 | 1280×720 | 390×844 |
@@ -210,6 +221,78 @@ When the connection was restored they pushed and ran: **`46261011711` is green e
 95/95 above is that run, not an earlier one. The note is kept because a baseline that silently rewrites
 its own history is worth less than one that records a gap and then closes it.
 
+## STEP 4 — the evidence brackets: measured
+
+Run **`46288431453`** (head `a50d927`) reported **`gates 112/112 passed`** — STEP 1 through STEP 4 in one
+walk — and its notice carried STEP 4's own measurements. Verbatim:
+
+```
+tags seeded 2/2 drawn visible 2 corners [4] tiers ['inferred', 'observed'] resolved 2/2 (server holds 2)
+tiers agree 2/2 pairs ['model_conclusion->inferred', 'user_fact->observed']
+tags empty 0 drawn hidden True
+tags capped 12 of 30 more +18
+tags idless 1 drawn ids ['mem_real_1']
+console 0 page 0 requests 0 reloadAborts 11
+gates 112/112 passed
+```
+
+The rules the walk gated, each as an assertion over the rendered page rather than a sentence in a
+design note:
+
+| Case | Rule | Measured |
+| --- | --- | --- |
+| seeded | one bracket per real record, every id resolving to a record the server holds | `2/2 drawn`, `resolved 2/2` |
+| tiers | a bracket's tier is the record's origin: `user_fact` → observed, `model_conclusion` → inferred | `2/2 agree` |
+| empty | no records draws no brackets, no "+k more", and hides the container rather than leaving a frame | `0 drawn`, `hidden True` |
+| cap | 30 records draw the cap and say how many are behind them | `12 of 30`, `more +18` |
+| id-less | a record with no id is not bracketed — a bracket has to point at something | `1 drawn`, `ids ['mem_real_1']` |
+| visibility | a bracket must be visible to be a claim; a hidden one is evidence of nothing | `visible 2` of `2` |
+| corners | every bracket is four corners, not one glyph standing in for a frame | `corners [4]` |
+
+### Three defects STEP 4 found, all in the instrument or in the wiring
+
+**The cap had two homes and the gate read the wrong one.** `T46_GATES.overlayTagCap` was 6 while the
+client capped at 12, so the gate failed on a screen where the product was right — `drawn 12` beside a
+requirement of 6. The client now publishes `window.__apexEvidenceTagCap`, the walk reads that value and
+asserts the fixture agrees with the page, so the two cannot drift apart silently again.
+
+**Two mock defects, both of which made a test look meaningful while measuring nothing.** `readApi()`
+wraps every response as `{ ok: true, value: <body> }`, so a `page.route` mock must supply the *body* — one
+level, not two. The first version double-wrapped, and the "empty" case drew 0 brackets for the wrong
+reason while the "seeded" case reported `0 drawn, 0 total` beside a passing gate. And a route installed
+after `page.goto` is not a mock at all: the page had already read the real records, so "empty" was
+measuring the seeded list. Both are now stated where they are used, because the failure mode is a test
+that is green about nothing.
+
+**Every bracket said `inferred`, including the owner's own words.** This is the milestone's most useful
+find, and it was found by the run's own annotation rather than by a failing gate. Run `46284896531` was
+green at 110/110 and published `tiers ['inferred']` over a record the fixture had seeded as
+`kind: 'user_fact'`. `/api/timeline` flattens every memory record's kind to the literal `'memory'` or
+`'correction'` — that is what the *row* is — and keeps the record's real kind at
+`provenance.memoryKind`. The client read the flattened kind, found nothing for `'memory'` in its tier
+map, and fell through to `inferred` for every record on every screen. The tier was decoration, and it was
+decoration in the direction that lies: the machine's guess promoted, the owner's statement demoted.
+
+`evidenceKindOf()` now reads `provenance.memoryKind` first, then `provenance.source` (the store already
+pairs `user_fact`↔`user`, `model_conclusion`↔`model`), and answers `inferred` when neither is recorded,
+because a claim nobody can place is not evidence. `'memory'` and `'correction'` are named as *not kinds*,
+so they can never decide a tier.
+
+The gate that should have caught it now exists, and it is the reason the table above has a `2/2 agree`
+row: it reads `/api/memory` — which returns the raw records, true kind intact — and asserts each bracket's
+tier against its record's own kind. A second gate refuses a screen where every bracket carries the same
+word over two or more records, because a single-tier walk cannot tell a working rule from a constant, and
+that is exactly how the defect survived a green run.
+
+### One defect under the UI, found by a flake
+
+The suite intermittently failed `not ok 771 - T-32 host and workspace sensor` — never in isolation, only
+in a full run. The sensor calls `os.totalmem()` and `os.freemem()` one after the other, and on a container
+being reclaimed between the two calls free comes back *larger* than total: the reading was
+self-contradictory, with a negative `usedBytes` and a free figure above the memory that exists. Free is
+now clamped to total. `totalBytes` stays exactly what the platform reported, and the test states both
+halves of the property — `free <= total`, `used >= 0` — instead of implying it with one comparison.
+
 ## Old tests changed, and why (the complete list)
 
 The additive rule says an old test may only change where it pinned the old layout, and that every such
@@ -287,3 +370,11 @@ stage's first track rather than from the wrapper that the fit itself sizes.
   exists), so every pixel-level claim in the T-46 report comes from the CI run's measurements and
   artifact list, and the report says which ones were viewed by eye — none.
 - Nothing has been run on the owner's Windows machine.
+- One claim in this file was **wrong on a green run**, and the file now records it rather than the
+  corrected version alone: from run `46264422117` until `46288431453`, every evidence bracket drew
+  `inferred`, including records the owner had stated, and the gate passed because it only asked whether
+  the tier was one of two words. 110/110 was true and the screen was misleading. The gate is now
+  per-record, and the fixture seeds both kinds so a single-tier screen fails instead of passing.
+- The STEP 4 numbers in the *Measured* section come from the annotation, not from a local run: the local
+  suite has no browser, so `112/112` is a CI figure and the local figure is `4444 tests / 4442 pass /
+  0 fail / 2 skipped`.
