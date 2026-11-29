@@ -876,6 +876,33 @@ jobs:
                   f" degradedMs={behaviour.get('degradedAfterMs')}"
                   f" recovered={behaviour.get('recoveredConnectivity')}"
               )
+          # STEP 4 measures brackets, and a bracket count is only meaningful with the id it points at:
+          # the walk resolves every data-evidence-id against /api/memory, so the annotation carries that
+          # resolution rather than only the fact that the gate passed.
+          tags = run.get('tags') or {}
+          seeded_tags = tags.get('seeded') or {}
+          if seeded_tags:
+              parts.append(
+                  f"tags seeded {seeded_tags.get('drawn')}/{seeded_tags.get('total')} drawn"
+                  f" visible {seeded_tags.get('visible')}"
+                  f" corners {sorted(set(seeded_tags.get('corners') or []))}"
+                  f" tiers {sorted(set(seeded_tags.get('tiers') or []))}"
+                  f" resolved {(tags.get('resolvable') or {}).get('resolved')}/{(tags.get('resolvable') or {}).get('checked')}"
+                  f" (server holds {(tags.get('resolvable') or {}).get('known')})"
+              )
+          empty_tags = tags.get('empty') or {}
+          if empty_tags:
+              parts.append(
+                  f"tags empty {empty_tags.get('drawn')} drawn hidden {empty_tags.get('hidden')}"
+              )
+          capped_tags = tags.get('capped') or {}
+          if capped_tags:
+              parts.append(
+                  f"tags capped {capped_tags.get('drawn')} of {capped_tags.get('total')} more +{capped_tags.get('more')}"
+              )
+          mixed_tags = tags.get('mixed') or {}
+          if mixed_tags:
+              parts.append(f"tags idless {mixed_tags.get('drawn')} drawn ids {mixed_tags.get('ids')}")
           parts.append(f"console {len(run.get('consoleErrors') or [])} page {len(run.get('pageErrors') or [])} requests {len(run.get('failedRequests') or [])} reloadAborts {run.get('abortedStreams')}")
           parts.append(f"lastPhase {run.get('lastPhase')}")
           failures = list(run.get('failures') or [])
