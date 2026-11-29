@@ -673,6 +673,9 @@ export const UI_PAGE = `<!doctype html>
     <ul id="memory-timeline" class="work"></ul>
     <h3>Memory and corrections</h3>
     <p id="memory-records-status" class="workspace-status" role="status" aria-live="polite">Loading memory…</p>
+    <!-- T-46 STEP 4: the evidence brackets for the records in #memory. Empty until a record exists:
+         the container is hidden by renderEvidenceTags when the list is empty, so 0 records is 0 tags. -->
+    <div id="memory-evidence" class="evidence-tags" aria-label="Evidence for the memory records below" hidden></div>
     <ul id="memory" class="work"></ul>
     <h3>Knowledge and lifecycle changes</h3>
     <p id="knowledge-status" class="workspace-status" role="status" aria-live="polite">Loading knowledge…</p>
@@ -1253,6 +1256,22 @@ h1 { margin: 0; font-family: var(--font-display); font-size: 1.35rem; letter-spa
   padding: calc(1rem * var(--ui-density, 1)) calc(1rem * var(--ui-density, 1));
 }
 .rail { padding: calc(.85rem * var(--ui-density, 1)); }
+/* T-46 STEP 4: an evidence tag is four corner brackets and a tier. The brackets are drawn with borders
+   on four zero-content spans, so no glyph is needed and no font can change the shape. */
+.evidence-tags { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin: .35rem 0 0; }
+.evidence-tag {
+  position: relative; display: inline-flex; align-items: center; padding: .12rem .4rem;
+  font-family: var(--font-mono); font-size: .66rem; letter-spacing: .08em; color: var(--text-dim);
+}
+.evidence-tag .evidence-corner { position: absolute; width: .38rem; height: .38rem; border: 0 solid var(--cyan); opacity: .85; }
+.evidence-tag .evidence-corner.tl { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; }
+.evidence-tag .evidence-corner.tr { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; }
+.evidence-tag .evidence-corner.bl { bottom: 0; left: 0; border-bottom-width: 1px; border-left-width: 1px; }
+.evidence-tag .evidence-corner.br { bottom: 0; right: 0; border-bottom-width: 1px; border-right-width: 1px; }
+.evidence-tag[data-evidence-tier="inferred"] .evidence-corner { border-color: var(--gold); }
+.evidence-tag[data-evidence-tier="observed"] .evidence-tier { color: var(--cyan); }
+.evidence-tag[data-evidence-tier="inferred"] .evidence-tier { color: var(--gold); }
+.evidence-more { font-family: var(--font-mono); font-size: .66rem; color: var(--muted); }
 h2 { margin: 0 0 .6rem; font-family: var(--font-display); font-size: .95rem; letter-spacing: .12em; color: var(--cyan); }
 h3 { margin: .8rem 0 .4rem; font-size: .85rem; color: var(--gold); }
 .work { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; }
@@ -2515,6 +2534,7 @@ ${CLIENT_CONTRACT_SOURCE}\nconst els = {
   quickBoot: document.getElementById('quick-boot'),
   // T-36 Step 2: the HUD boot sequence - the opening screen of a workstation that has not been
   // set up yet.
+  memoryEvidence: document.getElementById('memory-evidence'),
   bootSequence: document.getElementById('hud-boot-sequence'),
   bootSequenceSteps: document.getElementById('hud-boot-steps'),
   bootSequenceDismiss: document.getElementById('hud-boot-dismiss'),
@@ -2847,6 +2867,98 @@ function itemFrom(title, meta) {
   li.append(el('div', 'title', title));
   if (meta) li.append(el('div', 'meta', meta));
   return li;
+}
+
+// T-46 STEP 4 (2026-11-19): EVIDENCE TAGS.
+//
+// A corner bracket is a claim: "this on-screen thing is a record, and here is which one". The rules the
+// brief sets, and the reasons they are rules:
+//
+//   * Brackets are drawn ONLY around a real record. Every other list row on this deck is a reading, a
+//     status line or a heading, and framing those would teach an owner that the frame means nothing.
+//   * The tier is observed or inferred, never a third word and never a guess. It comes from the
+//     record's own kind, mapped explicitly; an unrecognised kind resolves to inferred, because
+//     calling an unknown record "observed" is the one direction that can turn a guess into a fact.
+//   * data-evidence-id is the record's own id, so the bracket is a pointer and not an ornament.
+//   * Empty data draws NOTHING. 0 records, 0 tags - not one placeholder tag.
+//   * More than the cap draws the cap plus "+k more", because a deck that silently truncates is a deck
+//     that lies about how much it is holding.
+const EVIDENCE_TAG_CAP = 12;
+const EVIDENCE_TIERS = new Map([
+  ['user_fact', 'observed'],
+  ['observed', 'observed'],
+  ['record', 'observed'],
+  ['fact', 'observed'],
+  ['observation', 'observed'],
+  ['inferred', 'inferred'],
+  ['inference', 'inferred'],
+  ['assumption', 'inferred'],
+  ['assumed', 'inferred'],
+  ['predicted', 'inferred'],
+  ['prediction', 'inferred'],
+  ['heuristic', 'inferred'],
+]);
+function evidenceTierOf(kind) {
+  const key = String(kind ?? '').trim().toLowerCase();
+  return EVIDENCE_TIERS.get(key) ?? 'inferred';
+}
+function evidenceTagFor(record, { index, total } = {}) {
+  const id = record && record.id ? String(record.id) : '';
+  // A record with no id cannot be pointed at, so it is not bracketed. It is still listed - by the
+  // caller's ordinary row - because hiding a record is worse than not framing it.
+  if (!id) return null;
+  const tier = evidenceTierOf(record.kind ?? record.type);
+  // The same record can be returned twice by a joined owner read; one bracket per record.
+  const duplicate = index !== undefined && total !== undefined && index >= total;
+  if (duplicate) return null;
+  return { id, tier };
+}
+function evidenceTagNode(tag) {
+  // The bracket is decoration; the label is the content, and the label is text, not markup.
+  const wrap = el('span', 'evidence-tag');
+  wrap.dataset.evidenceId = tag.id;
+  wrap.dataset.evidenceTier = tag.tier;
+  wrap.setAttribute('aria-label', 'Evidence ' + tag.id + ', ' + tag.tier);
+  wrap.append(el('span', 'evidence-corner tl', ''), el('span', 'evidence-corner tr', ''),
+    el('span', 'evidence-corner bl', ''), el('span', 'evidence-corner br', ''));
+  wrap.append(el('span', 'evidence-tier', tag.tier));
+  return wrap;
+}
+// The one function that decides how many brackets a list draws, so the cap cannot drift between the
+// three lists that use it.
+function evidenceTagsFor(records, cap = EVIDENCE_TAG_CAP) {
+  const list = Array.isArray(records) ? records : [];
+  const seen = new Set();
+  const unique = [];
+  for (const record of list) {
+    const id = record && record.id ? String(record.id) : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    unique.push(record);
+  }
+  const shown = unique.slice(0, cap);
+  return {
+    total: unique.length,
+    tags: shown.map((record) => evidenceTagFor(record)).filter(Boolean),
+    more: Math.max(0, unique.length - shown.length),
+  };
+}
+// Renders the brackets for one list into a container, or clears it when there is nothing to frame.
+function renderEvidenceTags(container, records) {
+  if (!container) return { total: 0, drawn: 0, more: 0 };
+  const { total, tags, more } = evidenceTagsFor(records);
+  container.replaceChildren();
+  container.dataset.evidenceTotal = String(total);
+  container.dataset.evidenceDrawn = String(tags.length);
+  for (const tag of tags) container.append(evidenceTagNode(tag));
+  if (more > 0) {
+    const badge = el('span', 'evidence-more', '+' + more + ' more');
+    badge.dataset.evidenceMore = String(more);
+    container.append(badge);
+  }
+  // An empty list is an empty container: no brackets, no badge, no placeholder.
+  container.hidden = total === 0;
+  return { total, drawn: tags.length, more };
 }
 
 function renderOwnerItems(target, source, mapper, label, emptyMessage) {
@@ -3425,6 +3537,9 @@ function renderTimeline(result) {
   renderList(els.timeline, items, timelineMapper, timelineEmpty);
   for (const [key, target, statusTarget, label, emptyMessage] of [
     ['memory', els.memory, els.memoryRecordsStatus, 'memory', 'No memory records are present in MemoryStore.'],
+    // T-46 STEP 4: the brackets are drawn from the SAME source read as the rows above, in the same pass,
+    // so a bracket can never point at a record the list is not showing. An unreadable owner clears them.
+
     ['knowledge', els.knowledge, els.knowledgeStatus, 'knowledge', 'No knowledge claims or lifecycle records are present.'],
     ['world', els.world, els.worldStatus, 'world-model', 'No world-model changes are recorded.'],
   ]) {
@@ -3433,6 +3548,11 @@ function renderTimeline(result) {
     const mapper = (row) => itemFrom(row.summary || row.id, (row.kind || row.type || 'record')
       + ' · ' + (row.at || 'time not recorded') + (row.status ? ' · ' + row.status : ''));
     renderOwnerItems(target, source, mapper, label, emptyMessage);
+    if (key === 'memory') {
+      // Only real records are bracketed: a source that is unavailable draws none, and renderEvidenceTags
+      // hides the container rather than leaving an empty frame on the page.
+      renderEvidenceTags(els.memoryEvidence, source && source.available === true ? source.items : []);
+    }
   }
 }
 

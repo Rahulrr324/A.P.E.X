@@ -1059,6 +1059,156 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
 
     checkpoint('modes-verified', { pairs: run.modes.pairs.length, locked: underLockdown, released });
 
+
+    // =========================================================== STEP 4: OVERLAY TAGS =========
+    // Corner brackets are a claim that a thing on screen is a record, and which one. The gates below are
+    // the brief's four: brackets only for real records, a tier of observed or inferred, a
+    // data-evidence-id that resolves, and 0 with no data / N with N seeded / a cap that says +k more.
+    checkpoint('tags-start', null);
+    run.tags = {};
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    const readTags = () => page.evaluate(() => {
+      const container = document.getElementById('memory-evidence');
+      const tags = container ? [...container.querySelectorAll('.evidence-tag')] : [];
+      return {
+        hidden: container ? container.hidden : null,
+        total: container ? Number(container.dataset.evidenceTotal ?? '0') : 0,
+        drawn: container ? Number(container.dataset.evidenceDrawn ?? '0') : 0,
+        more: container ? Number(container.querySelector('.evidence-more')?.dataset.evidenceMore ?? '0') : 0,
+        ids: tags.map((tag) => tag.getAttribute('data-evidence-id')),
+        tiers: tags.map((tag) => tag.getAttribute('data-evidence-tier')),
+        corners: tags.map((tag) => tag.querySelectorAll('.evidence-corner').length),
+        // A bracket must be visible to be a claim: a hidden one is not evidence of anything.
+        visible: tags.filter((tag) => {
+          const box = tag.getBoundingClientRect();
+          const style = getComputedStyle(tag);
+          return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+        }).length,
+      };
+    });
+
+    // (a) with the seeded records: N tags, one per real record, every id resolvable.
+    await page.goto(fixture.url('?quick=1'), { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.waitForFunction(() => /idle|awaiting/i.test(document.getElementById('core-state')?.textContent ?? ''), null, { timeout: 30_000 });
+    await page.evaluate(() => {
+      const nav = [...document.querySelectorAll('nav .nav-item')].find((node) => node.dataset.view === 'memory');
+      if (nav) nav.click();
+    });
+    await page.waitForTimeout(600);
+    const seeded = await readTags();
+    run.tags.seeded = seeded;
+    const memoryCount = await page.evaluate(async () => {
+      const response = await fetch('/api/timeline');
+      const body = await response.json().catch(() => null);
+      const items = body?.sources?.memory?.items;
+      return Array.isArray(items) ? items.length : null;
+    });
+    run.tags.memoryRecords = memoryCount;
+    gate(memoryCount !== null && memoryCount > 0, 'the walk has real memory records to frame',
+      String(memoryCount) + ' record(s)');
+    gate(seeded.drawn === seeded.total && seeded.total > 0,
+      'every real record gets a bracket', `${seeded.drawn} drawn of ${seeded.total} total`);
+    gate(seeded.visible === seeded.drawn && seeded.drawn > 0,
+      'every bracket is visible, not merely present', `${seeded.visible} of ${seeded.drawn}`);
+    gate(seeded.corners.every((count) => count === 4), 'every bracket is four corners',
+      JSON.stringify([...new Set(seeded.corners)]));
+    gate(seeded.tiers.every((tier) => tier === 'observed' || tier === 'inferred'),
+      'every tier is observed or inferred, never a third word', JSON.stringify([...new Set(seeded.tiers)]));
+    gate(seeded.ids.every((id) => typeof id === 'string' && id.length > 0),
+      'every bracket carries a data-evidence-id', String(seeded.ids.length) + ' ids');
+    // The id resolves: the record it names is one the server actually holds.
+    const resolvable = await page.evaluate(async (ids) => {
+      const response = await fetch('/api/memory');
+      const body = await response.json().catch(() => null);
+      const records = Array.isArray(body?.records) ? body.records : [];
+      const known = new Set(records.map((record) => String(record.id)));
+      return { checked: ids.length, resolved: ids.filter((id) => known.has(String(id))).length, known: known.size };
+    }, seeded.ids);
+    run.tags.resolvable = resolvable;
+    gate(resolvable.checked > 0 && resolvable.resolved === resolvable.checked,
+      'every data-evidence-id resolves to a record the server holds',
+      `${resolvable.resolved} of ${resolvable.checked} (server holds ${resolvable.known})`);
+
+    // (b) with NO data: zero brackets, no placeholder, and the container hidden.
+    const emptyPath = fixture.url('?quick=1');
+    await page.goto(emptyPath, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.waitForFunction(() => /idle|awaiting/i.test(document.getElementById('core-state')?.textContent ?? ''), null, { timeout: 30_000 });
+    // The honest way to have no records is to have no records: the owner read is replaced, not hidden.
+    await page.route('**/api/timeline', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, value: { status: 'available', sources: { memory: { available: true, items: [] } }, items: [] } }),
+    }));
+    await page.evaluate(() => {
+      const nav = [...document.querySelectorAll('nav .nav-item')].find((node) => node.dataset.view === 'memory');
+      if (nav) nav.click();
+    });
+    await page.waitForTimeout(900);
+    const empty = await readTags();
+    run.tags.empty = empty;
+    gate(empty.drawn === 0 && empty.total === 0,
+      'no records draws no brackets at all', `${empty.drawn} drawn, total ${empty.total}`);
+    gate(empty.more === 0, 'no records draws no "+k more" badge', String(empty.more));
+    gate(empty.hidden === true, 'the empty tag container is hidden, not an empty frame', String(empty.hidden));
+    await page.unroute('**/api/timeline');
+
+    // (c) the cap: more records than the cap draws the cap and says how many are behind it.
+    await page.route('**/api/timeline', (route) => {
+      const many = Array.from({ length: 30 }, (_, index) => ({
+        id: 'mem_cap_' + String(index).padStart(3, '0'), kind: 'user_fact', at: '2026-11-19T00:00:00.000Z',
+      }));
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, value: { status: 'available', sources: { memory: { available: true, items: many } }, items: [] } }),
+      });
+    });
+    await page.goto(emptyPath, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.waitForFunction(() => /idle|awaiting/i.test(document.getElementById('core-state')?.textContent ?? ''), null, { timeout: 30_000 });
+    await page.evaluate(() => {
+      const nav = [...document.querySelectorAll('.nav-item')].find((node) => node.dataset.view === 'memory');
+      if (nav) nav.click();
+    });
+    await page.waitForTimeout(900);
+    const capped = await readTags();
+    run.tags.capped = capped;
+    gate(capped.total === 30, '30 records are counted as 30', String(capped.total));
+    gate(capped.drawn === T46_GATES.overlayTagCap,
+      `30 records draw exactly the cap (${T46_GATES.overlayTagCap})`, String(capped.drawn));
+    gate(capped.more === 30 - T46_GATES.overlayTagCap, 'the cap says how many are behind it',
+      '+' + capped.more);
+    await page.unroute('**/api/timeline');
+
+    // (d) a record with no id is not framed: a bracket has to point at something.
+    await page.route('**/api/timeline', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: true,
+        value: {
+          status: 'available',
+          sources: { memory: { available: true, items: [{ kind: 'user_fact' }, { id: 'mem_real_1', kind: 'user_fact' }] } },
+          items: [],
+        },
+      }),
+    }));
+    await page.goto(emptyPath, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.waitForFunction(() => /idle|awaiting/i.test(document.getElementById('core-state')?.textContent ?? ''), null, { timeout: 30_000 });
+    await page.evaluate(() => {
+      const nav = [...document.querySelectorAll('.nav-item')].find((node) => node.dataset.view === 'memory');
+      if (nav) nav.click();
+    });
+    await page.waitForTimeout(900);
+    const mixed = await readTags();
+    run.tags.mixed = mixed;
+    gate(mixed.drawn === 1 && mixed.ids.includes('mem_real_1'),
+      'a record with no id is not framed, and the one with an id is',
+      `${mixed.drawn} drawn, ids ${JSON.stringify(mixed.ids)}`);
+    await page.unroute('**/api/timeline');
+
+    checkpoint('tags-verified', run.tags);
+
     // =========================================================== PASS 3: BEHAVIOUR =============
     // The pass may change the layout. It may not change what the deck promises: the owner stream beats,
     // Degraded arrives inside two seconds when the stream stops, and the deck recovers on reconnect.

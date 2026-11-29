@@ -663,3 +663,109 @@ describe('T-46 STEP 3: five modes, five properties each', () => {
     assert.ok(spec.includes("'the picker sets every mode'"));
   });
 });
+
+describe('T-46 STEP 4: corner brackets are a claim, and the claim has rules', () => {
+  // These drive the SHIPPED functions through the DOM rather than re-implementing them, because the
+  // functions live in the client's module scope and the container is the surface the product exposes.
+  // A test that re-implements the rule can only agree with itself.
+  // The same loader the rest of this file uses: createFakeBrowser gives a sandbox that vm can run the
+  // shipped client in directly, and `client()` is the one place that knows how.
+  const load = async () => {
+    const browser = client();
+    await flushMicrotasks();
+    return browser;
+  };
+  // Renders a list of records into the real container and reads back what a person would see.
+  const render = async (records) => {
+    const browser = await load();
+    const container = browser.getElement('memory-evidence');
+    assert.ok(container, 'the container exists in the shipped page');
+    const result = vm.runInContext(
+      `renderEvidenceTags(document.getElementById('memory-evidence'), ${JSON.stringify(records)})`,
+      browser.sandbox);
+    return {
+      result,
+      hidden: container.hidden,
+      total: container.dataset.evidenceTotal,
+      drawn: container.dataset.evidenceDrawn,
+      children: container.children.length,
+      ids: [...container.children].map((node) => node.dataset.evidenceId).filter(Boolean),
+      tiers: [...container.children].map((node) => node.dataset.evidenceTier).filter(Boolean),
+      more: [...container.children].find((node) => node.dataset.evidenceMore !== undefined)
+        ?.dataset.evidenceMore ?? null,
+    };
+  };
+
+  test('the tier is observed or inferred, and an unknown kind is inferred', async () => {
+    const out = await render([
+      { id: 'a', kind: 'user_fact' }, { id: 'b', kind: 'observed' }, { id: 'c', kind: 'fact' },
+      { id: 'd', kind: 'inferred' }, { id: 'e', kind: 'assumption' }, { id: 'f', kind: 'predicted' },
+      { id: 'g', kind: 'heuristic' }, { id: 'h', kind: 'nonsense' }, { id: 'i' },
+    ]);
+    assert.deepEqual(out.tiers, ['observed', 'observed', 'observed', 'inferred', 'inferred',
+      'inferred', 'inferred', 'inferred', 'inferred'],
+    'an unrecognised kind can only be inferred: calling a guess observed is the one direction that lies');
+  });
+
+  test('a record with no id is never bracketed', async () => {
+    const out = await render([{ kind: 'user_fact' }, { id: 'mem_1', kind: 'user_fact' }]);
+    assert.equal(out.total, '1', 'the id-less record is not counted as frame-able');
+    assert.deepEqual(out.ids, ['mem_1']);
+  });
+
+  test('duplicate ids draw one bracket, not two', async () => {
+    const out = await render([{ id: 'mem_1', kind: 'user_fact' }, { id: 'mem_1', kind: 'inferred' },
+      { id: 'mem_2', kind: 'inferred' }]);
+    assert.equal(out.total, '2');
+    assert.deepEqual(out.ids, ['mem_1', 'mem_2']);
+    assert.deepEqual(out.tiers, ['observed', 'inferred']);
+  });
+
+  test('empty data is zero brackets and a hidden container', async () => {
+    const out = await render([]);
+    assert.deepEqual({ total: out.total, drawn: out.drawn, more: out.more }, { total: '0', drawn: '0', more: null });
+    assert.equal(out.hidden, true, 'an empty frame is hidden, not left on the page');
+    assert.equal(out.children, 0);
+  });
+
+  test('the cap draws 12 and counts the 18 behind it', async () => {
+    const records = Array.from({ length: 30 }, (_, index) => ({ id: 'mem_' + index, kind: 'user_fact' }));
+    const out = await render(records);
+    assert.equal(out.total, '30');
+    assert.equal(out.drawn, '12', 'the cap is 12');
+    assert.equal(out.more, '18', 'and the remainder is counted, not dropped');
+    assert.equal(out.children, 13, 'twelve brackets and one badge');
+  });
+
+  test('an owner that is unavailable draws no brackets - and the rows say why', () => {
+    // The wiring rule: brackets are drawn from the same source read as the rows, and an unreadable owner
+    // clears them rather than framing a stale copy.
+    assert.match(UI_CLIENT,
+      /renderEvidenceTags\(els\.memoryEvidence, source && source\.available === true \? source\.items : \[\]\)/);
+  });
+
+  test('the bracket is four corners in CSS, and the tiers differ in colour', () => {
+    for (const corner of ['tl', 'tr', 'bl', 'br']) {
+      assert.match(UI_CSS, new RegExp(`\\.evidence-tag \\.evidence-corner\\.${corner} \\{[^}]*border-`),
+        `${corner} is a corner, drawn with a border`);
+    }
+    assert.match(UI_CSS, /\[data-evidence-tier="inferred"\] \.evidence-corner \{ border-color: var\(--gold\)/);
+    // The bracket is decoration and the tier is the content: the label is text the page sets, never markup.
+    assert.match(UI_CLIENT, /el\('span', 'evidence-tier', tag\.tier\)/);
+  });
+
+  test('the walk gates all four cases', () => {
+    const spec = fs.readFileSync(new URL('./e2e/t46-experience.spec.mjs', import.meta.url), 'utf8');
+    for (const label of [
+      'every real record gets a bracket',
+      'every bracket is visible, not merely present',
+      'every tier is observed or inferred, never a third word',
+      'every data-evidence-id resolves to a record the server holds',
+      'no records draws no brackets at all',
+      'the cap says how many are behind it',
+      'a record with no id is not framed, and the one with an id is',
+    ]) {
+      assert.ok(spec.includes(`'${label}'`), `the walk gates: ${label}`);
+    }
+  });
+});
