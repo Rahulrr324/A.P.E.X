@@ -2884,6 +2884,10 @@ function itemFrom(title, meta) {
 //   * More than the cap draws the cap plus "+k more", because a deck that silently truncates is a deck
 //     that lies about how much it is holding.
 const EVIDENCE_TAG_CAP = 12;
+// The cap is published on the page's own global so a walk can assert the number the client is actually
+// using instead of a copy of it in a test file. A constant that two files each hold is a constant that
+// will disagree; this one has one home.
+if (typeof window !== 'undefined') window.__apexEvidenceTagCap = EVIDENCE_TAG_CAP;
 const EVIDENCE_TIERS = new Map([
   ['user_fact', 'observed'],
   ['observed', 'observed'],

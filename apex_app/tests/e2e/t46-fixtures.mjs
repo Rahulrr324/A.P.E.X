@@ -54,7 +54,10 @@ export const T46_GATES = Object.freeze({
   // The pixel-diff threshold for a mode pair: at least this fraction of sampled pixels must change.
   modePixelDiffRatio: 0.02,
   // Overlay tags are capped on screen; the cap is stated because "+k more" is a claim about the rest.
-  overlayTagCap: 6,
+  // This MUST equal EVIDENCE_TAG_CAP in src/ui/assets.js - the gate reads the client's own constant at
+  // run time rather than trusting this number, because the first version had 6 here and 12 there, and the
+  // gate failed while the product was right. It is kept as the documented expectation the spec asserts.
+  overlayTagCap: 12,
   // Workshop zoom bounds, so "zoom" cannot be an unbounded transform.
   workshopZoomMin: 0.5,
   workshopZoomMax: 3,

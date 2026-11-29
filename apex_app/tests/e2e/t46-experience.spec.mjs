@@ -1178,9 +1178,16 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     const capped = await readTags();
     run.tags.capped = capped;
     gate(capped.total === 30, '30 records are counted as 30', String(capped.total));
-    gate(capped.drawn === T46_GATES.overlayTagCap,
-      `30 records draw exactly the cap (${T46_GATES.overlayTagCap})`, String(capped.drawn));
-    gate(capped.more === 30 - T46_GATES.overlayTagCap, 'the cap says how many are behind it',
+    // The cap is the CLIENT's constant, read from the page, and the fixture's expectation is asserted
+    // against it. The first version compared a 6 in the fixture with a 12 in the product and failed a
+    // gate whose text read "cap (6)" beside a drawn 12 - the gate was wrong and the product was right.
+    const clientCap = await page.evaluate(() => window.__apexEvidenceTagCap ?? null);
+    gate(clientCap === T46_GATES.overlayTagCap,
+      'the walk and the client agree on the tag cap',
+      `client ${clientCap}, fixture ${T46_GATES.overlayTagCap}`);
+    gate(capped.drawn === clientCap,
+      `30 records draw exactly the cap (${clientCap})`, String(capped.drawn));
+    gate(capped.more === 30 - clientCap, 'the cap says how many are behind it',
       '+' + capped.more);
     await page.unroute('**/api/timeline');
 

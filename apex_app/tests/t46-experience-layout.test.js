@@ -754,6 +754,19 @@ describe('T-46 STEP 4: corner brackets are a claim, and the claim has rules', ()
     assert.match(UI_CLIENT, /el\('span', 'evidence-tier', tag\.tier\)/);
   });
 
+  test('the tag cap has one home, and the walk reads it from there', async () => {
+    // The first version had overlayTagCap: 6 in the fixture and EVIDENCE_TAG_CAP = 12 in the client. The
+    // product was right and the gate failed, with a message that said "cap (6)" beside a drawn 12.
+    const browser = await load();
+    assert.equal(browser.window.__apexEvidenceTagCap, 12, 'the client publishes the cap it uses');
+    const fixtures = fs.readFileSync(new URL('./e2e/t46-fixtures.mjs', import.meta.url), 'utf8');
+    const declared = Number(fixtures.match(/overlayTagCap:\s*(\d+)/)?.[1]);
+    assert.equal(declared, 12, 'and the fixture states the same number, not a copy that can drift');
+    const spec = fs.readFileSync(new URL('./e2e/t46-experience.spec.mjs', import.meta.url), 'utf8');
+    assert.match(spec, /window\.__apexEvidenceTagCap/,
+      'the walk reads the page value rather than only the fixture constant');
+  });
+
   test('the walk gates all four cases', () => {
     const spec = fs.readFileSync(new URL('./e2e/t46-experience.spec.mjs', import.meta.url), 'utf8');
     for (const label of [
