@@ -1132,14 +1132,18 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
 
     // (b) with NO data: zero brackets, no placeholder, and the container hidden.
     const emptyPath = fixture.url('?quick=1');
-    await page.goto(emptyPath, { waitUntil: 'domcontentloaded', timeout: 30_000 });
-    await page.waitForFunction(() => /idle|awaiting/i.test(document.getElementById('core-state')?.textContent ?? ''), null, { timeout: 30_000 });
-    // The honest way to have no records is to have no records: the owner read is replaced, not hidden.
+    // The route is installed BEFORE the navigation, because the first read is what the page does on load:
+    // the first version installed it after goto, so the page had already read the real records and the
+    // "empty" case measured the seeded list. A mock that arrives after the fetch is not a mock.
     await page.route('**/api/timeline', (route) => route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ ok: true, value: { status: 'available', sources: { memory: { available: true, items: [] } }, items: [] } }),
+      // readApi() wraps a response as { ok: true, value: <body> }, and renderTimeline reads
+      // result.value.sources. So the BODY is the value: one level, not two.
+      body: JSON.stringify({ status: 'available', sources: { memory: { available: true, items: [] } }, items: [] }),
     }));
+    await page.goto(emptyPath, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.waitForFunction(() => /idle|awaiting/i.test(document.getElementById('core-state')?.textContent ?? ''), null, { timeout: 30_000 });
     await page.evaluate(() => {
       const nav = [...document.querySelectorAll('nav .nav-item')].find((node) => node.dataset.view === 'memory');
       if (nav) nav.click();
@@ -1161,7 +1165,7 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ ok: true, value: { status: 'available', sources: { memory: { available: true, items: many } }, items: [] } }),
+        body: JSON.stringify({ status: 'available', sources: { memory: { available: true, items: many } }, items: [] }),
       });
     });
     await page.goto(emptyPath, { waitUntil: 'domcontentloaded', timeout: 30_000 });
@@ -1185,12 +1189,9 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        ok: true,
-        value: {
-          status: 'available',
-          sources: { memory: { available: true, items: [{ kind: 'user_fact' }, { id: 'mem_real_1', kind: 'user_fact' }] } },
-          items: [],
-        },
+        status: 'available',
+        sources: { memory: { available: true, items: [{ kind: 'user_fact' }, { id: 'mem_real_1', kind: 'user_fact' }] } },
+        items: [],
       }),
     }));
     await page.goto(emptyPath, { waitUntil: 'domcontentloaded', timeout: 30_000 });
