@@ -48,7 +48,13 @@ describe('T-32 host and workspace sensor', () => {
       'the CPU count is read from the machine');
     assert.ok(Number.isFinite(reading.host.memory.totalBytes) && reading.host.memory.totalBytes > 0,
       'the total memory is read from the machine');
-    assert.ok(reading.host.memory.freeBytes <= reading.host.memory.totalBytes);
+    // T-46 STEP 4: free and total are read one after the other, and on a container being reclaimed
+    // between the two calls free can come back larger than total. The sensor clamps it, so the reading
+    // is self-consistent under load - which is when this test used to fail, and never in isolation.
+    assert.ok(reading.host.memory.freeBytes <= reading.host.memory.totalBytes,
+      'free memory cannot exceed total memory, even between two reads');
+    assert.ok(reading.host.memory.usedBytes === null || reading.host.memory.usedBytes >= 0,
+      'used memory is never a negative number');
     assert.ok(reading.host.process.uptimeSeconds >= 0);
     assert.ok(reading.host.process.rssBytes > 0, 'the process resident set has a real size');
     assert.equal(reading.workspace.available, false);

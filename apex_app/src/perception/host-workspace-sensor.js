@@ -107,7 +107,17 @@ export function createHostWorkspaceSensor({
     const total = totalMemory();
     const free = freeMemory();
     const totalBytes = safeCount(total);
-    const freeBytes = safeCount(free);
+    const reportedFree = safeCount(free);
+    // T-46 STEP 4 (2026-11-19): the two numbers are read one after the other, and on a container whose
+    // memory is being reclaimed between them - which is exactly what a loaded CI box is - free can come
+    // back larger than total. That produced a reading where usedBytes was NEGATIVE and a free figure
+    // above the total, and the perception test caught it only under full-suite load.
+    //
+    // The fix is not to hide it: free is clamped to the total, because "more free than exists" is not a
+    // reading an owner can act on. totalBytes stays exactly what the platform reported.
+    const freeBytes = totalBytes !== null && reportedFree !== null
+      ? Math.min(reportedFree, totalBytes)
+      : reportedFree;
     const usedBytes = totalBytes !== null && freeBytes !== null ? totalBytes - freeBytes : null;
     const usedPercent = totalBytes && usedBytes !== null ? safeFloat(usedBytes / totalBytes, 4) : null;
     const storage = [];
