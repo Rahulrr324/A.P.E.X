@@ -127,6 +127,18 @@ export class WorkshopService {
     if (text.length === 0) {
       return { found: true, recorded: false, reasonCode: 'REASON_REQUIRED', detail: 'a decline must carry the reason it was made for', artifact: found.artifact };
     }
+    // A second decline about the same sheet is refused rather than appended. The ledger holds ONE
+    // decision per sheet: a stream of declines would make "declined because X" a question with as many
+    // answers as clicks, and the probe found exactly that - two declines, and the summary reporting the
+    // second one's reason as though it were the sheet's.
+    const latest = await this.verificationLedger.latestDecline(artifactId);
+    if (latest.found && latest.decline) {
+      return {
+        found: true, recorded: false, reasonCode: 'ALREADY_DECLINED',
+        detail: 'this sheet was declined on ' + latest.decline.at + ' (' + latest.decline.reason + '), and that decision stands',
+        decline: latest.decline, artifact: found.artifact,
+      };
+    }
     const promotion = await this.verificationLedger.latestPromotion(artifactId);
     if (promotion) {
       return {

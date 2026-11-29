@@ -4672,6 +4672,10 @@ function renderCompositionPicker(artifacts, verificationEntries) {
 
 async function loadComposition(artifactId) {
   if (!artifactId) return;
+  // If the map is already showing this sheet, redrawing it is a no-op. Worse than a no-op after an
+  // accept or decline: the refresh rebuilds the selector, the change event fires with the same id,
+  // and the status line the owner just read is replaced by "Reading ws-...". The drawn sheet stays.
+  if (state.compositionMap.artifactId === artifactId && state.compositionMap.last !== null) return;
   if (els.workshopMapStatus) {
     els.workshopMapStatus.textContent = 'Reading ' + artifactId + '…';
     els.workshopMapStatus.dataset.state = 'loading';
@@ -5332,12 +5336,13 @@ async function declineComposition(button) {
   let message = null;
   try {
     const result = await api('/api/workshop/decline', { method: 'POST', body: { artifactId, reason } });
-    message = 'Declined ' + artifactId + (result.recorded === true
-      ? ': recorded with your reason.'
-      : ': the backend did not record it (' + (result.reasonCode ?? 'no reason given') + ').');
+    // The route answers 200 only when it recorded; a refusal is a 409 that api() turns into an error
+    // carrying reasonCode, and the catch below reports it. So reaching here means recorded.
+    message = 'Declined ' + artifactId + ': recorded with your reason.';
     if (result.recorded === true && reasonField) reasonField.value = '';
   } catch (error) {
-    message = 'The decline was refused: ' + String(error?.message || error);
+    message = 'The decline was refused: ' + String(error?.message || error)
+      + (error?.code ? ' (' + error.code + ')' : '') + '.';
   } finally {
     if (button) button.disabled = false;
     // The refresh rebuilds the selector from the ledger, and it runs BEFORE the status is written so

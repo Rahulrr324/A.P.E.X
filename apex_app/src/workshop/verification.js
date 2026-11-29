@@ -153,4 +153,15 @@ export class WorkshopVerificationLedger {
     const matches = records.filter((record) => record.schema === WORKSHOP_PROMOTION_SCHEMA && record.artifactId === artifactId);
     return matches.length === 0 ? null : matches[matches.length - 1];
   }
+
+  // T-46 STEP 5: the newest decline, in the same shape as the newest promotion, so the service can
+  // refuse a second one without reading the whole ledger itself.
+  async latestDecline(artifactId) {
+    const { records, corrupt } = await this.log.load();
+    if (corrupt.length > 0) return { found: false, detail: `${corrupt.length} corrupt line(s)`, decline: null };
+    const matches = records.filter((record) => record.schema === WORKSHOP_DECLINE_SCHEMA && record.artifactId === artifactId);
+    return matches.length === 0
+      ? { found: false, detail: 'no decline is recorded for this sheet', decline: null }
+      : { found: true, decline: matches[matches.length - 1] };
+  }
 }

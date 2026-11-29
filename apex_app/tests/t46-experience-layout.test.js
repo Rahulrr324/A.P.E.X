@@ -983,6 +983,73 @@ describe('T-46 STEP 5: the composition map draws the sheet, and the decisions ar
     assert.equal(posts, 0, 'nothing was sent: a decision without a reason is not recorded');
   });
 
+  // The decline route and the service behind it. Driven through the real service and the real ledger,
+  // because the probe that found these defects did: a route that answered `recorded: true`
+  // unconditionally, and a ledger that let a second decline replace the first.
+  test('a decline is recorded once, and the second is refused rather than overwriting the first', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { createWorkshopService } = await import('../src/workshop/service.js');
+    const dir = mkdtempSync(join(tmpdir(), 't46-decline-'));
+    try {
+      const service = createWorkshopService({ dataDir: dir });
+      const composed = await service.compose({
+        title: 'a sheet to decline', domain: 'plan',
+        components: [{ id: 'a', kind: 'service', supply: 1 }, { id: 'b', kind: 'store', demand: 1 }],
+        connections: [{ from: 'a', to: 'b' }], budget: { total: 2 },
+      });
+      const id = composed.artifact.artifactId;
+      const first = await service.decline(id, { reason: 'the first reason' });
+      assert.equal(first.recorded, true);
+      assert.equal(first.decline.reason, 'the first reason');
+      assert.equal(first.decline.schema, 'apex.workshop.decline/1');
+      assert.equal(first.decline.authorizesExecution, false);
+
+      const second = await service.decline(id, { reason: 'a second reason' });
+      assert.equal(second.recorded, false, 'a second decline is refused');
+      assert.equal(second.reasonCode, 'ALREADY_DECLINED');
+      assert.match(second.detail, /the first reason/, 'and the refusal names the decision that stands');
+
+      const summary = await service.verificationSummary();
+      const entry = summary.entries.find((candidate) => candidate.artifactId === id);
+      assert.equal(entry.decline.reason, 'the first reason',
+        'the ledger still holds the first reason, not the one that was refused');
+
+      const noReason = await service.decline(id, { reason: '   ' });
+      assert.equal(noReason.recorded, false);
+      assert.equal(noReason.reasonCode, 'REASON_REQUIRED');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('an accepted sheet cannot be declined, and the refusal names the promotion', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { createWorkshopService } = await import('../src/workshop/service.js');
+    const dir = mkdtempSync(join(tmpdir(), 't46-decline-accepted-'));
+    try {
+      const service = createWorkshopService({ dataDir: dir });
+      const composed = await service.compose({
+        title: 'a sheet to accept', domain: 'plan',
+        components: [{ id: 'a', kind: 'service', supply: 1 }, { id: 'b', kind: 'store', demand: 1 }],
+        connections: [{ from: 'a', to: 'b' }], budget: { total: 2 },
+      });
+      const id = composed.artifact.artifactId;
+      await service.verify(id);
+      const promoted = await service.promote(id, { reason: 'accepted in the pin' });
+      assert.equal(promoted.promoted, true);
+      const declined = await service.decline(id, { reason: 'too late' });
+      assert.equal(declined.recorded, false);
+      assert.equal(declined.reasonCode, 'ALREADY_ACCEPTED');
+      assert.ok(declined.promotion, 'the refusal carries the promotion it is protecting');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('the walk gates STEP 5 with the same bound the page publishes', () => {
     const spec = fs.readFileSync(new URL('./e2e/t46-experience.spec.mjs', import.meta.url), 'utf8');
     for (const label of [

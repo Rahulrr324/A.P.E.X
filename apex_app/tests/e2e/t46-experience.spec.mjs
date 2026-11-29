@@ -1326,6 +1326,18 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       const drawn = await page.evaluate(async (id) => {
         const select = document.getElementById('workshop-map-artifact');
         if (!select) return { error: 'no sheet selector' };
+        // The selector is rebuilt by the refresh that follows a compose, and the form reports
+        // "stored: ws-..." BEFORE that refresh runs. Setting select.value to an option that does not
+        // exist yet is silently discarded by a real <select> - it falls back to '' - so the walk
+        // dispatched a change for an empty id and then measured a map that had never been asked to
+        // draw. That is the whole of run 46298535319's "0 node(s)": the walk, not the map.
+        let waited = 0;
+        while (![...select.options].some((option) => option.value === id) && waited < 15000) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          waited += 100;
+        }
+        const present = [...select.options].some((option) => option.value === id);
+        if (!present) return { error: 'the sheet never appeared in the selector', options: [...select.options].map((o) => o.value) };
         select.value = id;
         select.dispatchEvent(new Event('change', { bubbles: true }));
         // The handler awaits one fetch; wait for the nodes rather than sleeping a fixed time.
@@ -1487,9 +1499,17 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     const acceptance = await page.evaluate(() => {
       const accept = document.getElementById('workshop-accept');
       const reject = document.getElementById('workshop-reject');
-      return { acceptDisabled: accept.disabled, acceptTitle: accept.title, rejectDisabled: reject.disabled };
+      return {
+        acceptDisabled: accept.disabled, acceptTitle: accept.title, rejectDisabled: reject.disabled,
+        drawnId: state.compositionMap.artifactId, drawnNodes: state.compositionMap.last?.nodes?.length ?? 0,
+      };
     });
     run.workshop.acceptance = acceptance;
+    // The precondition is asserted, not assumed: the first version of this gate ran with nothing drawn
+    // and read the tooltip "Draw a sheet first." - a true statement about a state the gate was not
+    // examining, and a pass for the wrong reason.
+    gate(acceptance.drawnId === composed.artifactId && acceptance.drawnNodes === 3,
+      'the sheet is drawn before its decisions are examined', JSON.stringify(acceptance));
     gate(acceptance.acceptDisabled === true && /verification/.test(acceptance.acceptTitle),
       'accepting an unverified sheet is refused before the request', JSON.stringify(acceptance));
     gate(acceptance.rejectDisabled === false, 'declining one is not', JSON.stringify(acceptance));

@@ -3153,8 +3153,19 @@ export function createUiServer({
         if (typeof app.workshop.decline !== 'function') {
           sendJson(res, 503, { error: 'this Workshop cannot record a decline' }); return;
         }
-        const record = await app.workshop.decline(artifactId, { reason });
-        sendJson(res, 200, { recorded: true, decline: record, authorizesExecution: false });
+        const result = await app.workshop.decline(artifactId, { reason });
+        // The service answers { found, recorded, decline, reasonCode, detail }. Spreading it is the
+        // honest shape; the first version nested it under `decline` and answered `recorded: true`
+        // unconditionally, so a refusal from the service read as a success on the wire.
+        if (result.found !== true) { sendJson(res, 404, { error: 'no stored sheet has that id' }); return; }
+        if (result.recorded !== true) {
+          sendJson(res, 409, {
+            recorded: false, reasonCode: result.reasonCode ?? null, error: result.detail ?? 'the decline was refused',
+            authorizesExecution: false,
+          });
+          return;
+        }
+        sendJson(res, 200, { ...result, authorizesExecution: false });
         scheduleOwnerRefresh();
       } catch (err) { sendJson(res, 400, { error: err.message }); }
       return;
