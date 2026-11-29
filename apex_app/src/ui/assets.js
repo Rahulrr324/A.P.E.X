@@ -2902,16 +2902,36 @@ const EVIDENCE_TIERS = new Map([
   ['prediction', 'inferred'],
   ['heuristic', 'inferred'],
 ]);
+// STEP 4, defect found by the gate reading the value it published (run 46284896531): the timeline
+// route flattens every memory record's kind to the literal 'memory' or 'correction', and keeps the
+// record's real kind at provenance.memoryKind. So every bracket drew 'inferred', including records the
+// owner had stated themselves - the tier was decoration. The record's own kind is what decides the
+// tier, and flat 'memory'/'correction' are not kinds at all: they say what row this is, not where the
+// claim came from.
+const EVIDENCE_NOT_A_KIND = new Set(['memory', 'correction']);
 function evidenceTierOf(kind) {
   const key = String(kind ?? '').trim().toLowerCase();
+  if (!key || EVIDENCE_NOT_A_KIND.has(key)) return 'inferred';
   return EVIDENCE_TIERS.get(key) ?? 'inferred';
+}
+function evidenceKindOf(record) {
+  // The real kind first. The store allows exactly two, and pairs each with its source: user_fact comes
+  // from the person, model_conclusion from the model. Where a kind is not recorded, the source is the
+  // next best witness - and where neither is recorded, the bracket says 'inferred', because a claim
+  // nobody can place is not evidence.
+  const stored = record?.provenance?.memoryKind;
+  if (stored) return String(stored);
+  const source = String(record?.provenance?.source ?? '').trim().toLowerCase();
+  if (source === 'user') return 'user_fact';
+  if (source === 'model') return 'model_conclusion';
+  return null;
 }
 function evidenceTagFor(record, { index, total } = {}) {
   const id = record && record.id ? String(record.id) : '';
   // A record with no id cannot be pointed at, so it is not bracketed. It is still listed - by the
   // caller's ordinary row - because hiding a record is worse than not framing it.
   if (!id) return null;
-  const tier = evidenceTierOf(record.kind ?? record.type);
+  const tier = evidenceTierOf(evidenceKindOf(record) ?? record.kind ?? record.type);
   // The same record can be returned twice by a joined owner read; one bracket per record.
   const duplicate = index !== undefined && total !== undefined && index >= total;
   if (duplicate) return null;

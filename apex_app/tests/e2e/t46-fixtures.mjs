@@ -188,7 +188,7 @@ export async function startT46Ui({ token = T46_TOKEN, port = 0 } = {}) {
 // Seeded through the public surfaces. The gated run is the source of the pending approval the header
 // counts, and the goal is one of the active missions the left rail lists beside the Core.
 async function seedStores({ app, base, headers }) {
-  const seed = { goalId: null, memoryId: null, sentinelEventId: null, cognitionRunId: null, taskId: null, approvalId: null };
+  const seed = { goalId: null, memoryId: null, inferredMemoryId: null, sentinelEventId: null, cognitionRunId: null, taskId: null, approvalId: null };
 
   const goal = await app.goals.createGoal({
     request: 'Verify the T-46 experience pass in a real browser',
@@ -204,6 +204,17 @@ async function seedStores({ app, base, headers }) {
     source: 'user',
   });
   seed.memoryId = memory?.id ?? null;
+
+  // Both kinds, because the tier rule has two answers. With one record the walk published
+  // `tiers ['inferred']` over a user_fact and no gate could tell the rule from a constant; a screen
+  // where every bracket says the same word is not evidence that the word was chosen.
+  const inferredRecord = await app.memory.add({
+    content: 'the T-46 walk assumes the deck will keep its shape across modes',
+    kind: 'model_conclusion',
+    source: 'model',
+    provenance: { origin: 't46_fixture' },
+  });
+  seed.inferredMemoryId = inferredRecord?.id ?? null;
 
   const observed = await app.situation.ingest({
     source: 'test_provider',

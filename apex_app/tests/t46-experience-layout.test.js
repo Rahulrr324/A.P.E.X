@@ -707,6 +707,23 @@ describe('T-46 STEP 4: corner brackets are a claim, and the claim has rules', ()
     'an unrecognised kind can only be inferred: calling a guess observed is the one direction that lies');
   });
 
+  // Run 46284896531 published `tiers ['inferred']` over a record the fixture had seeded as user_fact,
+  // on a green run with 110/110 gates. The cause: the timeline route flattens every memory record's kind
+  // to the literal 'memory' or 'correction' and keeps the real kind at provenance.memoryKind, so the
+  // tier was reading a word that is not a kind at all and answering 'inferred' every time.
+  test('the tier follows the record\'s real kind, not the flattened row kind', async () => {
+    const out = await render([
+      { id: 'a', kind: 'memory', provenance: { memoryKind: 'user_fact', source: 'user' } },
+      { id: 'b', kind: 'memory', provenance: { memoryKind: 'model_conclusion', source: 'model' } },
+      { id: 'c', kind: 'memory', provenance: { source: 'user' } },
+      { id: 'd', kind: 'memory', provenance: {} },
+      { id: 'e', kind: 'correction', provenance: {} },
+    ]);
+    assert.deepEqual(out.tiers, ['observed', 'inferred', 'observed', 'inferred', 'inferred']);
+    assert.deepEqual([...new Set(out.tiers)], ['observed', 'inferred'],
+      'a screen of one tier cannot tell a rule from a constant, which is how this defect passed');
+  });
+
   test('a record with no id is never bracketed', async () => {
     const out = await render([{ kind: 'user_fact' }, { id: 'mem_1', kind: 'user_fact' }]);
     assert.equal(out.total, '1', 'the id-less record is not counted as frame-able');

@@ -1129,6 +1129,36 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     gate(resolvable.checked > 0 && resolvable.resolved === resolvable.checked,
       'every data-evidence-id resolves to a record the server holds',
       `${resolvable.resolved} of ${resolvable.checked} (server holds ${resolvable.known})`);
+    // The tier has to agree with the record, one bracket at a time. The first version of this block
+    // only asserted the tier was one of two words - and run 46284896531 published
+    // `tiers ['inferred']` over a record the walk had seeded as user_fact, so the gate passed on a
+    // screen where every bracket said the wrong thing. A word in a set is not a claim that is true.
+    const tierAgreement = await page.evaluate(async (ids) => {
+      const response = await fetch('/api/memory');
+      const body = await response.json().catch(() => null);
+      const records = Array.isArray(body?.records) ? body.records : [];
+      const kindOf = new Map(records.map((record) => [String(record.id), String(record.kind ?? '')]));
+      const drawn = [...document.querySelectorAll('#memory-evidence .evidence-tag')].map((tag) => ({
+        id: tag.getAttribute('data-evidence-id'),
+        tier: tag.getAttribute('data-evidence-tier'),
+      }));
+      const expected = (kind) => (kind === 'user_fact' ? 'observed' : 'inferred');
+      return {
+        checked: drawn.length,
+        agreed: drawn.filter((tag) => expected(kindOf.get(String(tag.id))) === tag.tier).length,
+        pairs: drawn.map((tag) => `${kindOf.get(String(tag.id))}->${tag.tier}`),
+        tiers: [...new Set(drawn.map((tag) => tag.tier))],
+      };
+    }, seeded.ids);
+    run.tags.tierAgreement = tierAgreement;
+    gate(tierAgreement.checked > 0 && tierAgreement.agreed === tierAgreement.checked,
+      'every tier agrees with the record it brackets',
+      `${tierAgreement.agreed} of ${tierAgreement.checked} (${JSON.stringify(tierAgreement.pairs)})`);
+    // And the walk must have something to disagree about: a single all-inferred screen cannot tell a
+    // working tier rule from a constant.
+    gate(tierAgreement.tiers.length === 2 || seeded.total < 2,
+      'the walk brackets records of both tiers, so the rule is exercised',
+      `tiers ${JSON.stringify(tierAgreement.tiers)} over ${seeded.total} record(s)`);
 
     // (b) with NO data: zero brackets, no placeholder, and the container hidden.
     const emptyPath = fixture.url('?quick=1');

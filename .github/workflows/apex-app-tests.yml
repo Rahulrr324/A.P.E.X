@@ -890,6 +890,12 @@ jobs:
                   f" resolved {(tags.get('resolvable') or {}).get('resolved')}/{(tags.get('resolvable') or {}).get('checked')}"
                   f" (server holds {(tags.get('resolvable') or {}).get('known')})"
               )
+          agreement = tags.get('tierAgreement') or {}
+          if agreement:
+              parts.append(
+                  f"tiers agree {agreement.get('agreed')}/{agreement.get('checked')}"
+                  f" pairs {agreement.get('pairs')}"
+              )
           empty_tags = tags.get('empty') or {}
           if empty_tags:
               parts.append(
