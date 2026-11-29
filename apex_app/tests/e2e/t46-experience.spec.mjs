@@ -1256,34 +1256,8 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     await page.goto(fixture.url('?quick=1'), { waitUntil: 'domcontentloaded', timeout: 30_000 });
     await page.waitForFunction(() => /idle|awaiting/i.test(document.getElementById('core-state')?.textContent ?? ''), null, { timeout: 30_000 });
 
-    // A sheet with a cycle, an isolated component and a declared connection to a component that is not
-    // on it: three properties the map must draw or report, all of them declared by the caller.
-    const composed = await page.evaluate(async () => {
-      const response = await fetch('/api/workshop/compose', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          title: 'T-46 composition walk',
-          domain: 'plan',
-          components: [
-            { id: 'api', label: 'API', kind: 'service', supply: 10, demand: 0, cost: 2 },
-            { id: 'db', label: 'DB', kind: 'store', supply: 0, demand: 8, cost: 1 },
-            { id: 'cache', label: 'Cache', kind: 'store' },
-          ],
-          connections: [
-            { from: 'api', to: 'db', label: 'writes' },
-            { from: 'db', to: 'api' },
-          ],
-          budget: { total: 12 },
-        }),
-      });
-      const body = await response.json().catch(() => null);
-      return { status: response.status, artifactId: body?.artifactId ?? null, body };
-    });
-    run.workshop.composed = composed;
-    gate(composed.status === 200 && typeof composed.artifactId === 'string',
-      'the walk stores a sheet through the real route', `${composed.status} ${composed.artifactId}`);
-
+    // Declared before its first use: a const arrow used above its declaration is a temporal dead zone
+    // error, and this file has already been bitten by a helper that lived in the wrong place.
     const openWorkshop = async () => {
       await page.evaluate(() => {
         const nav = [...document.querySelectorAll('.nav-item')].find((node) => node.dataset.view === 'workshop');
@@ -1291,7 +1265,54 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       });
       await page.waitForTimeout(700);
     };
+
+    // A sheet with a cycle, an isolated component and a blank node: three properties the map must draw
+    // or report, all of them declared by the caller.
+    //
+    // The sheet is composed through the REAL FORM, not a raw fetch. Every POST to this server requires
+    // the x-apex-ui header the client's api() adds, and a hand-rolled fetch that omits it is a 403 that
+    // says nothing about the product - the first version of this block did exactly that and reported
+    // "the walk stores a sheet through the real route — 403 null". Driving the form is also the only
+    // version that covers the path the owner actually uses.
+    const composeThroughForm = async (fields) => page.evaluate(async (values) => {
+      document.getElementById('workshop-title').value = values.title;
+      document.getElementById('workshop-domain').value = values.domain;
+      document.getElementById('workshop-budget').value = values.budget;
+      document.getElementById('workshop-source').value = values.source;
+      const form = document.getElementById('workshop-form');
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      const started = Date.now();
+      let status = '';
+      while (Date.now() - started < 15000) {
+        status = document.getElementById('workshop-status')?.textContent ?? '';
+        if (/stored:/.test(status) || /must be valid JSON/.test(status)) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return { status, stored: /stored:\s*(ws-[a-z0-9]+)/.exec(status)?.[1] ?? null };
+    }, fields);
+
     await openWorkshop();
+    const composed = await composeThroughForm({
+      title: 'T-46 composition walk',
+      domain: 'plan',
+      budget: '12',
+      source: JSON.stringify({
+        components: [
+          { id: 'api', label: 'API', kind: 'service', supply: 10, demand: 0, cost: 2 },
+          { id: 'db', label: 'DB', kind: 'store', supply: 0, demand: 8, cost: 1 },
+          { id: 'cache', label: 'Cache', kind: 'store' },
+        ],
+        connections: [
+          { from: 'api', to: 'db', label: 'writes' },
+          { from: 'db', to: 'api' },
+        ],
+        note: 'composed by the T-46 walk through the shipped form',
+      }),
+    });
+    run.workshop.composed = composed;
+    gate(typeof composed.stored === 'string' && composed.stored.length > 3,
+      'the walk stores a sheet through the shipped form', `${composed.status}`);
+    composed.artifactId = composed.stored;
 
     // The page publishes its bounds, and the fixture must agree with the page, not the other way
     // round: STEP 4's cap had two homes and the gate read the one the product did not use.
@@ -1503,15 +1524,33 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     gate(acceptAfterDecline === true, 'a decline does not make an unverified sheet acceptable', String(acceptAfterDecline));
 
     // Path escape: the backend refuses it, and the refusal is a refusal rather than a silent read.
-    const escape = await page.evaluate(async () => {
-      const response = await fetch('/api/workshop/file?path=' + encodeURIComponent('../../etc/passwd'));
+    //
+    // The gate asserts the STATUS and that nothing was returned, not a particular error code. The
+    // reader reports an escape as ACCESS_DENIED through the controller; WORKSPACE_PATH_ESCAPE belongs
+    // to the git capability and to a different route. Pinning the code I guessed would have been a
+    // gate that fails on a refusal that worked, which is the same mistake as a cap with two homes.
+    // The probe runs on the CONTEXT's request client, not from inside the page. Chrome logs every
+    // non-2xx fetch as "Failed to load resource", and the walk's console gate counts that as an error -
+    // so a refusal proven from the page would fail the run that proves it. This is the same shape as
+    // the T-45 lesson: a status cannot silence a console gate, so the request must not go through it.
+    const escape = [];
+    for (const probe of ['../../etc/passwd', '/etc/passwd', '..\\..\\windows\\system32\\drivers\\etc\\hosts']) {
+      const response = await context.request.get(fixture.url('api/workshop/file') + '&path=' + encodeURIComponent(probe),
+        { headers: { authorization: fixture.headers.authorization } });
       const body = await response.json().catch(() => null);
-      return { status: response.status, code: body?.code ?? null, error: body?.error ?? null };
-    });
+      escape.push({
+        probe,
+        status: response.status(),
+        code: body?.code ?? null,
+        // A refusal must not carry file content. The key is the absence of a body field, not the
+        // presence of an error string.
+        returnedContent: typeof body?.content === 'string' && body.content.length > 0,
+      });
+    }
     run.workshop.escape = escape;
-    gate(escape.status === 403 && escape.code === 'WORKSPACE_PATH_ESCAPE',
+    gate(escape.every((entry) => entry.status === 403 && entry.returnedContent === false),
       'a path outside the workspace is refused by the backend',
-      `${escape.status} ${escape.code} ${escape.error}`);
+      JSON.stringify(escape));
 
     // A record that carries counts and no components cannot be drawn. The listing route returns
     // exactly that shape, so the walk hands one to the map's own renderer and asserts the refusal:
