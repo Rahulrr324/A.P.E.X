@@ -1138,3 +1138,71 @@ describe('T-46 STEP 5: the composition map draws the sheet, and the decisions ar
     }
   });
 });
+
+
+describe('T-46 STEP 6: the ADR\'s claims are checked against the shell, not just written down', () => {
+  // The ADR (reports/ADR_NATIVE_SHELL.md) makes three claims about how the shell must treat a deck whose
+  // layout is now gated. A document that describes a launch spec it does not verify is an intention, and
+  // this milestone has already been caught by one of those (the STEP 4 tier that was decoration). Each
+  // claim below is asserted against the shipped code, and the test names the ADR section it defends.
+  const SHELL = fs.readFileSync(new URL('../src/ui/desktop-shell.js', import.meta.url), 'utf8');
+  const ADR = fs.readFileSync(new URL('../../reports/ADR_NATIVE_SHELL.md', import.meta.url), 'utf8');
+  const SPEC = fs.readFileSync(new URL('./e2e/t46-experience.spec.mjs', import.meta.url), 'utf8');
+
+  const launchArgs = () => {
+    // The argument LIST, not a slice to the first '}': the array literal's own braces end the naive
+    // slice inside the first element, which returned an empty list and a red test about nothing.
+    const match = /const args = \[([^\]]+)\]/.exec(SHELL);
+    assert.ok(match, 'launchSpec builds an args array');
+    return [...match[1].matchAll(/'--[^']+'|`--[^`]+`/g)].map((token) => token[0].replace(/[`']/g, ''));
+  };
+
+  test('the launch spec carries no preference flag and no window size', () => {
+    const args = launchArgs();
+    assert.equal(args.length, 4, `four arguments, got ${JSON.stringify(args)}`);
+    assert.ok(args.some((arg) => arg.startsWith('--app=')), 'the app URL');
+    assert.ok(args.some((arg) => arg.startsWith('--user-data-dir=')), 'the private profile');
+    // Constraint 3: the shell must not select a mode, force a motion preference, or override contrast.
+    for (const forbidden of ['--window-size', '--force-prefers-reduced-motion', '--force-dark-mode',
+      '--high-contrast', '--blink-settings', '--disable-features']) {
+      assert.ok(!SHELL.includes(forbidden), `the shell must not pass ${forbidden}`);
+      assert.ok(!args.some((arg) => arg.startsWith(forbidden)), `launchSpec must not build ${forbidden}`);
+    }
+  });
+
+  test('the ADR states the window size as outstanding rather than claiming it', () => {
+    // Constraint 2 is NOT done. The ADR must say so; a document that describes the target state as the
+    // current one is the failure this repository keeps finding in its own gates.
+    assert.match(ADR, /`--window-size` is outstanding/);
+    assert.match(ADR, /Constraint 2 is a small change to `launchSpec` and has not been\s+made/);
+    assert.ok(!/window size (is|has been) (implemented|set|pinned)/i.test(ADR),
+      'the ADR must not claim a window size it does not have');
+  });
+
+  test('the ADR names the viewport contract the shell has to respect', () => {
+    // Constraint 1 rests on T-46's own gates. If a gate moves, the ADR's table is stale, and the test
+    // fails rather than the prose quietly describing a deck that no longer exists.
+    assert.ok(SPEC.includes('deckMaxHeightScreens'), 'the deck height gate still exists');
+    assert.match(ADR, /≤ 1 viewport \(`deckMaxHeightScreens: 1`\)/,
+      'the ADR cites the deck-screens gate by name');
+    assert.match(ADR, /within 5 % of viewport centre/, 'the ADR cites the centre gate');
+    assert.match(ADR, /Header height \| ≤ 64 px/, 'the ADR cites the header gate');
+    // The ADR must be honest that no window was opened.
+    assert.match(ADR, /No `--app=` window was opened in this environment/);
+    assert.match(ADR, /Nothing was run on Windows or macOS/);
+  });
+
+  test('the ADR does not reopen the T-30 platform decision', () => {
+    assert.match(ADR, /Confirm option A/);
+    assert.match(ADR, /does not reopen T-30's platform decision/);
+    // The T-30 record must still be the one that decided, and must still be where it was.
+    const t30 = fs.readFileSync(new URL('../reports/T30_P5_DESKTOP_SHELL_ADR.md', import.meta.url), 'utf8');
+    assert.match(t30, /\*\*Adopt \(A\) as the near-term path/);
+  });
+
+  test('the ADR is reachable from the baseline it depends on', () => {
+    const baseline = fs.readFileSync(new URL('../../reports/T46_EXPERIENCE_BASELINE.md', import.meta.url), 'utf8');
+    assert.match(baseline, /ADR_NATIVE_SHELL\.md/,
+      'the baseline names the ADR, so a reader of the measurements can find the decision they constrain');
+  });
+});

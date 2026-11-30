@@ -371,6 +371,30 @@ that proves it; and the escape gate pinned `WORKSPACE_PATH_ESCAPE`, a code that 
 capability rather than the file reader. Each is now stated where it is used, because the failure mode —
 a test that is red about its own instrumentation — is one this milestone has now hit in every step.
 
+## STEP 6 — the ADR: what T-46 did to the shell's job
+
+T-30 decided *how* the owner reaches APEX (a thin shell around the loopback UI, option A, implemented).
+T-46 changed *what the shell displays*: the deck is no longer a page that scrolls, it is a measured
+contract — header ≤ 64 px in one row, Core within 5 % of the viewport centre, and **the document does not
+scroll** at any of the three measured viewports.
+
+That turns three things a shell would ordinarily treat as preferences into requirements, and
+`ADR_NATIVE_SHELL.md` records them: the shell must provision a viewport rather than decorate one (any
+chrome it adds is subtracted from a deck gated at ≤ 1 viewport), it must state its window size explicitly
+because the deck's height contract is per-viewport and its phone breakpoint is 720 px, and it must pass no
+preference flags — reduced motion and mode selection belong to the owner, and the shell's private profile
+is the one place a preference change would be invisible to every test.
+
+The ADR **confirms** option A rather than reopening it, and it is checked rather than merely written:
+five local pins in `tests/t46-experience-layout.test.js` assert that `launchSpec` still builds exactly four
+arguments with no `--window-size` and no forced preference, that the ADR states `--window-size` as
+*outstanding* rather than claiming it, that the gate table still quotes gates that exist, and that the T-30
+decision still reads as it did.
+
+Two things are named there instead of being smoothed over: **no `--app=` window was ever opened in this
+environment**, so the shell's constraints are engineering rules derived from measured facts and are not
+verified by any gate; and `--window-size` is a small change that has not been made.
+
 ## Old tests changed, and why (the complete list)
 
 The additive rule says an old test may only change where it pinned the old layout, and that every such
