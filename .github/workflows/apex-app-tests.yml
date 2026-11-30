@@ -909,6 +909,33 @@ jobs:
           mixed_tags = tags.get('mixed') or {}
           if mixed_tags:
               parts.append(f"tags idless {mixed_tags.get('drawn')} drawn ids {mixed_tags.get('ids')}")
+          workshop = run.get('workshop') or {}
+          drawn_map = workshop.get('drawn') or {}
+          if drawn_map:
+              parts.append(
+                  f"workshop sheet {workshop.get('composed', {}).get('stored')}"
+                  f" nodes {len(drawn_map.get('nodes') or [])}"
+                  f" links {len(drawn_map.get('links') or [])}"
+                  f" cycled {len([l for l in (drawn_map.get('links') or []) if l.get('cycled') == 'true'])}"
+                  f" blank {len([n for n in (drawn_map.get('nodes') or []) if n.get('declared') == 'false'])}"
+              )
+          zoom = workshop.get('zoomed') or {}
+          if zoom:
+              parts.append(
+                  f"zoom start {zoom.get('start', {}).get('zoom')}"
+                  f" top {zoom.get('top', {}).get('zoom')}"
+                  f" bottom {zoom.get('bottom', {}).get('zoom')}"
+                  f" label {zoom.get('top', {}).get('label')}"
+              )
+          pan = workshop.get('panned') or {}
+          if pan:
+              parts.append(
+                  f"pan keyed {pan.get('keyed', {}).get('panX')},{pan.get('keyed', {}).get('panY')}"
+                  f" clamped {pan.get('clamped', {}).get('panX')}"
+              )
+          decision = workshop.get('decided') or {}
+          if decision:
+              parts.append(f"decline {decision.get('optionState')} reason {str(decision.get('decline', {}).get('reason'))[:60]!r}")
           parts.append(f"console {len(run.get('consoleErrors') or [])} page {len(run.get('pageErrors') or [])} requests {len(run.get('failedRequests') or [])} reloadAborts {run.get('abortedStreams')}")
           parts.append(f"lastPhase {run.get('lastPhase')}")
           failures = list(run.get('failures') or [])

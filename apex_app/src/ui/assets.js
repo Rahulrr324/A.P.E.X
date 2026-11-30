@@ -5299,8 +5299,17 @@ function renderCompositionMap(artifact) {
 // refuse it too, and a button that can only produce a refusal teaches the owner to ignore refusals.
 function updateCompositionDecisionButtons() {
   const map = state.compositionMap;
-  const record = map.last ? state.compositionArtifacts?.find((entry) => entry.artifactId === map.artifactId) ?? null : null;
-  const drawable = record !== null;
+  // "Drawn" is a fact about the MAP; "verified" and "promoted" are facts about the LEDGER. The first
+  // version conflated them: it looked up a verification entry and treated its absence as "no sheet is
+  // drawn", so a freshly composed sheet - which has no ledger entry until someone verifies it - showed
+  // "Draw a sheet first." on a screen where three nodes were visibly drawn, and both buttons were
+  // disabled. Run 46302364814 caught it: drawnId ws-4ac9..., drawnNodes 3, acceptTitle "Draw a sheet
+  // first.", rejectDisabled true - and a disabled Decline is why the decline gate then read a status
+  // line that had never been written.
+  const drawable = map.last !== null && map.artifactId !== null;
+  const record = drawable
+    ? state.compositionArtifacts?.find((entry) => entry.artifactId === map.artifactId) ?? null
+    : null;
   const verified = record?.verification?.verified === true;
   const promoted = record?.promotion !== undefined && record?.promotion !== null;
   if (els.workshopAccept) {

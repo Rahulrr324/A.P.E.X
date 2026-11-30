@@ -1050,6 +1050,53 @@ describe('T-46 STEP 5: the composition map draws the sheet, and the decisions ar
     }
   });
 
+  // Run 46302364814: a freshly composed sheet has no ledger entry until someone verifies it, and the
+  // button logic treated "no entry" as "nothing is drawn". Three nodes were visibly on the map while the
+  // tooltip said "Draw a sheet first." and Decline was disabled - which is why the decline gate then
+  // read a status line that had never been written.
+  test('a drawn sheet is drawable whether or not the ledger has an entry for it', async () => {
+    const browser = await withMap();
+    const out = vm.runInContext(`(() => {
+      // A sheet the map has drawn, and a ledger that has never heard of it.
+      renderCompositionMap(${JSON.stringify(ARTIFACT)});
+      state.compositionArtifacts = [];
+      updateCompositionDecisionButtons();
+      const accept = document.getElementById('workshop-accept');
+      const reject = document.getElementById('workshop-reject');
+      return {
+        acceptDisabled: accept.disabled, acceptTitle: accept.title,
+        rejectDisabled: reject.disabled, rejectTitle: reject.title,
+      };
+    })()`, browser.sandbox);
+    // Accept still needs a verification, and says so by name rather than by "draw a sheet first".
+    assert.equal(out.acceptDisabled, true);
+    assert.match(out.acceptTitle, /passed sandbox verification/);
+    assert.doesNotMatch(out.acceptTitle, /Draw a sheet first/);
+    // Decline needs only a drawn sheet: it is how an owner turns down something they looked at.
+    assert.equal(out.rejectDisabled, false, 'a drawn sheet can always be declined');
+    assert.doesNotMatch(out.rejectTitle ?? '', /Draw a sheet first/);
+  });
+
+  test('with nothing drawn, both decisions name that as the reason', async () => {
+    const browser = await withMap();
+    const out = vm.runInContext(`(() => {
+      state.compositionArtifacts = [];
+      state.compositionMap.last = null;
+      state.compositionMap.artifactId = null;
+      updateCompositionDecisionButtons();
+      return {
+        acceptTitle: document.getElementById('workshop-accept').title,
+        rejectTitle: document.getElementById('workshop-reject').title,
+        acceptDisabled: document.getElementById('workshop-accept').disabled,
+        rejectDisabled: document.getElementById('workshop-reject').disabled,
+      };
+    })()`, browser.sandbox);
+    assert.equal(out.acceptDisabled, true);
+    assert.equal(out.rejectDisabled, true);
+    assert.match(out.acceptTitle, /Draw a sheet first/);
+    assert.match(out.rejectTitle, /Draw a sheet first/);
+  });
+
   test('the walk gates STEP 5 with the same bound the page publishes', () => {
     const spec = fs.readFileSync(new URL('./e2e/t46-experience.spec.mjs', import.meta.url), 'utf8');
     for (const label of [
@@ -1060,7 +1107,8 @@ describe('T-46 STEP 5: the composition map draws the sheet, and the decisions ar
       'zoom clamps at the bottom of its range',
       'panning past the bound is refused and named',
       'the recentre button returns the map to 100% and the centre',
-      'a node the sheet declared blank says so',
+      'a node with no declared numbers is drawn blank rather than as three zeroes',
+      'a stored sheet always carries a number for every field, because the backend defaults it',
       'a summary without its components is refused',
       'accepting an unverified sheet is refused before the request',
       'declining a sheet records the reason the owner typed',

@@ -1399,23 +1399,75 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     'the map reports a connection to a component the sheet does not hold',
     `${orphanReport.drawn} drawn, orphans ${JSON.stringify(orphanReport.orphans)}, ${orphanReport.state}`);
 
-    // Redraw the real sheet: the orphan case above drew a different one.
-    await drawSheet(composed.artifactId);
-    gate(drawn.nodes?.filter((node) => node.declared === 'false').length === 1,
-      'a node the sheet declared blank says so', JSON.stringify(drawn.nodes?.map((node) => node.declared)));
+    // The blank case, and what it is honestly a test OF.
+    //
+    // normalizeComposition defaults a missing supply/demand/cost to 0, so a STORED sheet can never
+    // carry a component with no declared numbers - the walk asserted a state the backend does not
+    // produce, and run 46302364814 reported ["true","true","true"] for it. The renderer still must not
+    // invent numbers for a record it is handed without them, so the case is exercised where it can
+    // occur: the map's own renderer, given a record that carries none. Both halves are gated, so the
+    // report can say which one the backend guarantees and which one the map guarantees.
+    const blankCase = await page.evaluate(() => {
+      renderCompositionMap({
+        artifactId: 'ws-blank-case', title: 'blank case',
+        components: [{ id: 'declared', label: 'Declared', kind: 'service', supply: 4, demand: 0, cost: 0 },
+          { id: 'blank', label: 'Blank', kind: 'store' }],
+        connections: [],
+      });
+      const nodes = [...document.querySelectorAll('#workshop-map-components .composition-node')];
+      const blank = nodes.find((node) => node.dataset.compositionId === 'blank');
+      blank.click();
+      return {
+        declared: nodes.map((node) => node.dataset.compositionId + ':' + node.dataset.declared),
+        numbers: blank.querySelector('.composition-node-numbers') ? blank.querySelector('.composition-node-numbers').textContent : null,
+        selection: document.getElementById('workshop-map-selection')?.textContent ?? null,
+        isolatedReported: /isolated/.test(document.getElementById('workshop-map-status')?.textContent ?? ''),
+      };
+    });
+    run.workshop.blankCase = blankCase;
+    gate(blankCase.declared.includes('blank:false') && blankCase.numbers === null
+      && /no numbers for this component/.test(blankCase.selection ?? ''),
+    'a node with no declared numbers is drawn blank rather than as three zeroes',
+    JSON.stringify(blankCase));
+    // And the backend's own rule, so the report states which side guarantees what.
+    const storedNumbers = await page.evaluate(async (artifactId) => {
+      const response = await fetch('/api/workshop/artifact?artifactId=' + encodeURIComponent(artifactId));
+      const body = await response.json().catch(() => null);
+      return (body?.artifact?.components ?? []).map((component) => component.id + ':'
+        + [component.supply, component.demand, component.cost].join('/'));
+    }, composed.artifactId);
+    run.workshop.storedNumbers = storedNumbers;
+    gate(storedNumbers.length === 3 && storedNumbers.every((entry) => !/:null|null|null$/.test(entry)),
+      'a stored sheet always carries a number for every field, because the backend defaults it',
+      JSON.stringify(storedNumbers));
+
     // Determinism, measured on the page: redraw the same sheet and the coordinates must be identical.
-    const redrawn = await drawSheet(composed.artifactId);
-    run.workshop.redrawn = redrawn;
-    gate(JSON.stringify(redrawn.nodes) === JSON.stringify(drawn.nodes),
-      'the same sheet lays out to the same coordinates',
-      `${JSON.stringify(redrawn.nodes?.map((node) => node.x + ',' + node.y))}`);
+    // The two preceding cases drew DIFFERENT records, so the sheet is redrawn first - the first version
+    // compared the real sheet against the cached orphan-case geometry and reported a difference that was
+    // entirely its own doing.
+    await drawSheet(composed.artifactId);
+    const layoutFirst = await page.evaluate(() => [...document.querySelectorAll('#workshop-map-components .composition-node')]
+      .map((node) => node.dataset.compositionId + ':' + node.style.getPropertyValue('left') + ',' + node.style.getPropertyValue('top')));
+    await drawSheet(composed.artifactId);
+    const layoutSecond = await page.evaluate(() => [...document.querySelectorAll('#workshop-map-components .composition-node')]
+      .map((node) => node.dataset.compositionId + ':' + node.style.getPropertyValue('left') + ',' + node.style.getPropertyValue('top')));
+    run.workshop.redrawn = { first: layoutFirst, second: layoutSecond };
+    gate(JSON.stringify(layoutFirst) === JSON.stringify(layoutSecond),
+      'the same sheet lays out to the same coordinates', `${JSON.stringify(layoutFirst)} vs ${JSON.stringify(layoutSecond)}`);
 
     // Selection: clicking a node selects exactly one, and the read names its declared numbers.
+    //
+    // The blank case above drew its own two-node record, so the real sheet is drawn again first. The
+    // first version did not, and looked for 'db' on a map showing 'declared' and 'blank': the gate
+    // reported `selected ["a:false","b:false"]` - a selection failure caused entirely by the case
+    // before it. A gate that depends on the previous case's leftovers is not measuring the product.
+    await drawSheet(composed.artifactId);
     const selection = await page.evaluate(() => {
       const nodes = [...document.querySelectorAll('#workshop-map-components .composition-node')];
       const target = nodes.find((node) => node.dataset.compositionId === 'db');
       if (target) target.click();
       return {
+        ids: nodes.map((node) => node.dataset.compositionId),
         selected: nodes.map((node) => node.dataset.compositionId + ':' + node.getAttribute('aria-selected')),
         text: document.getElementById('workshop-map-selection')?.textContent ?? null,
         target: target ? true : false,
@@ -1424,7 +1476,8 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     run.workshop.selection = selection;
     gate(selection.target && selection.selected.filter((entry) => entry.endsWith(':true')).length === 1
       && /demand 8/.test(selection.text ?? ''),
-    'selecting a component is a read that names its declared numbers', JSON.stringify(selection));
+    'selecting a component is a read that names its declared numbers',
+    `ids ${JSON.stringify(selection.ids)}, ${JSON.stringify(selection.selected)}, ${selection.text}`);
 
     // Zoom: the buttons move the scale and refuse at the bound with the bound named.
     const zoomed = await page.evaluate(async () => {
@@ -1532,7 +1585,7 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       const entry = (body?.verificationSummary?.entries ?? []).find((row) => row.artifactId === artifactId) ?? null;
       return { text, optionState: option?.dataset.state ?? null, optionText: option?.textContent ?? null, decline: entry?.decline ?? null };
     }, composed.artifactId);
-    run.workshop.declined = declined;
+    run.workshop.decided = declined;
     gate(/Declined/.test(declined.text), 'declining a sheet records the reason the owner typed', declined.text);
     gate(declined.decline?.reason === 'refused in the T-46 walk: the cycle is real',
       'the reason is the one that was typed, not a default', JSON.stringify(declined.decline));
