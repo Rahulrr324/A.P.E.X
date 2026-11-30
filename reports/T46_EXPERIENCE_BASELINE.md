@@ -35,14 +35,15 @@ and the CI annotation all quote it.
 | Boot sequence | ≤ 4000 ms, ≤ 3 Hz flash, real sources, skippable | 1280×720 |
 | Mode pairs | differ in ≥ 3 of 5 properties, and ≥ 2 % of pixels | 1280×720 |
 | Overlay tags | 0 with no records, N with N records, every id resolves, every tier agrees with its record | 1280×720 |
-| Workshop | accept/reject, select, pan/zoom, path escape refused | 1280×720 |
+| Workshop | accept/reject, select, pan/zoom clamped to 0.5..3, path escape refused | 1280×720 |
+| Composition map | draws the stored sheet, marks cycles, reports orphans, publishes its bounds | 1280×720 |
 | Evidence brackets | cap 12 + "+k more", id-less not framed, empty hidden, four corners, visible | 1280×720 |
 
 ## Measured
 
-Every cell below is copied from the CI annotation `t46-experience-pass` of run **`46288431453`**
-(head `a50d927`, browser `158.0.4370.33`, platform `linux`), whose last field reads
-**`gates 112/112 passed`** — STEP 1 through STEP 4 in one walk. Nothing here is estimated, and the one
+Every cell below is copied from the CI annotation `t46-experience-pass` of run **`46438804420`**
+(head `44e727a`, browser `158.0.4370.33`, platform `linux`), whose last field reads
+**`gates 138/138 passed`** — STEP 1 through STEP 5 in one walk. Nothing here is estimated, and the one
 cell the annotation does not carry says so instead of guessing.
 
 This section was first measured at run `46051793546` (`gates 53/53 passed`, STEP 1 alone). The table has
@@ -56,14 +57,18 @@ The annotation, verbatim:
 desktop 1600x900 header 64px/1row coreX 800 delta 0% coreWidest True scroll 900/900 scrolls False deck 752px barOnScreen True (relative)
 laptop  1280x720 header 64px/1row coreX 640 delta 0% coreWidest True scroll 720/720 scrolls False deck 574px barOnScreen True (relative)
 phone   390x844  header 56px/1row coreX 195 delta 0% coreWidest True scroll 844/844 scrolls False deck 632px barOnScreen True (relative)
-heartbeat beats=3 firstMs=69 degradedMs=2 recovered=Connected
+heartbeat beats=3 firstMs=60 degradedMs=3 recovered=Connected
 tags seeded 2/2 drawn visible 2 corners [4] tiers ['inferred', 'observed'] resolved 2/2 (server holds 2)
 tiers agree 2/2 pairs ['model_conclusion->inferred', 'user_fact->observed']
 tags empty 0 drawn hidden True
 tags capped 12 of 30 more +18
 tags idless 1 drawn ids ['mem_real_1']
-console 0 page 0 requests 0 reloadAborts 11
-gates 112/112 passed
+workshop sheet ws-4ac93d9461d3ad08 nodes 3 links 2 cycled 2 blank 0
+zoom start 1 top 3 bottom 0.5 label 300%
+pan keyed 40,40 clamped 400
+decline declined reason 'refused in the T-46 walk: the cycle is real'
+console 0 page 0 requests 0 reloadAborts 32
+gates 138/138 passed
 ```
 
 | Measurement | 1600×900 | 1280×720 | 390×844 |
@@ -293,12 +298,101 @@ self-contradictory, with a negative `usedBytes` and a free figure above the memo
 now clamped to total. `totalBytes` stays exactly what the platform reported, and the test states both
 halves of the property — `free <= total`, `used >= 0` — instead of implying it with one comparison.
 
+## STEP 5 — the workshop's composition map: measured
+
+Run **`46438804420`** (head `44e727a`) reported **`gates 138/138 passed`** — STEP 1 through STEP 5 in one
+walk. Its notice carried STEP 5's own measurements. Verbatim:
+
+```
+workshop sheet ws-4ac93d9461d3ad08 nodes 3 links 2 cycled 2 blank 0
+zoom start 1 top 3 bottom 0.5 label 300%
+pan keyed 40,40 clamped 400
+decline declined reason 'refused in the T-46 walk: the cycle is real'
+console 0 page 0 requests 0 reloadAborts 32
+gates 138/138 passed
+```
+
+| Case | Rule | Measured |
+| --- | --- | --- |
+| draw | every declared component and connection is drawn | `nodes 3 links 2` |
+| cycle | the connections that form a cycle are marked as such | `cycled 2` |
+| orphan | a connection naming a component the sheet does not hold is reported, not dropped | `1 drawn, 1 orphan` |
+| determinism | the same sheet lays out to the same coordinates twice | identical coordinate lists |
+| blank | a node the sheet declared no numbers for is drawn blank, not as three zeroes | `blank:false`, no numbers row |
+| zoom | clamped to 0.5..3, and the badge states the scale in use | `start 1 top 3 bottom 0.5 label 300%` |
+| pan | arrow keys and drag move the plane; past the bound it is clamped **and named** | `keyed 40,40 clamped 400` |
+| select | selecting a node is a read that names its declared numbers, one at a time | one `aria-selected`, `demand 8` |
+| accept | refused before the request unless the ledger verified this exact content | disabled, reason named in the tooltip |
+| decline | recorded with the owner's own reason; a second decline is refused | `declined`, reason verbatim |
+| escape | a path outside the workspace is refused and returns no content | 403 on three probes, empty bodies |
+
+The bounds live in one place, `WORKSHOP_MAP_BOUNDS`, published on the window as
+`__apexWorkshopMapBounds`; the walk reads the page's value and asserts the fixture agrees with it, for the
+reason STEP 4 taught.
+
+### What STEP 5 found, and the one that mattered
+
+**Five gates failed for one reason: a drawn map is not a verified one.** The decision buttons keyed
+"drawable" off the ledger entry rather than off the map. A freshly composed sheet has no ledger entry
+until somebody verifies it, so three nodes sat visibly on the map while the tooltip said *"Draw a sheet
+first."* and **Decline was disabled**. The decline gate then failed too, because the walk clicked a
+disabled button and read a status line nothing had written. Drawn is a fact about the map; verified and
+promoted are facts about the ledger. A drawn sheet can always be declined — that is the decision an owner
+makes about something they have looked at.
+
+**The walk asserted a state the backend cannot produce.** *"A node the sheet declared blank says so"* was
+gated on a stored sheet, but `normalizeComposition` defaults a missing `supply`/`demand`/`cost` to `0`, so
+a stored sheet always carries a number for every field. The run reported `["true","true","true"]` and the
+gate was wrong, not the map. The case is now gated where it can occur — the map's renderer, given a record
+without numbers — *and* the backend's guarantee is gated beside it, so the report says which side
+guarantees what.
+
+**Two defects in the decline path, found by probing a real server rather than the browser.** The route
+nested the service's answer inside `decline` and reported `recorded: true` unconditionally, so a service
+refusal read as success on the wire; and the ledger accepted a second decline, so the summary reported the
+*second* reason as though it were the sheet's. A decision is recorded once: a second decline is now a 409
+naming the decision that stands, and `latestDecline()` reads the first the way `latestPromotion()` reads
+the promotion.
+
+**Four gates were fooled by the case before them**, all in the same way: they asserted on state a previous
+case had left behind. Determinism compared the real sheet against the blank case's geometry and reported
+nondeterminism that did not exist — the product was deterministic throughout. Selection looked for `db` on
+a two-node record. The cure for all four is one rule, now stated at each site: **state the precondition,
+then assert on it.** The plane publishes which sheet it is showing (`data-artifact-id`) precisely so a
+reader can tell *"there are nodes"* from *"my nodes are there"*.
+
+### The instrument's own failures, in this step
+
+Three of the six failing gates in run `46294830399` were the walk's own doing, not the product's: a raw
+`page.evaluate` fetch of `/api/workshop/compose` omitted the `x-apex-ui` header every POST requires, so
+the walk got a 403 and then measured an empty map; the path-escape probe ran *inside* the page, and Chrome
+logs every non-2xx fetch as a console error, so a refusal proven from the page failed the console gate
+that proves it; and the escape gate pinned `WORKSPACE_PATH_ESCAPE`, a code that belongs to the git
+capability rather than the file reader. Each is now stated where it is used, because the failure mode —
+a test that is red about its own instrumentation — is one this milestone has now hit in every step.
+
 ## Old tests changed, and why (the complete list)
 
 The additive rule says an old test may only change where it pinned the old layout, and that every such
 change is listed with its reason. This is that list. **Five assertions in three spec files, one scope in
-one unit test** — and, after the first hosted run, four of those five sites became open-if-closed rather
-than a bare click, because a popover's trigger toggles. No test was deleted, no assertion was dropped, and no element lost its id.
+one unit test, and two stubs in the shared harness** — and, after the first hosted run, four of those five
+sites became open-if-closed rather than a bare click, because a popover's trigger toggles. No test was
+deleted, no assertion was dropped, and no element lost its id.
+
+### `apex_app/tests/helpers/fake-browser.js` — 2 changes (the shared harness)
+
+Neither is an assertion; both are stubs that discarded what the product wrote, and a stub that discards a
+write makes the pins that read it assert nothing.
+
+- `style.setProperty` was `setProperty() {}`. STEP 5's map writes its geometry as custom properties, so
+  every geometry pin would have read `''` and passed. It records into a Map now, and `getPropertyValue`
+  answers as a browser does. **Reason:** a harness that cannot hold the value cannot test it.
+- `focus()` was `focus() {}`. The decline path moves the owner to the reason field when it refuses for
+  want of one. It records the target now. **Reason:** a refusal that points at the field it needs is a
+  behaviour worth pinning, and a no-op stub hides it.
+
+Both are additive: nothing that read the old stubs expected them to stay empty, and the full suite passes
+with the records in place.
 
 ### `apex_app/tests/t35-stepdown.test.js` — 1 change
 
@@ -375,6 +469,18 @@ stage's first track rather than from the wrapper that the fit itself sizes.
   `inferred`, including records the owner had stated, and the gate passed because it only asked whether
   the tier was one of two words. 110/110 was true and the screen was misleading. The gate is now
   per-record, and the fixture seeds both kinds so a single-tier screen fails instead of passing.
-- The STEP 4 numbers in the *Measured* section come from the annotation, not from a local run: the local
-  suite has no browser, so `112/112` is a CI figure and the local figure is `4444 tests / 4442 pass /
-  0 fail / 2 skipped`.
+- The STEP 4 and STEP 5 numbers in the *Measured* section come from the annotation, not from a local run:
+  the local suite has no browser, so `138/138` is a CI figure and the local figure is `4457 tests /
+  4455 pass / 0 fail / 2 skipped`.
+- STEP 5 cost five CI runs to reach green (`46294830399` 122/136, `46298535319` 126/136, `46302364814`
+  129/137, `46431563113` 137/138, `46438804420` 138/138). Three of those rounds were the walk measuring
+  itself rather than the product, and each is recorded above with the mistake it made: a 403 from a fetch
+  that was not the product's, a gate that asserted a state the backend cannot produce, and four gates that
+  inherited a previous case's map. The product defects those runs exposed — every bracket reading
+  `inferred`, a disabled Decline on a drawn sheet, a decline that overwrote its own reason — are the
+  reason the runs were worth the cost, and none of them was visible from a local suite with no browser.
+- One claim in the STEP 5 table is thinner than the others and is marked here rather than in the table:
+  **the escape probe uses the context's request client, not the page's.** It proves the route refuses the
+  path; it does not prove the *screen* would refuse it, because a non-2xx from inside the page trips the
+  console gate that proves the page is clean. The product path for that refusal is a click that leads to
+  the same route, and that click is not walked.
