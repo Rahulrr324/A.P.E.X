@@ -4656,6 +4656,7 @@ function renderCompositionPicker(artifacts, verificationEntries) {
       state.compositionMap.artifactId = null;
       state.compositionMap.last = null;
       state.compositionMap.selectedId = null;
+      if (els.workshopMapViewport) els.workshopMapViewport.dataset.artifactId = '';
       if (els.workshopMapComponents) els.workshopMapComponents.replaceChildren();
       if (els.workshopMapLinks) els.workshopMapLinks.replaceChildren();
       if (els.workshopMapStatus) {
@@ -5220,6 +5221,8 @@ function renderCompositionMap(artifact) {
   if (!composition) {
     map.last = null;
     map.selectedId = null;
+    map.artifactId = String(artifact?.artifactId ?? '') || null;
+    if (els.workshopMapViewport) els.workshopMapViewport.dataset.artifactId = '';
     if (els.workshopMapComponents) els.workshopMapComponents.replaceChildren();
     if (els.workshopMapLinks) els.workshopMapLinks.replaceChildren();
     if (els.workshopMapStatus) {
@@ -5232,6 +5235,11 @@ function renderCompositionMap(artifact) {
   const layout = layoutComposition(composition);
   map.last = layout;
   map.artifactId = String(artifact.artifactId ?? '') || null;
+  // Published so a reader can tell WHICH sheet is on the plane without guessing from the node ids.
+  // The walk waits on this: "there are nodes" is not "my nodes are there", and a case that drew its
+  // own record leaves nodes behind that satisfied the weaker condition (run 46431563113 read the
+  // blank case's two nodes as the real sheet's geometry).
+  if (els.workshopMapViewport) els.workshopMapViewport.dataset.artifactId = map.artifactId ?? '';
   map.selectedId = null;
   if (els.workshopMapComponents) {
     els.workshopMapComponents.replaceChildren();

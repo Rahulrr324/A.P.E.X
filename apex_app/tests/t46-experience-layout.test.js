@@ -932,6 +932,26 @@ describe('T-46 STEP 5: the composition map draws the sheet, and the decisions ar
     assert.ok(out.selected.every((entry) => !entry.startsWith('cache:true')), 'cache was deselected');
   });
 
+  // The plane says which sheet is on it. Without that, "there are nodes drawn" is true of any earlier
+  // case's record, which is how run 46431563113 compared the real sheet against the blank case's
+  // geometry and called it nondeterminism.
+  test('the plane publishes which sheet it is showing, including when it shows none', async () => {
+    const browser = await withMap();
+    const out = vm.runInContext(`(() => {
+      const viewport = document.getElementById('workshop-map-viewport');
+      renderCompositionMap(${JSON.stringify(ARTIFACT)});
+      const drawn = viewport.dataset.artifactId;
+      renderCompositionMap({ artifactId: 'ws-summary-only', title: 's', components: 2, connections: 1 });
+      const refused = viewport.dataset.artifactId;
+      renderCompositionMap(${JSON.stringify(ARTIFACT)});
+      const again = viewport.dataset.artifactId;
+      return { drawn, refused, again, expected: 'ws-0123456789abcdef' };
+    })()`, browser.sandbox);
+    assert.equal(out.drawn, out.expected, 'the drawn sheet names itself');
+    assert.equal(out.refused, '', 'a record that cannot be drawn leaves no sheet claimed');
+    assert.equal(out.again, out.expected, 'and a redraw claims its own sheet again');
+  });
+
   test('a record that does not carry its components is refused, not drawn empty', async () => {
     const browser = await withMap();
     const out = vm.runInContext(`(() => {

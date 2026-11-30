@@ -1340,12 +1340,18 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         if (!present) return { error: 'the sheet never appeared in the selector', options: [...select.options].map((o) => o.value) };
         select.value = id;
         select.dispatchEvent(new Event('change', { bubbles: true }));
-        // The handler awaits one fetch; wait for the nodes rather than sleeping a fixed time.
+        // Wait for THIS sheet, not for "some nodes". A previous case leaves its own record drawn, so
+        // "there are nodes on the plane" was already true before the change event - run 46431563113
+        // read the blank case's two nodes and reported them as the real sheet's geometry. The page
+        // publishes which artifact is on the plane; that is what is waited for.
         const started = Date.now();
         while (Date.now() - started < 8000) {
-          if (document.getElementById('workshop-map-components')?.children.length > 0) break;
+          const viewport = document.getElementById('workshop-map-viewport');
+          if (viewport?.dataset.artifactId === id && document.getElementById('workshop-map-components')?.children.length > 0) break;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
+        const settled = document.getElementById('workshop-map-viewport')?.dataset.artifactId ?? null;
+        if (settled !== id) return { error: 'the map never settled on ' + id, settled };
         const nodes = [...document.querySelectorAll('#workshop-map-components .composition-node')];
         const links = [...document.querySelectorAll('#workshop-map-links .composition-link')];
         return {
