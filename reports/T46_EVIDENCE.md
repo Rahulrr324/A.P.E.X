@@ -55,6 +55,25 @@ run, measured*). The 191 commits above include T-31…T-45; **the T-46 diff is `
 is the range used for §5 and §7. Measuring T-46 from `fb09e73` would wrongly attribute five packages of
 earlier work to this milestone.
 
+### 1A. The evidence-and-defect pass, commit by commit
+
+The state above (`220edd9`) is where the pass began, not where it ended. Each step was finished, run and
+verified before the next was started, and committed and pushed on its own.
+
+| Step | Commit | What it did |
+| --- | --- | --- |
+| 1 | `60edf67` — *"pass 1/7: the date bomb, and every other dated input checked"* | `expiresAt` derived from `requestedAt + PREDICTION_HORIZON_MS` instead of a literal `2026-12-01`. Suite went from 1 fail to 0. |
+| 2 | `8dab677` — *"pass 2/7: the 'baseline' was measured after fourteen rounds of fixes"* | Proved no pre-fix measurement ever existed and corrected the report that implied otherwise. |
+| 3 | `2e74526` — *"publish the numbers CI was hiding, and keep the pictures"* | Core centre **y**, worst contrast **with selector**, `screens.txt` manifest, `evidence.txt`, and the four missing capture categories; the five mode PNGs are no longer deleted. |
+| 4 | `89cd6fa` — *"restore the two gates this milestone weakened"* | t44's abort ceiling computed from real navigation events; t45's `#btn-hud-overlay-toggle` back in the contrast sample, with `missing` asserted. |
+| 5 | `e9a277e` — *"the gate ledger"* | §5A. |
+| 6 | `adf0775` — *"the 15 specs, and the six the annotation could not name"* | §6, and the walker fix it found. |
+| 7 | this commit | §7, and this section. |
+
+`git status -sb` at the end of the pass, and the final `git log`, are quoted in §11 rather than here —
+§1 describes the state the pass inherited, so that the "before" column in §3 and §5A stays anchored to the
+commit it was measured against.
+
 ---
 
 ## 2. Parse sweep and test totals
@@ -112,6 +131,41 @@ defect that entered at `fb09e73` and is unrelated to T-46.
 the 1 fail is a pre-existing clock-dependent test, not a T-46 regression.** My earlier verbal report of
 "4460 pass / 0 fail" was measured before the machine clock crossed the boundary described in §10, and is
 no longer true.
+
+### 2A. Correction: the fail in §2 is fixed (STEP 1)
+
+The table above is what the pass **found**, not what it left behind. `tests/model-self-authorization.test.js`
+created a stored prediction with
+
+```js
+expiresAt: '2026-12-01T00:00:00.000Z',
+```
+
+and `PredictionStore` refuses a record whose `expiresAt` is not after its own `now()`. The literal entered at
+`fb09e73` and the suite was green until the machine clock crossed it — which is why the run in §2 failed at
+`not ok 715 - AF-20: provenance cannot be forged`, 5 times out of 5 in isolation.
+
+STEP 1 replaced the literal with a derived value:
+
+```js
+expiresAt: new Date(Date.parse(op.requestedAt) + PREDICTION_HORIZON_MS).toISOString()
+```
+
+with `PREDICTION_HORIZON_MS = 7 * 24 * 60 * 60 * 1000`.
+
+A sweep of every ISO-8601 timestamp literal under `tests/` found **one** armed input: a stored value that a
+validator compares against the clock it reads itself. Every other clock-sensitive validator takes an
+injected clock (`src/prediction/prediction-engine.js:236`, `src/actions/prediction-actions.js:159`,
+`src/executive/control-plane.js:240` and `:324`, `src/resources/fabric.js:90` — each reads its clock through
+an injected `now()` / `this.#now()` / `this.now()`, none through a bare `Date.now()`), and the eight files that call `recordPrediction` without
+injecting a clock hardcode no `expiresAt` at all. Re-counted at this commit, the tree holds **694** timestamp
+literals across **147** test files — none of the others is compared to a live clock, which is why the suite
+went green and stays green.
+
+**Every full run after STEP 1 has been `4462 / 4460 / 0 fail / 0 cancelled / 2 skipped / 709 suites`** —
+six runs with the totals read back, one more confirmed only by an empty `^not ok` search, and the single
+exception logged in §9 item 10 whose failing test could not be identified. The suite has no armed date bomb
+left.
 
 ---
 
@@ -548,21 +602,61 @@ Constraints 1 and 2 are engineering rules derived from measured facts and **veri
 
 ---
 
-## 7. Every backend file touched in T-46
+## 7. Every file changed since `5a1fd56`, with a reason and a scope verdict
 
-Range `5a1fd56..HEAD`. Five non-test production files.
+Range `5a1fd56..HEAD`, `git diff --numstat`. **24 files.** The ORDER asked for every backend file with a
+one-line reason and the out-of-scope ones marked; the table below covers the **five production files in
+full**, then the non-production files, because a reader checking scope needs the whole diff, not the
+convenient part of it.
 
-| File | Δ | Why |
-| --- | --- | --- |
-| `src/ui/server.js` | +104 / −3 | **Token exchange kept the page's parameters** (`?quick=1`, `?boot=1`, `?boot=0`, `?boot=fail` were silently dropped by redirecting to the bare root — two hosted gates failed on it, correctly). **Bootstrap refusal 400 → 409** (a governed refusal is an outcome, not a malformed request; 400 made Chrome log a failed resource in every walk that opened a boot screen). **New `GET /api/workshop/artifact`** so the map draws geometry from the record's own components rather than from a summary. **New `POST /api/workshop/decline`**, which spreads the service result and answers 409 on a refusal instead of reporting `recorded: true` unconditionally. |
-| `src/ui/assets.js` | +1828 / −? | The shipped client. STEP 1 shell/layout, STEP 2 boot, STEP 3 five modes, STEP 4 evidence brackets (incl. `evidenceKindOf` reading `provenance.memoryKind`), STEP 5 composition map and its controls, and the STEP 4/5 CSS. |
-| `src/workshop/service.js` | +54 / −4 | `decline()`: requires a reason, refuses a second decline with `ALREADY_DECLINED`, refuses an accepted sheet with `ALREADY_ACCEPTED`, and `verificationSummary()` now reports `decline` alongside `verification` and `promotion`. |
-| `src/workshop/verification.js` | +20 / −1 | `WORKSHOP_DECLINE_SCHEMA` (`apex.workshop.decline/1`), its ledger validation (a decline must carry a reason), and `latestDecline()` in the shape of `latestPromotion()`. |
-| `src/perception/host-workspace-sensor.js` | +11 / −1 | Clamps `freeBytes` to `totalBytes`. `totalmem()`/`freemem()` are two reads; on a container reclaimed between them free can exceed total, producing a negative `usedBytes`. This was the intermittent `T-32 host and workspace sensor` failure, reproducible only under full-suite load. |
+Scope column: **IN SCOPE** = the milestone's own work (the deck, the five modes, the evidence brackets, the
+composition map, the boot sequence, and the tests/annotation that measure them). **OUT OF SCOPE** = a real
+change that is not T-46's subject and arrived inside it. **JUSTIFIED** = in scope but worth naming because
+it edits a shared path.
 
-Also touched, non-production: `.github/workflows/apex-app-tests.yml` (+139, the T-46 annotation publisher),
-`apex_app/playwright.config.mjs` (wires the new spec), `.gitignore` (+5, ignores the artifacts directory),
-and `reports/T46_EXPERIENCE_BASELINE.md`, `reports/ADR_NATIVE_SHELL.md` (new).
+### Production files (`src/`, 5 files)
+
+| File | Δ | Why, in one line | Scope |
+| --- | --- | --- | --- |
+| `src/ui/assets.js` | +1737 / −91 | The shipped client: STEP 1 shell and one-viewport layout, STEP 2 boot sequence, STEP 3 five modes, STEP 4 evidence brackets (`evidenceKindOf` reading `provenance.memoryKind`), STEP 5 composition map and controls, plus their CSS. | **IN SCOPE** — this is the milestone's subject |
+| `src/ui/server.js` | +104 / −3 | Four changes: token exchange now **keeps the page's query parameters** (`?quick=1`, `?boot=…` were being dropped by redirecting to the bare root); bootstrap refusal **400 → 409** (a governed refusal is an outcome, not a malformed request, and 400 made Chrome log a failed resource in every boot walk); **new `GET /api/workshop/artifact`** (the map draws from the record's own components); **new `POST /api/workshop/decline`** (answers 409 on refusal instead of reporting `recorded: true` unconditionally). | **JUSTIFIED** — the first two are fixes to existing routes, the last two are **new routes**, which the ORDER calls out. Both exist only to serve the in-scope map and the declined-sheet gate. |
+| `src/workshop/service.js` | +54 / −4 | `decline()`: requires a reason, refuses a second decline (`ALREADY_DECLINED`), refuses an accepted sheet (`ALREADY_ACCEPTED`); `verificationSummary()` now reports `decline` beside `verification` and `promotion`. | **JUSTIFIED** — new capability added to serve the in-scope decline gate. It is the largest scope expansion in the milestone. |
+| `src/workshop/verification.js` | +20 / −1 | `WORKSHOP_DECLINE_SCHEMA` (`apex.workshop.decline/1`), ledger validation (a decline must carry a reason), and `latestDecline()` in the shape of `latestPromotion()`. | **JUSTIFIED** — a new record schema, i.e. a new persisted shape, arrived with the decline route |
+| `src/perception/host-workspace-sensor.js` | +11 / −1 | Clamps `freeBytes` to `totalBytes`. `totalmem()` and `freemem()` are two reads; on a container reclaimed between them, free can exceed total and `usedBytes` goes **negative**. This was the intermittent `T-32 host and workspace sensor` failure. | **OUT OF SCOPE** — nothing to do with the HUD. A pre-existing defect in perception, found because it failed under full-suite load, fixed in passing. It is correct, it is tested, and it is not what this milestone was asked to do. |
+
+### Non-production files (19 files)
+
+| File | Δ | Why | Scope |
+| --- | --- | --- | --- |
+| `.github/workflows/apex-app-tests.yml` | +216 / −8 | The T-46 annotation publisher; the STEP 3 evidence fields and text files; the STEP 6 recursing spec walker. | In scope (evidence plumbing) |
+| `.gitignore` | +5 / −0 | Ignores `apex_app/artifacts/t46/` and the run summary — they are workflow artifacts. | In scope |
+| `apex_app/playwright.config.mjs` | +6 / −1 | Adds `t46-experience.spec.mjs` to `testMatch`. | In scope |
+| `tests/e2e/t46-experience.spec.mjs` | +1884 / −0 | **New** — the walk itself, 94 gates. | In scope |
+| `tests/e2e/t46-fixtures.mjs` | +253 / −0 | **New** — the fixture that boots a real UI server for it. | In scope |
+| `tests/t46-experience-layout.test.js` | +1208 / −0 | **New** — the layout pins that run without a browser. | In scope |
+| `tests/ui-server.test.js` | +41 / −0 | Covers the two new workshop routes. | In scope |
+| `tests/e2e/t32-hud-experience.spec.mjs` | +15 / −3 | `openDeck` takes a query; Tab sweep uses `?quick=1`; the motion toggle is reached through `#measures-trigger`. | In scope (adaptation) |
+| `tests/e2e/t35-stepdown-handoff-doctor.spec.mjs` | +25 / −0 | Opens/closes the measures popover around `#stepdown-select`. | In scope (adaptation) |
+| `tests/e2e/t44-standing-orders-agenda.spec.mjs` | +40 / −5 | The abort ceiling: + the STEP 4 computed version. | In scope (§5A/A) |
+| `tests/e2e/t45-playbooks-watchpoints-overlay.spec.mjs` | +43 / −3 | The restored contrast sample: + the STEP 4 version. | In scope (§5A/B) |
+| `tests/helpers/fake-browser.js` | +16 / −2 | The style stub records writes instead of discarding them; `focus()` records `activeElement`. | In scope — a stub that discards writes makes every geometry pin assert nothing |
+| `tests/model-self-authorization.test.js` | +16 / −1 | **STEP 1** — the hardcoded `expiresAt: '2026-12-01…'` replaced by `requestedAt + PREDICTION_HORIZON_MS`. | In scope (the date bomb) |
+| `tests/perception-sensor.test.js` | +7 / −1 | Pins the **out-of-scope** sensor clamp (`free <= total`, and `used >= 0` or null). | **OUT OF SCOPE** — it tests the one out-of-scope production change |
+| `tests/real-browser-harness.test.js` | +6 / −1 | Adds the new spec to the `testMatch` assertion; "Fifteen specs". | In scope |
+| `tests/t35-stepdown.test.js` | +17 / −4 | Searches "the band and its panel" instead of the header alone (the badges moved into the popover). | In scope (adaptation) |
+| `reports/T46_EVIDENCE.md` | +669 / −0 | **New** — this report. | In scope |
+| `reports/T46_EXPERIENCE_BASELINE.md` | +536 / −0 | **New** — the baseline record, and its STEP 2 correction block. | In scope |
+| `reports/ADR_NATIVE_SHELL.md` | +134 / −0 | **New** — the native-shell decision record. | In scope |
+
+### The scope verdict, in one paragraph
+
+**Two things in this diff are out of scope and both are labelled above.** The perception sensor clamp
+(`host-workspace-sensor.js` + its test) is a pre-existing defect in a subsystem the milestone never touched;
+it is a good fix that belongs to a different piece of work, and it arrived here because a test failed under
+load. The **new workshop routes and the decline schema** (`server.js`, `service.js`, `verification.js`) are
+in service of an in-scope gate, but they are still new API surface and a new persisted record shape added
+during an evidence-and-defect pass, and the ORDER explicitly names "new routes" as something to mark. They
+are marked **JUSTIFIED**, not "in scope", because the distinction is the point.
 
 **No store schema migration, no new dependency, and no change to the ECP.**
 
@@ -578,6 +672,11 @@ computed-style and bounding-box values printed into a CI annotation. Where this 
 it is quoting a path, not a picture.
 
 It also cannot be corrected by downloading the artifact: the blob host returns `EOF` from here (§3).
+
+This remains true after STEP 3, which added four capture categories and stopped the deletion of the five
+mode PNGs. Making nine images exist is not the same as looking at one: the walk cannot even execute here
+(no Edge binary), and if it could, there is no viewer. **The answer to "did you view a screenshot" is no,
+and nine of the images this report discusses have never been produced anywhere yet.**
 
 ---
 
@@ -667,3 +766,55 @@ One further observation on the evidence chain: the last green CI run succeeded o
 suite would already fail today. That is not a defect in the run — it was genuinely green at 15:19Z — but it
 does mean **a green run is a statement about the clock as much as about the code**, and this record would
 be misleading if it did not say so.
+
+---
+
+## 11. End-of-pass state
+
+`git status -sb`, `git log`, and the branch guard, taken after STEP 7's changes were written:
+
+```
+$ git status -sb
+## arena/c4691a2f-a-p-e-x
+
+$ git rev-parse HEAD
+adf0775981bc2bbe53d5723a9d257885bebdba40   (before the STEP 7 commit)
+
+$ git rev-parse main
+fb09e73f2d875fe8697d731c9b9845dd054a0465
+
+$ git log -n 8 --oneline
+adf0775 T-46 evidence pass 6/7: the 15 specs, and the six the annotation could not name
+e9a277e T-46 evidence pass 5/7: the gate ledger, with verbatim before/after and honest labels
+89cd6fa T-46 evidence pass 4/7: restore the two gates this milestone weakened
+2e74526 T-46 evidence pass 3/7: publish the numbers CI was hiding, and keep the pictures
+8dab677 T-46 evidence pass 2/7: the "baseline" was measured after fourteen rounds of fixes
+60edf67 T-46 evidence pass 1/7: the date bomb, and every other dated input checked
+220edd9 T-46 STEP 6: the ADR that T-30 left open, closed against what T-46 measured
+6c50e4e T-46 STEP 5 recorded: 138/138, and what the five runs cost
+```
+
+**`main` is `fb09e73` and was never touched.** Every commit in this pass is on
+`arena/c4691a2f-a-p-e-x`, pushed one step at a time, and no commit was made before its step had been run.
+
+The final commit — STEP 7, carrying this section — is the head whose CI run is quoted in the final report.
+If that run is red, this document is the thing to disbelieve first.
+
+### The exact totals this pass ended on
+
+```
+# tests 4462
+# suites 709
+# pass 4460
+# fail 0
+# cancelled 0
+# skipped 2
+# todo 0
+```
+
+Subtest plan: `1..1547`.
+
+Eight full `npm test` runs were made during the pass. **Six** printed the totals above (one after each of
+steps 1, 3, 4 and 5, and two during step 6). **One** was confirmed green by searching for `^not ok` and
+finding nothing, without the totals being read back — weaker evidence, and labelled as such. **One** reported
+`fail 1`, and its failing test could not be identified (§9 item 10).
