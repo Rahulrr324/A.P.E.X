@@ -232,7 +232,7 @@ t41 12s, t43 18s, t44 12s, t45 19s, **t46 58s**. `testMatch` selects 15 spec fil
 The T-46 walk writes to **`apex_app/artifacts/t46/`** (`artifactDir`, spec line 52), uploaded inside the
 artifact `t31-t32-real-browser`.
 
-**What is captured:**
+**What `220edd9` captured — the state this pass found:**
 
 | Path | Content |
 | --- | --- |
@@ -240,22 +240,47 @@ artifact `t31-t32-real-browser`.
 | `apex_app/artifacts/t46/02-viewport-laptop.png` | 1280×720 deck |
 | `apex_app/artifacts/t46/03-viewport-phone.png` | 390×844 deck |
 
-That is the whole persistent set: the run reports `screenshots 8`, but the other five are the mode
-captures, and **the spec deletes them after comparing them** (lines 1005-1012), keeping only the
-comparison result. They never reach the artifact.
+That was the whole persistent set: the run reported `screenshots 8`, but the other five were the mode
+captures, and **the spec deleted them after comparing them** (`fs.rmSync`, spec lines 1005-1012), keeping
+only the comparison result. They never reached the artifact.
 
-**What does not exist, for the four categories requested:**
+**What was missing, for the four categories requested:**
 
-| Requested | Status |
+| Requested | Status at `220edd9` |
 | --- | --- |
-| boot | **No screenshot.** The boot walk asserts overlay state, timing and step count; it never calls `page.screenshot`. |
+| boot | **No screenshot.** The boot walk asserted overlay state, timing and step count; it never called `page.screenshot`. |
 | deck ×3 | **Yes** — `01/02/03-viewport-{desktop,laptop,phone}.png` |
-| each of the 5 modes | **Captured then deleted** (`mode-{classic,tactical,overwatch,synthesis,quiet}.png`). Only the pairwise byte-diff verdict is retained. |
+| each of the 5 modes | **Captured then deleted** (`mode-{classic,tactical,overwatch,synthesis,quiet}.png`). Only the pairwise byte-diff verdict was retained. |
 | overlay with tags | **No screenshot.** Asserted through DOM reads (`drawn`, `visible`, `corners`, `tiers`, ids). |
 | workshop wireframe with a selected part | **No screenshot.** Asserted through DOM reads (node ids, coordinates, `aria-selected`, status text). |
 
-This is a genuine gap between what the milestone measured and what it preserved as image evidence. The
-gates cover all five categories; only three PNGs survive.
+That was a genuine gap between what the milestone measured and what it preserved as image evidence: the
+gates covered all five categories and three PNGs survived.
+
+**What the walk captures now (STEP 3, this branch):**
+
+| File | Content | Viewport | Mode | View |
+| --- | --- | --- | --- | --- |
+| `0N-viewport-desktop.png` (N = the walk's own counter) | full deck | 1600×900 | read from `body[data-mode]` | `full-deck` |
+| `0N-viewport-laptop.png` | full deck | 1280×720 | read from `body[data-mode]` | `full-deck` |
+| `0N-viewport-phone.png` | full deck | 390×844 | read from `body[data-mode]` | `full-deck` |
+| `view-boot-midplay.png` | boot overlay, **captured mid-play** | 1280×720 | — | `boot-sequence-mid-play` |
+| `view-tags-seeded.png` | memory-evidence brackets | 1280×720 | read from `body[data-mode]` | `memory-evidence-tags` |
+| `view-workshop-selected.png` | composition map with a part selected | 1280×720 | read from `body[data-mode]` | `workshop-composition-map-with-selection` |
+| `mode-classic.png` … `mode-quiet.png` | the five modes, **kept** | 1600×900 | the mode | `deck` |
+| `screens.txt` | **manifest** — every PNG with viewport, mode and view | — | — | — |
+| `evidence.txt` | **plain-text evidence** — geometry, deck, `scrollHeight`, worst contrast + selector, gate totals | — | — | — |
+
+The mode PNGs are no longer deleted. The boot capture happens on the overlay's own page in its own context
+and **before** the wait that ends the sequence, because the overlay exists for one sequence and is gone by
+the time any later step runs. The workshop capture names the part the walk actually selected
+(`selection.target`), not a literal. The screenshot count is now derived from the manifest at write time
+rather than incremented by hand, so it cannot drift from the files on disk.
+
+**These nine captures are unverified.** No screenshot has been viewed — there is no browser in the recording
+sandbox and the artifact host returns EOF — and the four new categories have not run at all, because the
+spec skips without an Edge binary. They are verified only to the extent that the code that writes them
+parses and the text writers were executed against a synthetic run (§8, §9).
 
 ---
 
@@ -420,7 +445,85 @@ Checked and deliberately **not** changed, because each would have weakened a gat
 
 ---
 
-## 6. `ADR_NATIVE_SHELL.md` in three lines
+## 6. Every Edge spec file that ran, its pass state, and the "18 suites" claim
+
+### The 15 spec files `testMatch` selects, and what run `46446489757` says about each
+
+`playwright.config.mjs:44` lists **15** spec files. `testIgnore: ['**/apex-browser.spec.mjs']` excludes a
+16th that exists on disk. There is **no t42** — the numbering skips it, and nothing in the tree claims
+otherwise.
+
+The per-spec status below is from two independent records in the run: the `real-browser-verification`
+annotation (which publishes the JSON reporter's own test list) and, for t31/t32, the `hud-experience`
+annotation. Where the annotation could not name a file at all, that is said rather than inferred.
+
+| # | Spec file | Status | Evidence |
+| --- | --- | --- | --- |
+| 1 | `t31-real-browser.spec.mjs` | **passed** | `hud-experience` annotation: 3 viewports, 0 console/page errors, `overflow=W<=W` |
+| 2 | `t32-hud-experience.spec.mjs` | **passed** | `hud-experience`: reticle posture, contrast `5473` samples, `failures: []` |
+| 3 | `t33-executive-loop.spec.mjs` | **passed** | `t33-executive-loop` annotation reports its own end state: `checkpoints 10: open,dispatch,intent,suppression,revoke,graph,idle,idle-clear,workshop,console`, `screenshots 9`, `budget 2/3 used` |
+| 4 | `t34-mission-dag-and-briefing.spec.mjs` | **passed** | `t34-mission-dag`: `checkpoints 10: mission-shape,join-held,selector,selector-back,branch-unblocked,mission-verified,candidate-association,briefing-acknowledged,briefing-cl…` — the walk reached its last checkpoint |
+| 5 | `t35-stepdown-handoff-doctor.spec.mjs` | **passed** | `t35-stepdown-handoff-doctor`: `checkpoints 6: auto-stage,flash-guard,sensor-indicator,handoff-claimed,doctor,clean`, `stages walked 0,1,2,3,4,5 (auto 0)` |
+| 6 | `t36-cold-boot-unseeded.spec.mjs` | **passed** | `t36-cold-boot-unseeded` annotation: `boot rows 6: safety_latch=ok,ecp_authority=ok,resource_fabric=ok,git_workspace=ok,device_trust=ok,executive_briefing=ok`, `trail degraded>dormant>idle` |
+
+For rows 3–6 the honest evidence is: the annotation exists, it carries the walk's own end-state data rather
+than the "no summary was written" alternative, and the job and browser step both concluded `success`. That
+is **not** the same as the JSON reporter naming them, which is exactly what was broken — so these four are
+"passed, on the strength of a completed walk plus a green step", and are labelled as such rather than as
+"named". Rows 7–15 are named outright by the reporter.
+| 7 | `t37-neural-council-router.spec.mjs` | **passed** (11 s) | `real-browser-verification` names it |
+| 8 | `t38-values-workspace-trace.spec.mjs` | **passed** (16 s) | named |
+| 9 | `t39-workshop-apply-rollback.spec.mjs` | **passed** (15 s) | named |
+| 10 | `t40-changeset-drift-command-help.spec.mjs` | **passed** (18 s) | named |
+| 11 | `t41-sandbox-test-and-evolution-bridge.spec.mjs` | **passed** (12 s) | named |
+| 12 | `t43-workstation-git-telemetry.spec.mjs` | **passed** (18 s) | named |
+| 13 | `t44-standing-orders-agenda.spec.mjs` | **passed** (12 s) | named |
+| 14 | `t45-playbooks-watchpoints-overlay.spec.mjs` | **passed** (19 s) | named |
+| 15 | `t46-experience.spec.mjs` | **passed** (58 s) | named; `t46-experience-pass` reports `gates 138/138` |
+
+The job itself is `success`, and the browser step `success`, so **all 15 ran and none failed**. The step
+that skips ("no Chromium-family binary") never fired: the resolver found `/usr/bin/microsoft-edge`
+(`158.0.4370.33`).
+
+### The defect this reconciliation found
+
+`real-browser-verification` named only **9 of the 15**. The six it did not name are exactly t31–t36.
+
+Cause, verified rather than guessed: the annotation's JSON walker read one level —
+`for suite_file in results['suites'] → for spec in suite_file['specs']` — and Playwright nests a spec one
+level deeper when it is wrapped in a `test.describe(...)`. Counting `^test.describe(` per file gives **1**
+for each of t31, t32, t33, t34, t35, t36 and **0** for all nine others, which is the same split as the
+missing names. Those six specs **ran and passed**; the annotation simply could not see them, and nothing
+said the list was short.
+
+This matters beyond cosmetics: that annotation is the only per-test record of the browser run readable
+without downloading the artifact, and the artifact returns EOF here. A reader checking "did t33 pass?" got
+no answer. Fixed in STEP 6 — the walker now recurses into nested suites, emits one line per **file** with
+its pass/skip/fail counts (`files=15`), then one line per test, and reddens the annotation if any file
+reports a failure. Tested against a synthetic report containing both a nested and a flat suite.
+
+### "18 suites"
+
+The claim appears once, in `apex_app/reports/T30_PROGRESS.md:249`:
+
+> `node --test` on the nine UI/syntax suites | **71 tests, 71 passed, 0 failed** (18 suites, 13.7 s)
+
+Three things are true of it and only one of them is the headline:
+
+1. **It is not about the browser walk.** It is a `node --test` total from T-30 (Package 5), and it counts
+   Node test *suites*, not Playwright spec files. T-30 is a different milestone with a different count.
+2. **It is not the count today.** The current unit suite reports `# suites 709` (this branch, §2). The 18
+   was already stale when it was written down as a headline, and 709 is the number that matters now.
+3. **It is not a miscount of the Playwright files either.** 18 is neither 15 (the specs that ran) nor 16
+   (the specs on disk). It is simply a T-30 unit-suite figure that has been quoted as though it described
+   the browser run.
+
+So: **the browser run has 15 suites, all passed; the "18 suites" is a T-30 `node --test` figure, quoted out
+of context, and superseded by 709.** No file in the tree repeats the 18 as a claim about the browser walk.
+
+---
+
+## 6A. `ADR_NATIVE_SHELL.md` in three lines
 
 1. **Confirm option A** from T-30 — a thin shell around the loopback UI — and do not reopen the platform
    decision; T-46's measurements bind the shell's behaviour, they do not change which shell.
@@ -482,26 +585,49 @@ It also cannot be corrected by downloading the artifact: the blob host returns `
 
 ### In this environment
 
-1. **No screenshot was viewed** (§8).
+1. **No screenshot was viewed** (§8). There is no browser in this environment and the artifact host returns
+   EOF, so *not one pixel* of any image in this report has been seen by anyone producing it.
 2. **No browser was launched locally.** Every `t31`–`t46` result is a CI figure. The local suite cannot run
-   Playwright at all.
-3. **Core centre y is unavailable** — measured in CI, carried in `t46-experience.json`, and that file is
-   inside an artifact this environment cannot download (§3).
-4. **Contrast minima are unavailable** for the same reason; only the pass/fail verdict and the sample
-   counts (5473 in `hud-failures`) are quoted.
-5. **The artifact contents were never inspected.** The `01/02/03-*.png` paths in §4 come from the spec's
-   own filename construction, not from a directory listing of the uploaded artifact.
-6. **The five mode PNGs cannot be inspected even in principle** — the spec deletes them (§4).
-7. **Run 1's failing test is unidentified**; only run 2's is known (§2).
-8. **Nothing was run on the owner's Windows machine, or on macOS.** Zero. The desktop shell's per-platform
+   Playwright at all — `test.skip(!resolution.executable, …)` fires because `/usr/bin/microsoft-edge` does
+   not exist here.
+3. **Core centre y is unavailable locally** — measured in CI, carried in `t46-experience.json`, inside an
+   artifact this environment cannot download. STEP 3 now publishes it into the annotation and
+   `evidence.txt`, but **neither has been seen running**: the change is verified by executing the writers
+   against a synthetic run, not by observing a real one.
+4. **Contrast minima became available** to the annotation in STEP 3 (worst ratio **and** selector), but the
+   value for the target run is still unquoted: the summary JSON is in the artifact. Only the pass/fail
+   verdict and the sample counts (5473 in `hud-failures`) are quoted here.
+5. **The artifact contents were never inspected.** The `01/02/03-*.png` paths come from the spec's own
+   filename construction, not from a directory listing of the uploaded artifact.
+6. **The nine captures added in STEP 3 are unverified twice over**: never viewed (no browser), and never
+   even run (the spec skips here). Their existence is asserted by code that parses and by text writers that
+   were executed against a synthetic run — not by a run that produced them.
+7. **Both restored gates in STEP 4 are unverified.** The t44 computed ceiling and the t45 restored contrast
+   sample are browser walks; neither has executed anywhere since the change. If CI is red on either, the
+   "RESTORED, then STRONGER" labels in §5A are wrong until it is fixed.
+8. **The STEP 6 walker fix is unverified against a real report.** It was tested against a synthetic one
+   containing both nesting shapes; the real annotation it replaces was read back and diagnosed, but the new
+   one has not run.
+9. **Run 1's failing test is unidentified**; only run 2's is known (§2).
+10. **A full `npm test` during STEP 6 reported `fail 1`, and the failing test is unidentified.** The output
+    was not captured, and three subsequent full runs were green (`4462 / 4460 / 0`). The commit at that
+    moment touched only `.github/workflows/apex-app-tests.yml` and this report, so it cannot plausibly be
+    the cause — but "cannot plausibly" is not "is not", and this is logged as **unidentified**, not as a
+    flake. It is now the **second** unidentified failure in this pass.
+11. **The `missing`-is-silently-dropped hole is closed for one control only.** Found in STEP 4 (§5A/B):
+    every `measureContrast` call site partitions unmeasurable selectors into `missing`, and every assertion
+    in t43, t44 and t46 consumes only `.samples`. A selector that cannot be measured is dropped and the
+    suite stays green. The only `expect` on `.missing` in the entire e2e tree is the one added for
+    `#btn-hud-overlay-toggle`. The other call sites are unaudited.
+12. **Nothing was run on the owner's Windows machine, or on macOS.** Zero. The desktop shell's per-platform
    binary resolution is unit-tested with simulated platforms; no real window was opened anywhere.
-9. **`--window-size`, tray and global hotkey** are not implemented and not measured (§6).
-10. **The `.gitignore` artifacts exclusion** means the three deck PNGs are not in the repository; they exist
-    only inside the CI artifact.
+13. **`--window-size`, tray and global hotkey** are not implemented and not measured (§6A).
+14. **The `.gitignore` artifacts exclusion** (`apex_app/artifacts/t46/`) means none of the nine PNGs, nor
+    `screens.txt` / `evidence.txt`, is in the repository; they exist only inside the CI artifact.
 
 ### On the owner's machine
 
-11. **Nothing at all.** No Windows run, no macOS run, no installer, no packaged binary.
+15. **Nothing at all.** No Windows run, no macOS run, no installer, no packaged binary.
 
 ---
 

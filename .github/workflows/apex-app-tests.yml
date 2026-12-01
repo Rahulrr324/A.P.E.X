@@ -108,14 +108,63 @@ jobs:
           if os.path.exists(report):
               try:
                   results = json.load(open(report, encoding='utf-8'))
-                  for suite_file in results.get('suites', []):
-                      for spec in suite_file.get('specs', []):
-                          for test_case in spec.get('tests', []):
-                              status = (test_case.get('results') or [{}])[-1].get('status', 'unknown')
-                              duration = sum(int((r.get('duration') or 0) / 1000) for r in (test_case.get('results') or []))
-                              parts.append(f"{os.path.basename(spec.get('file') or suite_file.get('file') or '?')} :: {spec.get('title')[:70]} -> {status} ({duration}s)")
-                              if status not in ('passed', 'skipped'):
-                                  level = 'error'
+                  # T-46 STEP 6 (2026-11-19): the walk RECURSES into nested suites.
+                  #
+                  # It used to read one level - `for suite_file in results['suites']` -> its `specs` - and
+                  # that silently dropped every spec wrapped in a `test.describe(...)`. Six of the fifteen
+                  # specs in this run use a describe block (t31, t32, t33, t34, t35, t36); their tests ran
+                  # and passed, and the annotation named none of them. The published list was 9 of 15 and
+                  # nothing said so. `suites` nests arbitrarily deep in Playwright's JSON reporter, so the
+                  # walk now descends until it finds specs, and carries the enclosing file down with it.
+                  named = []
+
+                  def walk(node, inherited_file):
+                      file_name = node.get('file') or inherited_file
+                      for suite_child in node.get('suites', []) or []:
+                          walk(suite_child, file_name)
+                      for spec in node.get('specs', []) or []:
+                          cases = spec.get('tests', []) or []
+                          statuses = [((c.get('results') or [{}])[-1].get('status', 'unknown')) for c in cases]
+                          status = 'passed' if cases and all(x == 'passed' for x in statuses) else (
+                              'skipped' if cases and all(x == 'skipped' for x in statuses) else
+                              (statuses[-1] if statuses else 'unknown'))
+                          duration = sum(
+                              int(((r.get('duration') or 0)) / 1000)
+                              for c in cases for r in (c.get('results') or [])
+                          )
+                          named.append((os.path.basename(file_name or '?'), spec.get('title') or '', status, duration))
+
+                  for suite_file in results.get('suites', []) or []:
+                      walk(suite_file, suite_file.get('file'))
+                  # One line per distinct spec FILE first, so the count is auditable against the config's
+                  # testMatch list without reading every title. A file that produced no spec at all - all
+                  # skipped for want of a browser, for instance - is reported as such rather than omitted.
+                  per_file = {}
+                  for file_name, _title, status, _duration in named:
+                      entry = per_file.setdefault(file_name, {'passed': 0, 'skipped': 0, 'failed': 0, 'other': 0})
+                      if status == 'passed':
+                          entry['passed'] += 1
+                      elif status == 'skipped':
+                          entry['skipped'] += 1
+                      elif status in ('failed', 'timedOut', 'interrupted'):
+                          entry['failed'] += 1
+                      else:
+                          entry['other'] += 1
+                  parts.append(f'files={len(per_file)}')
+                  for file_name in sorted(per_file):
+                      counts = per_file[file_name]
+                      parts.append(
+                          f'{file_name} -> {counts["passed"]} passed'
+                          + (f', {counts["skipped"]} skipped' if counts['skipped'] else '')
+                          + (f', {counts["failed"]} FAILED' if counts['failed'] else '')
+                          + (f', {counts["other"]} other' if counts['other'] else '')
+                      )
+                      if counts['failed'] or counts['other']:
+                          level = 'error'
+                  for file_name, title, status, duration in named:
+                      parts.append(f'{file_name} :: {title[:70]} -> {status} ({duration}s)')
+                      if status not in ('passed', 'skipped'):
+                          level = 'error'
               except Exception as error:  # a broken report must not hide the summary that did print
                   parts.append(f'could not read the json report: {error}')
           else:
