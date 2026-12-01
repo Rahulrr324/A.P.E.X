@@ -1227,3 +1227,63 @@ instead of taking the number on trust.
 Four attempts, three of them wrong, each wrong in a way that only the next run could reveal. The lesson is not
 "write better formulas" — it is that **a gate whose threshold is never printed is a gate nobody can audit**,
 and this one was printed only because STEP 3's whole purpose was to stop CI hiding numbers.
+
+---
+
+## 17. The walk's own reporter killed the walk
+
+Run **`46681508988`**, head **`8acb003`** went red with **no `t46-experience-pass` annotation at all**. That
+absence was the clue: the publisher prints its annotation *before* it exits non-zero, so a missing annotation
+means the publisher itself died — which means **`t46-experience.json` was never written** — which means the
+walk failed before its first `checkpoint()` could write one.
+
+### The defect
+
+STEP 3 added a manifest writer inside `writeSummary()`. `writeSummary()` is called from `checkpoint()`, and
+`checkpoint()` runs at **every phase**, including the very first one — where `run.screens` already holds the
+`01-viewport-*` entries and `run.viewports` is still empty or partly filled. The writer assumed the later
+shape:
+
+```js
+`${entry.viewport.width}x${entry.viewport.height}`          // entry.viewport is undefined at phase 1
+`core centre x=${row.core.centre.x} y=${row.core.centre.y}` // row.core is undefined mid-measure
+run.gatesJudged.filter(...)                                 // null is not an array
+```
+
+Three separate unguarded assumptions, each of which throws on a shape the walk genuinely passes through.
+
+**Reproduced locally, not inferred.** Extracting the real `writeSummary()` from the spec and running it
+against six checkpoint shapes gave, in the first version: `THREW: Cannot read properties of undefined
+(reading 'width')` on the "screenshot without metadata" shape, then `(reading 'centre')` on the
+"half-measured viewport" shape, then `(reading 'filter')` on a null gate list. Each is exactly a state the
+walk occupies.
+
+### Why this is the worst bug in the pass
+
+A reporting function that throws does not merely lose its own output — it **converts a diagnosable failure
+into a silent one**. CI showed a red step, a missing annotation, and nothing else. The three earlier red runs
+in this record were *easy* by comparison because they printed why they failed.
+
+### The fix, and the guard
+
+Every field in the writer is now optional and printed as `?` when absent; `screenshots` is derived; null gate
+and failure lists are tolerated. Verified against all six shapes.
+
+More importantly, it is now **pinned without a browser**: `tests/t46-experience-layout.test.js` reads the e2e
+spec's own `writeSummary()` **text** at test time (not a copy — if the spec's writer changes, the test reads
+the changed version) and runs it through the same six shapes. Against the buggy writer it fails **4 tests**;
+against the fixed one, **0**. That is the check that would have caught this in the unit suite, an hour before
+the browser ever ran.
+
+Suite totals moved for the first time in this pass: **4468 tests / 710 suites / 4466 pass / 0 fail**.
+
+### The roll-call, so far
+
+| Run | Head | Red because | Class |
+| --- | --- | --- | --- |
+| `46606215186` | `b2be74b` | `budget.remaining === 3` on a dirty runner | assertion describing the author's machine (§14) |
+| `46666249112` | `d354789` | `abortCeiling 14`, observed 19 | constant supplied, not measured (§15) |
+| `46681508988` | `8acb003` | summary writer threw at the first checkpoint | reporter that could throw (here) |
+
+Three red runs, three different defects, and **none of them was the change under test**. That is the honest
+summary of what an evidence pass finds when it insists on green CI rather than on plausible reasoning.

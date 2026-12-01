@@ -18,6 +18,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { UI_CLIENT, UI_CSS, UI_PAGE } from '../src/ui/assets.js';
 import { createFakeBrowser, flushMicrotasks } from './helpers/fake-browser.js';
 
@@ -1204,5 +1206,93 @@ describe('T-46 STEP 6: the ADR\'s claims are checked against the shell, not just
     const baseline = fs.readFileSync(new URL('../../reports/T46_EXPERIENCE_BASELINE.md', import.meta.url), 'utf8');
     assert.match(baseline, /ADR_NATIVE_SHELL\.md/,
       'the baseline names the ADR, so a reader of the measurements can find the decision they constrain');
+  });
+});
+
+// T-46 evidence pass (2026-11-19): the walk's own summary writer, pinned where it is cheap.
+//
+// `writeSummary()` in the e2e spec runs from `checkpoint()`, which runs at EVERY phase. Its first version
+// dereferenced `entry.viewport.width` for every screenshot and `row.core.centre.x` for every measured
+// viewport, and threw on the shapes that exist BEFORE those fields do. The walk then died at its first
+// checkpoint with no summary written - so CI had no annotation to say what went wrong, and the only
+// evidence was a red step. A reporting function must never be the reason there is no report.
+//
+// This pins the real function, extracted from the spec, against every shape a checkpoint can see. It is
+// not a copy: if the spec's writer changes, this reads the changed text.
+describe('T-46 the summary writer survives every checkpoint shape', () => {
+  const specPath = new URL('./e2e/t46-experience.spec.mjs', import.meta.url);
+  const spec = fs.readFileSync(specPath, 'utf8');
+  const start = spec.indexOf('function writeSummary()');
+  const end = spec.indexOf('// Written after every phase');
+  assert.ok(start > 0 && end > start, 'the e2e spec still exposes writeSummary() for this pin');
+  const writer = spec.slice(start, end).trim();
+
+  const runShape = (shape) => {
+    const artifactDir = fs.mkdtempSync(path.join(os.tmpdir(), 't46-writer-'));
+    const run = { lastPhase: 'shape', failures: [], screenshots: 0, gatesJudged: [], ...shape };
+    const context = vm.createContext({
+      fs, path, run, artifactDir,
+      summaryPath: path.join(artifactDir, 't46-experience.json'),
+      process: { env: {} },
+    });
+    vm.runInContext(`${writer}\nwriteSummary();`, context);
+    return {
+      run,
+      summary: JSON.parse(fs.readFileSync(path.join(artifactDir, 't46-experience.json'), 'utf8')),
+      evidence: fs.readFileSync(path.join(artifactDir, 'evidence.txt'), 'utf8'),
+      screens: fs.readFileSync(path.join(artifactDir, 'screens.txt'), 'utf8'),
+    };
+  };
+
+  test('nothing measured yet: empty everything', () => {
+    const out = runShape({ viewports: [], screens: [] });
+    assert.equal(out.summary.screenshots, 0);
+    assert.match(out.evidence, /GEOMETRY/);
+  });
+
+  test('a screenshot with no viewport metadata - the shape that killed the walk', () => {
+    const out = runShape({ viewports: [], screens: [{ name: '01-viewport-desktop', file: 'a.png', bytes: 1 }] });
+    assert.match(out.screens, /01-viewport-desktop\ta\.png\t1\t-\t-\t-/);
+    assert.equal(out.summary.screenshots, 1, 'the count is derived, not hand-kept');
+  });
+
+  test('a viewport half measured: header only, no core, no document, no command bar', () => {
+    const out = runShape({
+      viewports: [{ viewport: { width: 1600, height: 900 }, header: { height: 64, rows: 1 } }],
+    });
+    assert.match(out.evidence, /1600x900 {2}header 64px\/1row/);
+    assert.match(out.evidence, /core centre x=\? y=\?/);
+  });
+
+  test('a fully measured viewport still prints the real numbers, including y', () => {
+    const out = runShape({
+      viewports: [{
+        viewport: { width: 1600, height: 900 },
+        header: { height: 64, rows: 1 },
+        core: { centre: { x: 800, y: 420 }, deltaRatio: 0, isWidest: true },
+        document: { scrollHeight: 900, innerHeight: 900, deck: { height: 752 } },
+        commandBar: { onScreen: true },
+        contrast: { minimum: 4.81, samples: 8, missing: [], worst: { selector: '#core-state', ratio: 4.81, colour: 'rgb(1,2,3)' } },
+      }],
+    });
+    assert.match(out.evidence, /core centre x=800 y=420/);
+    assert.match(out.evidence, /deck 752px/);
+    assert.match(out.evidence, /worst 4\.81:1 at #core-state/);
+  });
+
+  test('an unmeasurable contrast sample is reported, not dropped', () => {
+    const out = runShape({
+      viewports: [{
+        viewport: { width: 390, height: 844 },
+        contrast: { minimum: null, samples: 0, missing: [{ selector: '#absent', why: 'absent' }], worst: null },
+      }],
+    });
+    assert.match(out.evidence, /no measurable contrast sample/);
+    assert.match(out.evidence, /#absent/);
+  });
+
+  test('null gate and failure lists do not throw', () => {
+    const out = runShape({ viewports: [], screens: [], gatesJudged: null, failures: null });
+    assert.match(out.evidence, /GATES 0 passed \/ 0 failed of 0/);
   });
 });

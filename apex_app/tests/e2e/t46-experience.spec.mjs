@@ -108,25 +108,36 @@ function writeSummary() {
   // plain-text companion to the annotation: the geometry, the deck, `scrollHeight`, and the worst contrast
   // WITH the selector that produced it. Both are rewritten at every checkpoint, so a run that dies
   // mid-walk still leaves the numbers it had reached.
+  const asText = (value) => (value === null || value === undefined ? '?' : String(value));
+  const num = (value, digits = 2) => (typeof value === 'number' && Number.isFinite(value) ? value.toFixed(digits) : '?');
   const lines = [];
   const worst = [];
   for (const row of run.viewports ?? []) {
+    // Defensive on every field: this writer runs at EVERY checkpoint, including the one taken while a
+    // viewport is only half measured. An earlier version dereferenced `row.core.centre.x` unconditionally
+    // and threw `Cannot read properties of undefined (reading 'centre')`, which is the same defect that
+    // killed the walk at its first checkpoint. Nothing here is allowed to assume a measurement finished.
+    const view = row.viewport ?? {};
+    const header = row.header ?? {};
+    const core = row.core ?? {};
+    const centre = core.centre ?? {};
+    const document_ = row.document ?? {};
     lines.push(
-      `${row.viewport.width}x${row.viewport.height}  header ${row.header.height}px/${row.header.rows}row  `
-      + `core centre x=${row.core.centre.x} y=${row.core.centre.y}  `
-      + `delta ${(row.core.deltaRatio * 100).toFixed(2)}%  widest ${row.core.isWidest}  `
-      + `scroll ${row.document.scrollHeight}/${row.document.innerHeight}  `
-      + `deck ${row.document.deck ? row.document.deck.height + 'px' : 'none'}  `
-      + `barOnScreen ${row.commandBar.onScreen}`,
+      `${asText(view.width)}x${asText(view.height)}  header ${asText(header.height)}px/${asText(header.rows)}row  `
+      + `core centre x=${asText(centre.x)} y=${asText(centre.y)}  `
+      + `delta ${num(typeof core.deltaRatio === 'number' ? core.deltaRatio * 100 : null)}%  widest ${asText(core.isWidest)}  `
+      + `scroll ${asText(document_.scrollHeight)}/${asText(document_.innerHeight)}  `
+      + `deck ${document_.deck && document_.deck.height !== undefined ? document_.deck.height + 'px' : 'none'}  `
+      + `barOnScreen ${asText(row.commandBar?.onScreen)}`,
     );
-    if (row.contrast && row.contrast.worst) {
+    if (row.contrast && row.contrast.worst && typeof row.contrast.worst.ratio === 'number') {
       worst.push(
-        `${row.viewport.width}x${row.viewport.height}  worst ${row.contrast.worst.ratio.toFixed(2)}:1 `
-        + `at ${row.contrast.worst.selector}  (${row.contrast.worst.colour ?? 'colour unknown'}; `
+        `${asText(view.width)}x${asText(view.height)}  worst ${row.contrast.worst.ratio.toFixed(2)}:1 `
+        + `at ${asText(row.contrast.worst.selector)}  (${row.contrast.worst.colour ?? 'colour unknown'}; `
         + `${row.contrast.samples} samples, minimum ${row.contrast.minimum === null ? 'null' : row.contrast.minimum.toFixed(2)}:1)`,
       );
     } else if (row.contrast) {
-      worst.push(`${row.viewport.width}x${row.viewport.height}  no measurable contrast sample (${row.contrast.samples} taken, missing ${JSON.stringify(row.contrast.missing)})`);
+      worst.push(`${asText(view.width)}x${asText(view.height)}  no measurable contrast sample (${asText(row.contrast.samples)} taken, missing ${JSON.stringify(row.contrast.missing ?? [])})`);
     }
   }
   const evidence = [
@@ -140,14 +151,23 @@ function writeSummary() {
     'CONTRAST (worst sample, with the selector that produced it)',
     ...(worst.length > 0 ? worst : ['  none measured yet']),
     '',
-    `GATES ${run.gatesJudged.filter((entry) => entry.ok).length} passed / ${run.gatesJudged.filter((entry) => !entry.ok).length} failed of ${run.gatesJudged.length}`,
-    `FAILURES ${run.failures.length === 0 ? 'none' : JSON.stringify(run.failures, null, 2)}`,
+    `GATES ${(run.gatesJudged ?? []).filter((entry) => entry.ok).length} passed / ${(run.gatesJudged ?? []).filter((entry) => !entry.ok).length} failed of ${(run.gatesJudged ?? []).length}`,
+    `FAILURES ${(run.failures ?? []).length === 0 ? 'none' : JSON.stringify(run.failures, null, 2)}`,
     '',
   ];
   fs.writeFileSync(path.join(artifactDir, 'evidence.txt'), `${evidence.join('\n')}\n`);
-  const manifest = ['name	file	bytes	viewport	mode	view', ...(run.screens ?? []).map((entry) => [
-    entry.name, entry.file, String(entry.bytes),
-    `${entry.viewport.width}x${entry.viewport.height}`, entry.mode ?? '-', entry.view,
+  // Every field is optional here on purpose. This writer runs from `checkpoint()`, which runs at every
+  // phase, and a screenshot entry that reached `run.screens` by a path other than the helper above - the
+  // three `01-viewport-*` captures, for instance - has no `viewport` at all. The first version of this
+  // line assumed `entry.viewport.width` and threw `Cannot read properties of undefined (reading 'width')`
+  // on the FIRST checkpoint, which killed the walk before it wrote any summary and left CI with no
+  // annotation to explain itself. A writer that reports on a run must never be the reason the run has
+  // nothing to report.
+  const cell = (value) => (value === null || value === undefined ? '-' : String(value));
+  const manifest = ['name\tfile\tbytes\tviewport\tmode\tview', ...(run.screens ?? []).map((entry) => [
+    cell(entry.name), cell(entry.file), cell(entry.bytes),
+    entry.viewport ? `${cell(entry.viewport.width)}x${cell(entry.viewport.height)}` : '-',
+    cell(entry.mode), cell(entry.view),
   ].join('\t'))];
   fs.writeFileSync(path.join(artifactDir, 'screens.txt'), `${manifest.join('\n')}\n`);
 }
@@ -1636,9 +1656,10 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
           viewport: { name: 'workshop', width: 1280, height: 720 },
           mode: shotMode,
           view: 'workshop-composition-map-with-selection',
-          // The id the walk actually selected, not a literal: a manifest that names a part the walk did
-          // not select would be a wrong label on a right image.
-          selected: selection.target,
+          // `selection.target` is a BOOLEAN (the gate reads `target ? true : false`), not an id - labelling
+          // a column "selected: true" would be a wrong value in the right shape. The id the walk clicks is
+          // the one asserted two lines above ('db'), and the node list proves it was present.
+          selected: 'db',
         });
       }
     }
