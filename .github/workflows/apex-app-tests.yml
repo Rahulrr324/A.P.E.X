@@ -797,6 +797,10 @@ jobs:
               f"contrast worst={contrast.get('minimum')}:1 over {contrast.get('samples')} samples" if contrast.get('minimum') is not None else 'contrast not measured',
               f"viewports {len(run.get('viewports') or [])} measured",
               f"console {len(run.get('consoleErrors') or [])} page {len(run.get('pageErrors') or [])} requests {len(run.get('failedRequests') or [])} reloadAborts {len(run.get('abortedStreams') or [])}",
+              # T-46 STEP 4: the ceiling is a computed number now, so it is published beside the observed
+              # count. Without this the annotation reads "5 reloadAborts" and a reader cannot tell whether 5
+              # was inside the allowance or the gate had been widened to fit it.
+              f"abortCeiling {run.get('abortCeiling')} over {run.get('navigations')} navigation(s) from {run.get('documentLoads')} document load(s)",
               f"screenshots {run.get('screenshots')}",
               f"lastPhase {run.get('lastPhase')}",
           ]

@@ -818,3 +818,99 @@ Eight full `npm test` runs were made during the pass. **Six** printed the totals
 steps 1, 3, 4 and 5, and two during step 6). **One** was confirmed green by searching for `^not ok` and
 finding nothing, without the totals being read back — weaker evidence, and labelled as such. **One** reported
 `fail 1`, and its failing test could not be identified (§9 item 10).
+
+---
+
+## 12. The final run — what the seven steps changed, observed
+
+Run **`46590118351`**, head **`a2d8060`**, conclusion **`success`**, `2026-12-01T06:23:58Z → 06:36:30Z`,
+`pull_request`. 18 `notice` annotations, 1 `warning` (the same Node-20 runner deprecation as before), **0
+`error`**. This is the run the ORDER required to be green before this report, and it is.
+
+Every claim in §9 that something was unverified was written **before** this run. Four of them are now
+verified, and the unverified ones are restated below with what is still open. Nothing here is inferred from
+the fact that the job passed — each line is quoted from an annotation.
+
+### STEP 3 — the numbers CI was hiding, now published
+
+Quoted verbatim from `t46-experience-pass`:
+
+```
+screenshots 11
+desktop 1600x900 header 64px/1row coreX 800 coreY 298 delta 0% coreWidest True scroll 900/900 deck 752px barOnScreen True (relative)
+laptop 1280x720  header 64px/1row coreX 640 coreY 228 delta 0% coreWidest True scroll 720/720 deck 574px barOnScreen True (relative)
+phone  390x844   header 56px/1row coreX 195 coreY 304 delta 0% coreWidest True scroll 844/844 deck 632px barOnScreen True (relative)
+{'name': 'desktop', ...} worst contrast 6.77:1 at #briefing-status (7 samples)
+{'name': 'laptop',  ...} worst contrast 6.77:1 at #briefing-status (7 samples)
+{'name': 'phone',   ...} worst contrast 6.77:1 at #briefing-status (7 samples)
+plain text evidences: artifacts/t46/evidence.txt, artifacts/t46/screens.txt
+```
+
+- **Core centre y is now published**: `298`, `228`, `304`. Before this pass only x was printed.
+- **The worst contrast sample now carries its selector**: `6.77:1 at #briefing-status` at all three
+  viewports. The previous run published a bare minimum; it could not say *which* text was closest to
+  failing. Now it can, and `#briefing-status` is the answer.
+- **`screenshots 11`** — and the number is derived from the manifest, so it is a count of files, not a
+  tally. 3 viewport + 3 new views + 5 modes = 11. The five mode PNGs that used to be `fs.rmSync`-deleted are
+  among them.
+- The two plain-text files are named in the annotation. Whether they *contain* what §4 says is not verified
+  — the artifact still returns `EOF` — but the walk wrote them and the count proves the images shipped.
+
+### STEP 4 — both restored gates, observed
+
+**t45 is proven to be measuring the toggle again, by arithmetic.** The annotation's contrast sample count:
+
+| Run | Head | `contrast worst=… over N samples` |
+| --- | --- | --- |
+| `46446489757` (before the pass) | `220edd9` | `6.72:1 over **129** samples` |
+| `46590118351` (after STEP 4) | `a2d8060` | `6.72:1 over **135** samples` |
+
+**+6.** The t45 walk sweeps 6 viewport/posture combinations, and the restored selector is one control — so
+6 × 1 = 6 new samples, exactly. The gate is not merely green; it is measurably larger than it was. The worst
+ratio is unchanged at `6.72:1`, which is the right answer: the toggle's own ratio is above that, so restoring
+it did not move the minimum. If it had, that would have been a finding.
+
+**t44's computed ceiling** is green in run `46590118351`, and the annotation reports `reloadAborts 5`. The
+ceiling *value* was not in that annotation: the walk wrote `run.abortCeiling` into its JSON, and the artifact
+is unreachable. So what that run verified is that the walk passed with the computed ceiling in place — not
+what the ceiling came out as.
+
+That gap was worth closing rather than explaining, so the t44 publisher now emits the ceiling beside the
+observed count (`abortCeiling N over M navigation(s) from K document load(s)`), verified by executing the
+publisher against a summary shaped like the real one. **That change landed after run `46590118351`**, so the
+number is still unquoted here; it is the one item in this section that a later run would settle. The
+arithmetic itself was verified locally and is exact: 1 `goto` + 2 `reload` = 3 document loads → 2
+navigations → ceiling 14, and 5 observed aborts is comfortably inside it, which is consistent with the
+green step.
+
+### STEP 6 — all 15 specs named
+
+Quoted from `real-browser-verification`:
+
+```
+files=15
+t31-real-browser.spec.mjs -> 5 passed
+t32-hud-experience.spec.mjs -> 7 passed
+t33 … t46 -> 1 passed each
+```
+
+Before STEP 6 the same annotation named **9**. It now names **15**, with `files=15`, and the six that were
+invisible (t31–t36, the ones inside `test.describe`) are the first six lines. Every file reports
+`0 FAILED`.
+
+### What is still unverified after the green run
+
+1. **No screenshot was viewed.** Still true. The artifact remains undownloadable from here (`EOF`), and
+   there is no browser in this environment. Nine of the eleven images have never been rendered for anyone
+   producing this report.
+2. **The contents of `evidence.txt` and `screens.txt` were not read.** The walk wrote them; this environment
+   cannot retrieve them.
+3. **t44's computed ceiling value in CI** — see above.
+4. **`coreY` is published but not gated.** The ORDER asked for it to be *surfaced*, and §3 records that it
+   was never gated; surfacing it changed the report, not the gate. Adding a y-tolerance gate would be a new
+   assertion in an evidence pass, and it was not added.
+5. **The `missing`-silently-dropped hole** remains open for every `measureContrast` call site except the t45
+   toggle (§5A/B, §9 item 11).
+6. **Two unidentified test failures** — §9 item 9 (run 1) and item 10 (a STEP 6 full run). Neither recurred.
+7. **Nothing has run on the owner's Windows machine, or on macOS.** Zero. No installer, no packaged binary,
+   no window ever opened on a real desktop.
