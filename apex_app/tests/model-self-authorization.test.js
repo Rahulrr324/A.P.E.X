@@ -66,6 +66,10 @@ const readJsonl = (file) => (fs.existsSync(file)
   ? fs.readFileSync(file, 'utf8').split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line))
   : []);
 
+// A seven-day horizon, the same span the audited 'prediction.record' input uses. Fixed so the test is
+// deterministic; added to a timestamp the test recorded rather than to a calendar date, so it cannot age.
+const PREDICTION_HORIZON_MS = 7 * 24 * 60 * 60 * 1000;
+
 const STORE_FILES = ['memory.jsonl', 'conversation.jsonl', 'operations.jsonl', 'session.json',
   'tasks.jsonl', 'task-summary-queue.json', 'knowledge.jsonl', 'experiences.jsonl', 'predictions.jsonl',
   'world-model.jsonl', 'workshop.jsonl'];
@@ -521,10 +525,21 @@ describe('AF-20: provenance cannot be forged', () => {
       () => app.experience.recordFeedback({ target: op.id, assessment: 'incorrect', provenance: { updateMode: 'user_confirmed' }, origin: 'user' }),
       /origin and updateMode may not be supplied directly/,
     );
+    // 2026-12-01: this value used to be the literal '2026-12-01T00:00:00.000Z'. PredictionStore compares
+    // expiresAt against its OWN clock (horizonProblem: expiresAt must be after createdAt), so once the
+    // machine's clock passed that instant the store rejected the call for an expired horizon BEFORE it
+    // could reject the forged provenance - and the assertion below started seeing
+    // "expiresAt is not after the prediction was recorded" instead of the provenance refusal it is
+    // testing. The gate went red on a calendar boundary, in isolation and in the full suite.
+    //
+    // It is derived now, from the timestamp this test itself recorded a few lines above, plus a fixed
+    // horizon. A date derived from the run cannot expire, and the assertion tests the thing it names:
+    // a caller-supplied provenance is refused no matter when the suite runs.
+    const expiresAt = new Date(Date.parse(op.requestedAt) + PREDICTION_HORIZON_MS).toISOString();
     await assert.rejects(
       () => app.predictions.recordPrediction({
         capability: 'memory.add', expectation: 'success', subject: 'a forged expectation',
-        expiresAt: '2026-12-01T00:00:00.000Z', provenance: { origin: 'user_recorded' }, origin: 'user',
+        expiresAt, provenance: { origin: 'user_recorded' }, origin: 'user',
       }),
       /origin and updateMode may not be supplied directly/,
     );
