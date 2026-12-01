@@ -328,6 +328,98 @@ difference that was entirely its own doing.
 
 ---
 
+## 5A. Gate ledger — every gate rewritten, with verbatim before/after and a strength label
+
+§5 is prose with a table. This section is the ledger the ORDER asked for: one row per gate, the text as it
+stood and the text as it stands, and a label that says whether the gate got stronger, weaker, or stayed
+equally strong. It covers **eight** rewrites: four in pre-existing specs, three in the T-46 walk, the
+determinism gate. Two of the four in pre-existing specs were weakenings at the time; both are restored in
+this pass (STEP 4). Nothing in this table is labelled "stronger" without saying what was added.
+
+Labels: **STRONGER** = more is asserted, or the same assertion now guards a precondition that could have
+made it pass vacuously. **EQUAL** = same assertion, better diagnosis or wider scope. **RESTORED** = was
+weakened, now back to (or above) its original strength. **WEAKER** = a real loss of coverage, not offset.
+
+### A. t44 — the `ERR_ABORTED` ceiling
+
+| | |
+| --- | --- |
+| **Before** (`5a1fd56`) | `const reloadCancelled = /ERR_ABORTED/.test(String(error)) && /\/api\/events/.test(request.url());` … `expect(abortedStreams.length).toBeLessThanOrEqual(2);` |
+| **After** (this pass) | `const navigations = Math.max(0, documentLoads.length - 1);`<br>`const abortCeiling = navigations * 7;`<br>`expect(abortCeiling, …).toBeGreaterThan(0);`<br>`expect(abortedStreams.length, `navigations ${navigations}, ceiling ${abortCeiling}`).toBeLessThanOrEqual(abortCeiling);` |
+| **Label** | **RESTORED, then STRONGER** |
+
+The intermediate state (during T-46, before this pass) was `expect(abortedStreams.length).toBeLessThanOrEqual(14)`
+with a comment asserting "two reloads". That is where the ceiling was **weakened**: a literal 14 with a
+prose justification. The number 2 → 14 was not itself the defect — a reload really does cancel the refresh
+fan-out now, and `failedRequests` is asserted empty above it, so the allowance cannot absorb a genuine
+failure. The defect was that the ceiling was a **hardcoded literal describing a walk it did not measure**.
+A third reload would have made 14 silently unsafe; a removed reload would have left it slack. Computing
+`(documentLoads - 1) * 7` from the browser's own navigation events, and publishing `run.navigations` and
+`run.abortCeiling`, makes the ceiling a function of the walk. Today it evaluates to **14 for 3 document
+loads**, i.e. exactly as strict as the literal — and a broken counter yields 0, which the `toBeGreaterThan(0)`
+guard rejects rather than silently emptying the gate.
+
+### B. t45 — `#btn-hud-overlay-toggle` contrast sample
+
+| | |
+| --- | --- |
+| **Before** (`5a1fd56`) | list ended `'#btn-wp-evaluate',`<br>`'#btn-hud-overlay-toggle',` |
+| **During T-46** | `'#btn-hud-overlay-toggle',` **deleted** from the list; comment: "a control inside a panel that ships closed is display:none — it has no rendered colour" |
+| **After** (this pass) | `'#btn-hud-overlay-toggle',` back in the list, **plus** `const toggleMeasured = await measureContrast(page, ['#btn-hud-overlay-toggle']);` with `expect(toggleMeasured.missing, …).toEqual([])` and `expect(toggleMeasured.samples.length, …).toBeGreaterThan(0)` |
+| **Label** | **RESTORED, then STRONGER** |
+
+The removal was the only genuine **WEAKER** state in T-46: one control stopped being contrast-audited and
+nothing asserted that it had stopped. The premise was true — a closed popover is `display:none` — but that
+is an argument for opening the popover, not for dropping the control. The walk now opens it, asserts the
+toggle is visible, measures it, and closes it again.
+
+The reason this could happen at all is worth recording: `measureContrast` partitions unmeasurable selectors
+into `missing`, and the assertion loop consumed only `.samples`. So **a selector that could not be measured
+was silently dropped, and the suite stayed green**. The restored gate asserts on `missing` directly, which
+closes that hole for this control. It does **not** close it for the other selectors in the walk, and that is
+listed as unverified work below rather than claimed as fixed.
+
+### C. The three T-46 walk gates, and what "rewritten" means for a new file
+
+These gates have no `5a1fd56` state: `t46-experience.spec.mjs` does not exist at the base commit (verified —
+`git show 5a1fd56:apex_app/tests/e2e/t46-experience.spec.mjs` returns nothing). So they were never green on
+`main`, and "before" below means *the first version written during T-46*, not a pre-existing assertion.
+
+| Gate | Before (first draft) | After | Label |
+| --- | --- | --- | --- |
+| Blank node | asserted on the stored sheet that exactly one node had `dataset.declared === 'false'` — a state `normalizeComposition` cannot produce, because a missing `supply`/`demand`/`cost` defaults to `0` | exercised on the map's renderer with a record carrying no numbers (`blank:false`, no numbers row, "no numbers for this component") **plus** a gate on the backend's guarantee that a stored sheet always carries numbers | **STRONGER** — two real guarantees replace one impossible one |
+| Drawable / accept | asserted `acceptDisabled === true` and tooltip matched `/verification/` | a precondition gate (`drawnId === composed.artifactId && drawnNodes === 3`) runs first, then the same accept assertion | **STRONGER** — the original passed while nothing was drawn; "Draw a sheet first." contains no word the regex looked for |
+| Selection | clicked `db`, asserted one `aria-selected` and `/demand 8/` | redraws the sheet first, then the same assertion, plus the node ids in the message | **EQUAL** in assertion, **STRONGER** in diagnosis |
+| Determinism | compared redrawn coordinates against coordinates captured across two intervening cases that drew different records | two consecutive draws of the same sheet, compared | **STRONGER** — it was reporting a difference entirely of its own making |
+
+### D. Weakenings that were refused
+
+Checked and deliberately **not** changed, because each would have weakened a gate:
+
+- **No skip was added to hide a failing case.** The only `test.skip` introduced across the whole diff is
+  `test.skip(!resolution.executable, …)` in the T-46 walk — the "no browser here" guard, which is the same
+  guard every other browser spec already carries.
+- **No hard `expect` was converted to `expect.soft` in a pre-existing spec.** The single deleted hard
+  assertion in the diff is t44's `toBeLessThanOrEqual(2)`, which is the ceiling in row A and is replaced by a
+  computed one, not by a soft one.
+- **No assertion threshold was lowered.** The t45 contrast floor is still `4.5`; the t46 Core tolerance and
+  header ceiling are unchanged from the constants the walk was built with.
+- **No `missing` selector was silenced anywhere except** the t45 toggle, which is now asserted instead.
+
+### E. Where this ledger is itself incomplete
+
+- The gates listed here are the ones that **changed**. Gates that were never touched are not enumerated
+  one by one; §6 counts the suite files that ran, which is a different question.
+- The label "STRONGER" for rows A and B covers **what the code asserts**. Neither has been observed passing
+  in this sandbox: there is no Edge binary here, so both specs skip locally. They are unverified until CI
+  runs them, and if CI is red on either, the label is wrong until it is fixed.
+- The `missing`-is-silently-dropped hole found in B is fixed for one control only. The same pattern still
+  exists for every other `measureContrast` call site in the suite (t43, t44, t45, t46 each partition into
+  `samples`/`missing` and assert on `samples`). Auditing those call sites is listed as unverified work, not
+  claimed as done.
+
+---
+
 ## 6. `ADR_NATIVE_SHELL.md` in three lines
 
 1. **Confirm option A** from T-30 — a thin shell around the loopback UI — and do not reopen the platform
