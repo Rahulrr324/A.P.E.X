@@ -1112,3 +1112,61 @@ produced, and it is worth more than the seven steps that were ordered:
 
 Whether this is also the failure logged in §9 item 10 **is not established** — that log was never captured —
 so it is recorded as a candidate, not a match.
+
+---
+
+## 15. The ceiling was wrong a second time — and the reason both attempts failed the same way
+
+Run **`46666249112`**, head **`d354789`** — again a commit that changed only this report — went **red** on
+t44:
+
+```
+reloadAborts 19 | abortCeiling 14 over 2 reload(s)
+expect(received).toBeLessThanOrEqual(expected)
+  Expected: <= 14
+  Received:    19
+```
+
+### What was wrong
+
+`7` was a **guess**. The first version of the formula used `(documentLoads - 1) * 7` — wrong because of the
+redirect (§12). Correcting it to `reloads * 7` fixed the *counting* and kept the *guess*. The correct
+multiplier is the width of the client's refresh fan-out, and that is not 7:
+
+`refreshWorkstation()` (`assets.js:7707`) issues **one `Promise.all` over 23 endpoints** — counted, not
+estimated: `/api/state`, `/api/health`, `/api/mission-control`, `/api/approvals`, `/api/timeline`,
+`/api/situation`, `/api/briefing`, `/api/runtime`, `/api/sources`, `/api/documents`, `/api/reasoning`,
+`/api/council`, `/api/workshop`, `/api/resources`, `/api/cognition/runs`, `/api/presence`,
+`/api/autonomy/matrix`, `/api/world/epistemic`, `/api/evolution`, `/api/step-up`, `/api/perception`,
+`/api/taskgraph`, `/api/memory/associations` — plus the long-lived `/api/events` stream. **1 + 23 = 24 in
+flight per reload**, so the ceiling for this walk is `2 × 24 = 48`, and the observed 19 sits comfortably
+inside it.
+
+The evidence was already in the repository and was ignored: `t46-experience.spec.mjs:1865` uses
+`reloads * 25` and its comment records that the T-45 walk "misreported 23 cancelled reads" before settling on
+that number. The neighbouring spec had the right constant and the right story; this one had a guess.
+
+### Why both attempts failed the same way
+
+| Attempt | What was right | What was invented | Result |
+| --- | --- | --- | --- |
+| 1 | the idea of computing it | `(documentLoads - 1)` — the redirect | 21, too loose |
+| 2 | counting reloads | `7` requests in flight | 14, too tight |
+| 3 | counting reloads **and** the fan-out from `Promise.all` | nothing — the number is counted from the code | 48 |
+
+Both failures were the same mistake in different clothes: **a number I supplied instead of a number I
+measured.** Attempt 1 measured the wrong thing (document loads) and supplied the multiplier. Attempt 2
+measured the right thing (reloads) and supplied the multiplier.
+
+That is now three-for-three with §14's `budget.remaining === 3` and STEP 1's `expiresAt` literal. The pattern
+is not "date bombs" or "flaky tests" — it is **assertions containing a constant that describes the author's
+machine or the author's inference, in a place where a relationship was available**.
+
+### What is true now
+
+- `abortCeiling = reloads × (23 fan-out + 1 stream)`, with `23` counted from `Promise.all` and the fan-out
+  width published in the annotation (`abortCeiling N over R reload(s) x I in flight`) so the multiplier is
+  auditable next time instead of invisible.
+- **This third version has not been observed.** It is the same position the first two were in, and this
+  record has now twice said "verified" about a ceiling that was wrong. The honest statement is: the number is
+  counted from the code, the annotation will print it, and if it is wrong it will be wrong in public.

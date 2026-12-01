@@ -605,8 +605,27 @@ test('T-44: a governed standing order runs through the ECP, Lockdown halts it, a
     // reads) times the document loads the browser actually performed. The first load aborts nothing - it
     // is the document that starts the requests - so the allowance is (loads - 1) navigations' worth, and
     // the run's own count is published rather than assumed.
-    const abortCeiling = reloadCount * 7;
+    // T-46 evidence pass (2026-11-19): 7 was a GUESS and CI disproved it. Run 46666249112 reported
+    // "reloadAborts 19 | abortCeiling 14" - Expected <= 14, Received: 19.
+    //
+    // The real fan-out is much wider than the six reads the old comment listed. `refreshWorkstation()` in
+    // assets.js:7707 issues one Promise.all over 23 endpoints (/api/state, /api/health, /api/mission-control,
+    // /api/approvals, /api/timeline, /api/situation, /api/briefing, /api/runtime, /api/sources,
+    // /api/documents, /api/reasoning, /api/council, /api/workshop, /api/resources, /api/cognition/runs,
+    // /api/presence, /api/autonomy/matrix, /api/world/epistemic, /api/evolution, /api/step-up,
+    // /api/perception, /api/tasks…, /api/associations), plus the long-lived SSE stream on /api/events.
+    // That is 1 + 23 = 24 in flight, and the T-45 and T-46 walks pin 25 per reload for exactly this reason
+    // - t46-experience.spec.mjs:1865 records that the T-45 walk "misreported 23 cancelled reads" before it
+    // settled on that number.
+    //
+    // So the ceiling is the fan-out the client actually has, counted from `Promise.all` rather than guessed:
+    // the stream plus the fan-out, times the reloads the walk really performed.
+    const FANOUT_REQUESTS = 23;   // readApi() calls inside the single Promise.all at assets.js:7707
+    const STREAM_REQUESTS = 1;    // the long-lived /api/events stream
+    const IN_FLIGHT_PER_RELOAD = FANOUT_REQUESTS + STREAM_REQUESTS;
+    const abortCeiling = reloadCount * IN_FLIGHT_PER_RELOAD;
     run.reloads = reloadCount;
+    run.inFlightPerReload = IN_FLIGHT_PER_RELOAD;
     run.abortCeiling = abortCeiling;
     // A request that died WITHOUT a reload would not be in this list at all - it would be in
     // failedRequests, asserted empty immediately above - so the ceiling cannot hide a real defect.
