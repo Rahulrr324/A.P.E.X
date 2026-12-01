@@ -96,7 +96,60 @@ const run = {
 
 function writeSummary() {
   fs.mkdirSync(path.dirname(summaryPath), { recursive: true });
+  // The artifact directory is created here, not only when a screenshot is taken: the first checkpoint
+  // runs before any image is written, and the text files below live in it.
+  fs.mkdirSync(artifactDir, { recursive: true });
+  // Counted from the manifest at write time, so a screenshot added late in the walk still counts.
+  run.screenshots = (run.screens ?? []).length;
   fs.writeFileSync(summaryPath, `${JSON.stringify(run, null, 2)}\n`);
+  // T-46 evidence pass: two files that exist so a reader does not have to parse JSON to find the numbers
+  // CI used to swallow. `screens.txt` is a manifest - one line per PNG, with viewport, mode and view, so
+  // an image in the artifact can be traced to the measurement that produced it. `evidence.txt` is the
+  // plain-text companion to the annotation: the geometry, the deck, `scrollHeight`, and the worst contrast
+  // WITH the selector that produced it. Both are rewritten at every checkpoint, so a run that dies
+  // mid-walk still leaves the numbers it had reached.
+  const lines = [];
+  const worst = [];
+  for (const row of run.viewports ?? []) {
+    lines.push(
+      `${row.viewport.width}x${row.viewport.height}  header ${row.header.height}px/${row.header.rows}row  `
+      + `core centre x=${row.core.centre.x} y=${row.core.centre.y}  `
+      + `delta ${(row.core.deltaRatio * 100).toFixed(2)}%  widest ${row.core.isWidest}  `
+      + `scroll ${row.document.scrollHeight}/${row.document.innerHeight}  `
+      + `deck ${row.document.deck ? row.document.deck.height + 'px' : 'none'}  `
+      + `barOnScreen ${row.commandBar.onScreen}`,
+    );
+    if (row.contrast && row.contrast.worst) {
+      worst.push(
+        `${row.viewport.width}x${row.viewport.height}  worst ${row.contrast.worst.ratio.toFixed(2)}:1 `
+        + `at ${row.contrast.worst.selector}  (${row.contrast.worst.colour ?? 'colour unknown'}; `
+        + `${row.contrast.samples} samples, minimum ${row.contrast.minimum === null ? 'null' : row.contrast.minimum.toFixed(2)}:1)`,
+      );
+    } else if (row.contrast) {
+      worst.push(`${row.viewport.width}x${row.viewport.height}  no measurable contrast sample (${row.contrast.samples} taken, missing ${JSON.stringify(row.contrast.missing)})`);
+    }
+  }
+  const evidence = [
+    'T-46 experience walk - plain-text evidence',
+    `head ${process.env.GITHUB_SHA ?? 'unknown (not running in CI)'}`,
+    `lastPhase ${run.lastPhase}`,
+    '',
+    'GEOMETRY (measured in the browser, per viewport)',
+    ...(lines.length > 0 ? lines : ['  none measured yet']),
+    '',
+    'CONTRAST (worst sample, with the selector that produced it)',
+    ...(worst.length > 0 ? worst : ['  none measured yet']),
+    '',
+    `GATES ${run.gatesJudged.filter((entry) => entry.ok).length} passed / ${run.gatesJudged.filter((entry) => !entry.ok).length} failed of ${run.gatesJudged.length}`,
+    `FAILURES ${run.failures.length === 0 ? 'none' : JSON.stringify(run.failures, null, 2)}`,
+    '',
+  ];
+  fs.writeFileSync(path.join(artifactDir, 'evidence.txt'), `${evidence.join('\n')}\n`);
+  const manifest = ['name	file	bytes	viewport	mode	view', ...(run.screens ?? []).map((entry) => [
+    entry.name, entry.file, String(entry.bytes),
+    `${entry.viewport.width}x${entry.viewport.height}`, entry.mode ?? '-', entry.view,
+  ].join('\t'))];
+  fs.writeFileSync(path.join(artifactDir, 'screens.txt'), `${manifest.join('\n')}\n`);
 }
 
 // Written after every phase: a test killed by its own timeout never reaches its `finally`, and a suite
@@ -576,12 +629,21 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
   });
 
   let shot = 0;
-  const screenshot = async (name) => {
+  // T-46 evidence pass: every screenshot carries the facts a reader needs to place it - viewport, mode
+  // and view - because a PNG in an artifact with no metadata is a picture nobody can audit against.
+  const screenshot = async (name, meta = {}) => {
     shot += 1;
     const file = path.join(artifactDir, `${String(shot).padStart(2, '0')}-${name}.png`);
     await page.screenshot({ path: file, fullPage: false });
     run.screenshots = shot;
-    run.screens.push({ name, file: path.relative(repoDir, file), bytes: fs.statSync(file).size });
+    run.screens.push({
+      name,
+      file: path.relative(repoDir, file),
+      bytes: fs.statSync(file).size,
+      viewport: meta.viewport ?? { name: 'unknown', width: page.viewportSize()?.width ?? null, height: page.viewportSize()?.height ?? null },
+      mode: meta.mode ?? null,
+      view: meta.view ?? name,
+    });
   };
 
   try {
@@ -609,14 +671,31 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         '#core-caption', '#core-state', '.deck .panel h2', '#chat-text', '#connectivity',
         '.deck .panel li', '#briefing-status', '#session',
       ]);
-      const minimum = contrast.samples.length > 0
-        ? contrast.samples.reduce((min, entry) => Math.min(min, entry.ratio), Number.POSITIVE_INFINITY)
+      const measured = contrast.samples.filter((entry) => typeof entry.ratio === 'number');
+      const minimum = measured.length > 0
+        ? measured.reduce((min, entry) => Math.min(min, entry.ratio), Number.POSITIVE_INFINITY)
+        : null;
+      // T-46 evidence pass: the WORST sample, with the selector that produced it. A bare minimum says
+      // the page passed; it does not say which text was closest to failing, and that is the number an
+      // owner auditing contrast actually needs. `null` selectors stay in the list rather than being
+      // dropped: a sample that could not be measured is a fact about the audit.
+      const worst = measured.length > 0
+        ? measured.reduce((low, entry) => (entry.ratio < low.ratio ? entry : low))
         : null;
 
-      await screenshot(`viewport-${viewport.name}`);
+      await screenshot(`viewport-${viewport.name}`, {
+        viewport: { name: viewport.name, width: viewport.width, height: viewport.height },
+        mode: await page.evaluate(() => document.body.dataset.mode ?? null),
+        view: 'full-deck',
+      });
       run.viewports.push({
         viewport, header, core, document: document_, commandBar, interiors, mobile,
-        contrast: { minimum, samples: contrast.samples.length, missing: contrast.missing },
+        contrast: {
+          minimum,
+          samples: contrast.samples.length,
+          missing: contrast.missing,
+          worst: worst === null ? null : { selector: worst.selector, ratio: worst.ratio, colour: worst.colour ?? null },
+        },
       });
       checkpoint(`measured-${viewport.name}`, {
         headerHeight: header.height, headerRows: header.rows,
@@ -788,6 +867,24 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
 
     // (a) a fresh session on a seeded workstation: the sequence RUNS, from real sources, inside 4 s.
     const first = await bootRun('');
+    // T-46 evidence pass: the boot overlay as an IMAGE, captured MID-PLAY on the overlay's own page in
+    // its own context. It has to happen here - the overlay lives for the length of one sequence and is
+    // gone by the time any later step runs - and it has to happen before the wait below, or the sequence
+    // has finished and the picture is of an empty page.
+    if (first.appeared) {
+      const bootShot = path.join(artifactDir, 'view-boot-midplay.png');
+      await first.bootPage.screenshot({ path: bootShot, fullPage: false }).catch(() => null);
+      if (fs.existsSync(bootShot)) {
+        run.screens.push({
+          name: 'view-boot-midplay',
+          file: path.relative(repoDir, bootShot),
+          bytes: fs.statSync(bootShot).size,
+          viewport: { name: 'boot', width: 1280, height: 720 },
+          mode: null,
+          view: 'boot-sequence-mid-play',
+        });
+      }
+    }
     run.boot = { firstSession: null, secondLoad: null, quick: null, forcedFailure: null, reducedMotion: null };
     if (first.appeared) {
       await first.bootPage.waitForFunction(
@@ -972,6 +1069,11 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       };
     }, mode);
 
+    // T-46 evidence pass: the five mode images are taken at 1600x900, the largest measured viewport,
+    // because that is the size the evidence request names and the size a reviewer will compare against.
+    // The property readings are unaffected by the viewport - they are computed style - so widening the
+    // page here does not change what the pairwise gates compare.
+    await page.setViewportSize({ width: 1600, height: 900 });
     for (const mode of MODE_NAMES) {
       const readings = await readMode(mode);
       await page.waitForTimeout(120);
@@ -980,7 +1082,8 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       readings.shot = fs.readFileSync(shotPath);
       run.modes.table.push(readings);
     }
-    run.screenshots = (run.screenshots ?? 0) + MODE_NAMES.length;
+    // The count is derived from the manifest at write time (writeSummary), so it cannot drift from
+    // the files on disk - including the images captured after this line runs.
 
     // The pairwise rule: count the properties that differ and require three.
     const modePairs = [];
@@ -1003,11 +1106,22 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       gate(entry.pixels === true, `modes render differently: ${entry.pair}`,
         entry.pixels ? 'screenshots differ' : 'the two modes painted identical pixels');
     }
-    // Every mode's screenshot is deleted again: the artifact holds the walk's evidence, not 5 full-size
-    // PNGs of one screen, and the summary carries the comparison result.
+    // T-46 evidence pass: the five mode PNGs are KEPT. They used to be deleted after the byte comparison,
+    // on the argument that the artifact should hold the walk's evidence rather than five full-size images
+    // of one screen. That argument cost the milestone its only visual record of the five modes: the
+    // comparison verdict survived and the pictures did not, so "the modes differ" was a claim with no
+    // image behind it. They stay, under stable names, and the manifest lists them.
     for (const entry of run.modes.table) {
       const file = path.join(artifactDir, `mode-${entry.mode}.png`);
-      fs.rmSync(file, { force: true });
+      const bytes = fs.statSync(file).size;
+      run.screens.push({
+        name: `mode-${entry.mode}`,
+        file: path.relative(repoDir, file),
+        bytes,
+        viewport: { name: 'mode', width: 1600, height: 900 },
+        mode: entry.mode,
+        view: 'deck',
+      });
       delete entry.shot;
     }
 
@@ -1129,6 +1243,28 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     gate(resolvable.checked > 0 && resolvable.resolved === resolvable.checked,
       'every data-evidence-id resolves to a record the server holds',
       `${resolvable.resolved} of ${resolvable.checked} (server holds ${resolvable.known})`);
+
+    // T-46 evidence pass: the brackets as an IMAGE, captured here while the seeded sheet is on screen.
+    // The gate above proves the ids resolve; only a picture shows what a corner bracket looks like on a
+    // row, and this milestone had none - every bracket claim was a DOM read.
+    {
+      const tagsShot = path.join(artifactDir, 'view-tags-seeded.png');
+      await page.screenshot({ path: tagsShot, fullPage: false }).catch(() => null);
+      // The mode is read from the page's own state, not from a harness variable: body[data-mode] is what
+      // the stylesheet keys on, so it is the only honest answer to "which mode is this a picture of".
+      const shotMode = await page.evaluate(() => document.body.dataset.mode ?? null);
+      if (fs.existsSync(tagsShot)) {
+        run.screens.push({
+          name: 'view-tags-seeded',
+          file: path.relative(repoDir, tagsShot),
+          bytes: fs.statSync(tagsShot).size,
+          viewport: { name: 'tags', width: 1280, height: 720 },
+          mode: shotMode,
+          view: 'memory-evidence-tags',
+          tags: seeded.ids.length,
+        });
+      }
+    }
     // The tier has to agree with the record, one bracket at a time. The first version of this block
     // only asserted the tier was one of two words - and run 46284896531 published
     // `tiers ['inferred']` over a record the walk had seeded as user_fact, so the gate passed on a
@@ -1484,6 +1620,28 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       && /demand 8/.test(selection.text ?? ''),
     'selecting a component is a read that names its declared numbers',
     `ids ${JSON.stringify(selection.ids)}, ${JSON.stringify(selection.selected)}, ${selection.text}`);
+
+    // T-46 evidence pass: the composition map as an IMAGE, taken with a part selected - which is the
+    // state the evidence request names. The selection gate above proves one node carries aria-selected;
+    // only a picture shows the ring, the drawn links and the gold cycle marking together.
+    {
+      const mapShot = path.join(artifactDir, 'view-workshop-selected.png');
+      await page.screenshot({ path: mapShot, fullPage: false }).catch(() => null);
+      const shotMode = await page.evaluate(() => document.body.dataset.mode ?? null);
+      if (fs.existsSync(mapShot)) {
+        run.screens.push({
+          name: 'view-workshop-selected',
+          file: path.relative(repoDir, mapShot),
+          bytes: fs.statSync(mapShot).size,
+          viewport: { name: 'workshop', width: 1280, height: 720 },
+          mode: shotMode,
+          view: 'workshop-composition-map-with-selection',
+          // The id the walk actually selected, not a literal: a manifest that names a part the walk did
+          // not select would be a wrong label on a right image.
+          selected: selection.target,
+        });
+      }
+    }
 
     // Zoom: the buttons move the scale and refuse at the bound with the bound named.
     const zoomed = await page.evaluate(async () => {

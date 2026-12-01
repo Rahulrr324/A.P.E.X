@@ -858,16 +858,36 @@ jobs:
               parts.append(
                   f"{row.get('viewport')} {row.get('width')}x{row.get('height')}"
                   f" header {row.get('headerHeight')}px/{row.get('headerRows')}row"
-                  f" coreX {((row.get('coreCentre') or {}).get('x'))} delta {round((row.get('coreDeltaRatio') or 0) * 100, 1)}%"
+                  f" coreX {((row.get('coreCentre') or {}).get('x'))}"
+                  f" coreY {((row.get('coreCentre') or {}).get('y'))}"
+                  f" delta {round((row.get('coreDeltaRatio') or 0) * 100, 1)}%"
                   f" coreWidest {row.get('coreIsWidest')}"
                   f" scroll {row.get('scrollHeight')}/{row.get('innerHeight')}"
                   f" scrolls {row.get('documentScrolls')}"
                   f" deck {row.get('deckHeight')}px"
                   f" barOnScreen {row.get('commandBarOnScreen')} ({row.get('commandBarPosition')})"
               )
+          # T-46 evidence pass: y is published beside x because the Core's vertical centre was computed
+          # on every walk and gated on none of them - the gate only ever checked x. A number that is
+          # measured but never printed is a number nobody can review, so it is printed here.
+          # The worst contrast sample is published WITH its selector. A bare minimum says the page
+          # passed; it does not say which text was closest to failing, so the annotation carries both.
+          for row in (run.get('viewports') or []):
+              c = row.get('contrast') or {}
+              w = c.get('worst') or {}
+              if w.get('selector'):
+                  parts.append(
+                      f"{row.get('viewport')} worst contrast {round(w.get('ratio'), 2)}:1"
+                      f" at {w.get('selector')} ({c.get('samples')} samples)"
+                  )
+              elif c:
+                  parts.append(f"{row.get('viewport')} contrast not measured ({c.get('samples')} samples, missing {c.get('missing')})")
           contrast = run.get('contrast') or {}
           if contrast.get('minimum') is not None:
               parts.append(f"contrast worst={round(contrast['minimum'], 2)}:1 over {contrast.get('samples')} samples")
+          # The plain-text companions are named in the annotation so a reader knows where the untruncated
+          # numbers live, and the manifest so an image can be traced to its measurement.
+          parts.append("plain text evidences: artifacts/t46/evidence.txt, artifacts/t46/screens.txt")
           behaviour = run.get('behaviour') or {}
           if behaviour:
               hb = behaviour.get('heartbeat') or {}
