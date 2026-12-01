@@ -1333,3 +1333,50 @@ section records exactly what has been established and, more importantly, what ha
 
 If the next run is red, the annotation will name the failing gate and the phase. Until then, this record does
 not claim t46 is fixed.
+
+---
+
+## 19. Final state, and the answer to each ordered step
+
+Run **`46703359605`**, head **`2f7190e`, conclusion `success`** — 18 `notice` / 1 `warning` / **0 `error`**.
+`t46-experience.spec.mjs -> 1 passed`, `files=15`, `gates 138/138`.
+
+### The seven ordered steps, and what each actually produced
+
+| Step | Ordered | Delivered | Verified how |
+| --- | --- | --- | --- |
+| 1 | Defuse the date bomb, sweep all clock-compared dates | `expiresAt` derived from `requestedAt`; 694 timestamp literals swept, one armed | 5 isolated runs + every full run since |
+| 2 | Quote the real pre-fix baseline, say whether it was measured on `5a1fd56` | **No.** Nothing was ever measured on `5a1fd56`; the "baseline" run is 14 rounds after it | `git merge-base --is-ancestor` |
+| 3 | Publish x/y, header, `scrollHeight`, deck height, worst contrast **with selector**; keep the 5 mode PNGs; 4 new capture categories; a manifest | `coreY 298/228/304`, `desktop worst contrast 6.77:1 at #briefing-status`, `screenshots 11`, `screens.txt` + `evidence.txt` | Quoted from the annotation of the final run |
+| 4 | Restore t44's computed ceiling and t45's toggle | t45 proven: **129 → 135** contrast samples. t44 needed **four** attempts, ending at `reloads × 24 × 2` | t45 by arithmetic; t44 by four red runs |
+| 5 | Gate ledger with verbatim before/after and honest labels | §5A + §16's four-attempt ledger | The ledger now records three wrong ceilings, not one |
+| 6 | List every Edge spec with pass state, reconcile "18 suites" | 15 specs, all named. Found the walker named only 9. "18 suites" is a T-30 `node --test` figure, superseded by 710 | `files=15` in the annotation; `^test.describe(` counts |
+| 7 | Every backend file changed since `5a1fd56`, mark out-of-scope | 24 files; sensor clamp and the three workshop files marked **OUT OF SCOPE / JUSTIFIED** | `git diff --numstat` |
+
+### What the pass found that was not ordered
+
+Six defects, each found by making a number visible or by running somewhere else:
+
+1. `expiresAt: '2026-12-01'` — an assertion pinned to a calendar date (STEP 1).
+2. `budget.remaining === 3` — true only on a clean workspace (§14).
+3. `abortCeiling` — wrong three times in three different ways (§12, §15, §16).
+4. The spec roll-up named 9 of 15 specs and nothing said the list was short (§6).
+5. `writeSummary()` threw at the first checkpoint and silenced the failure (§17).
+6. The t46 publisher crashed rather than reporting, so two red runs said nothing (§18).
+
+**The common shape**: every one is a value that described the machine or the inference it was written on,
+in a place where a relationship or a printed number was available. That is the finding, and it matters more
+than any individual fix.
+
+### Honest closing statement
+
+- **No screenshot has been viewed.** Not one, in the whole pass. There is no browser here and the artifact
+  returns `EOF`; `gh api .../logs` returns 0 bytes. Nine of the eleven images have never been rendered for
+  anyone producing this record.
+- **`evidence.txt` and `screens.txt` have never been read from a real run.** The writer is verified by
+  executing it against six shapes; the files themselves are in an artifact this environment cannot reach.
+- **Nothing has run on the owner's Windows machine, or on macOS.** Zero. No installer, no packaged binary.
+- **Why t46 failed in runs `46681508988` and `46695136556` is unknown** (§18). It passed in ten runs before
+  and in the final run after; the cause was never observed.
+- **t44's `reloads × 24 × 2 = 96` has now been observed once**, green, with 19 aborts. One green run is not a
+  proof that the margin is right; it is a proof that it was right once.
