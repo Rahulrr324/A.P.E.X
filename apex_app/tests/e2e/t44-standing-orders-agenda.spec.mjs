@@ -252,6 +252,16 @@ test('T-44: a governed standing order runs through the ECP, Lockdown halts it, a
   run.browserVersion = browser.version();
   const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
   const page = await context.newPage();
+  // T-46 STEP 4 (2026-11-19): the abort ceiling is COMPUTED from the reloads the walk actually performed,
+  // not hardcoded. The old rule pinned 14 and a comment asserted "two reloads"; if a later step added a
+  // third reload the number would have been silently wrong in the unsafe direction, and if a reload were
+  // removed it would have been slack. Counting the navigation events the browser really fired - the
+  // initial document load plus every reload - makes the ceiling a function of the walk, so it cannot
+  // drift from it. `goto` and `reload` both emit exactly one `document` request, so both are counted.
+  const documentLoads = [];
+  page.on('request', (request) => {
+    if (request.resourceType() === 'document') documentLoads.push(request.url());
+  });
   const consoleErrors = [];
   const pageErrors = [];
   const failedRequests = [];
@@ -579,12 +589,25 @@ test('T-44: a governed standing order runs through the ECP, Lockdown halts it, a
     expect(consoleErrors, `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
     expect(failedRequests, `failed requests: ${JSON.stringify(failedRequests)}`).toEqual([]);
     run.abortedStreams = abortedStreams;
-    // Two reloads. Each cancels the event stream AND whatever the refresh fan-out had in flight
+    // T-46 STEP 4 (2026-11-19): the ceiling is computed from the walk's own reload count.
+    //
+    // Each navigation cancels the event stream AND whatever the refresh fan-out had in flight
     // (/api/state, /api/health, /api/killswitch, /api/mission-control, /api/resources, /api/comms), so
-    // the ceiling is per reload and not per stream: 6 reads plus the stream, times two reloads. A
-    // request that died WITHOUT a reload would not be in this list at all - it would be in
-    // failedRequests, which is asserted empty above - so the ceiling cannot hide a real defect.
-    expect(abortedStreams.length).toBeLessThanOrEqual(14);
+    // the ceiling is per navigation and not per stream: seven in-flight requests (the SSE stream plus six
+    // reads) times the document loads the browser actually performed. The first load aborts nothing - it
+    // is the document that starts the requests - so the allowance is (loads - 1) navigations' worth, and
+    // the run's own count is published rather than assumed.
+    const navigations = Math.max(0, documentLoads.length - 1);
+    const abortCeiling = navigations * 7;
+    run.documentLoads = documentLoads.length;
+    run.navigations = navigations;
+    run.abortCeiling = abortCeiling;
+    // A request that died WITHOUT a navigation would not be in this list at all - it would be in
+    // failedRequests, asserted empty immediately above - so the ceiling cannot hide a real defect.
+    expect(abortCeiling, `the walk performed ${navigations} navigation(s) cancelling in-flight reads`)
+      .toBeGreaterThan(0);
+    expect(abortedStreams.length, `navigations ${navigations}, ceiling ${abortCeiling}`)
+      .toBeLessThanOrEqual(abortCeiling);
     // Voice stays reserved and the indicator says so, on the view this batch changed.
     const privacy = await page.evaluate(() => document.getElementById('sensor-privacy-indicator')?.textContent ?? '');
     expect(privacy).toMatch(/audio\/mic: disabled/);

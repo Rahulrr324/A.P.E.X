@@ -694,12 +694,29 @@ test('T-45: three routines run through the ECP, watchpoints judge live readings,
           '#sentinel-watchpoints-list li button[data-action="toggle-watchpoint"]',
           '#btn-wp-create',
           '#btn-wp-evaluate',
-          // T-46 STEP 1 removed '#btn-hud-overlay-toggle' from this list, and that is the whole of the
-          // change: the toggle lives in the measures popover now, and a control inside a panel that ships
-          // closed is display:none - it has no rendered colour, so asking for its contrast would be
-          // asking a question the page cannot answer. The popover's own controls are measured by the
-          // T-46 walk, which opens the panel and audits it while it is on screen.
+          // T-46 STEP 4 (2026-11-19): '#btn-hud-overlay-toggle' is BACK in the sample, and this time the
+          // walk makes sure it can actually be measured. T-46 STEP 1 removed it with the argument that a
+          // control inside a popover that ships closed is display:none, so asking for its contrast asks
+          // a question the page cannot answer. That was true of the code as written and false as a
+          // reason to stop auditing a control: the fix is to open the popover, not to drop the control.
+          // A contrast sample that quietly disappears is the weakening this pass exists to find, so the
+          // gate below also refuses to accept the toggle in `missing`.
+          '#btn-hud-overlay-toggle',
         ]);
+        // The measures popover ships closed, and a closed popover is display:none, so the toggle is
+        // measured with the popover OPEN and closed again afterwards. Both the opening and the closing
+        // are read back: a click that silently failed would leave every subsequent sample measuring a
+        // hidden element, which is the failure mode that made the STEP 1 removal look reasonable.
+        const popoverWasOpen = (await page.locator('#measures-trigger').getAttribute('aria-expanded')) === 'true';
+        if (!popoverWasOpen) await page.locator('#measures-trigger').click();
+        await expect(page.locator('#btn-hud-overlay-toggle')).toBeVisible();
+        const toggleMeasured = await measureContrast(page, ['#btn-hud-overlay-toggle']);
+        if (!popoverWasOpen) await page.locator('#measures-trigger').click();
+        // The toggle must have produced a real ratio, not a `missing` entry: this is the assertion whose
+        // absence let the sample be dropped in the first place.
+        expect(toggleMeasured.missing, `#btn-hud-overlay-toggle was not measurable: ${JSON.stringify(toggleMeasured.missing)}`)
+          .toEqual([]);
+        expect(toggleMeasured.samples.length, '#btn-hud-overlay-toggle produced no sample').toBeGreaterThan(0);
         // The overlay strip is only on screen in the compact posture, so it is measured only there.
         const stripMeasured = wanted === 'overlay'
           ? await measureContrast(page, ['#tactical-overlay-strip .overlay-key', '#overlay-lockdown', '#overlay-watchpoint-breaches'])
@@ -712,7 +729,7 @@ test('T-45: three routines run through the ECP, watchpoints judge live readings,
         expect(watchpointsOverflow.overflows,
           `${viewport.name}/${wanted} sentinel overflow: ${JSON.stringify(watchpointsOverflow.offending)}`).toBe(false);
         await screenshot(`viewport-${viewport.name}-${wanted}`);
-        for (const sample of [...playbookMeasured.samples, ...watchpointMeasured.samples, ...stripMeasured.samples]) {
+        for (const sample of [...playbookMeasured.samples, ...watchpointMeasured.samples, ...stripMeasured.samples, ...toggleMeasured.samples]) {
           expect(sample.ratio, `${sample.selector} at ${viewport.name}/${wanted} measures ${sample.ratio}`)
             .toBeGreaterThanOrEqual(4.5);
           contrastSamples.push({ viewport: viewport.name, posture: wanted, selector: sample.selector, ratio: Number(sample.ratio.toFixed(2)) });
@@ -720,8 +737,10 @@ test('T-45: three routines run through the ECP, watchpoints judge live readings,
         run.viewports.push({
           name: viewport.name, width: viewport.width, height: viewport.height, posture: wanted,
           playbooksOverflow: false, watchpointsOverflow: false,
-          samples: playbookMeasured.samples.length + watchpointMeasured.samples.length + stripMeasured.samples.length,
-          missing: [...playbookMeasured.missing, ...watchpointMeasured.missing, ...stripMeasured.missing],
+          samples: playbookMeasured.samples.length + watchpointMeasured.samples.length + stripMeasured.samples.length
+            + toggleMeasured.samples.length,
+          missing: [...playbookMeasured.missing, ...watchpointMeasured.missing, ...stripMeasured.missing,
+            ...toggleMeasured.missing],
         });
       }
     }
