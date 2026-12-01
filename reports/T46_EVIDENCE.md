@@ -120,9 +120,16 @@ no longer true.
 Both columns are the CI annotation `t46-experience-pass`, quoted verbatim. Baseline is the first STEP 1
 run; final is the head commit's run.
 
+**The "baseline" column is misnamed, and this is the correction.** `46051793546` ran at head `c817d0d` —
+*T-46 STEP 1 round 14* — which is a **descendant** of `5a1fd56`, so those numbers were taken after fourteen
+rounds of T-46 layout work. They are the settled geometry measured early, not the geometry before the
+fixes. **Nothing was ever measured on `5a1fd56`**, and nothing could have been: the T-46 walk does not
+exist in that tree (first T-46 commit `b5417c8`). See `T46_EXPERIENCE_BASELINE.md` for the three-run
+ancestry table proving it. The pre-fix state is *described from CSS*, never measured.
+
 | Viewport | Source | header | Core centre x (of centre) | document scrollHeight | deck height | command bar without scrolling |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1600×900 | baseline `46051793546` | 64 px / 1 row | 800 (of 800), delta 0 % | 900 | 752 px | True (relative) |
+| 1600×900 | `46051793546` (**post-fix**, STEP 1 r14) | 64 px / 1 row | 800 (of 800), delta 0 % | 900 | 752 px | True (relative) |
 | 1600×900 | **final `46446489757`** | 64 px / 1 row | 800 (of 800), delta 0 % | 900 | 752 px | True (relative) |
 | 1280×720 | baseline `46051793546` | 64 px / 1 row | 640 (of 640), delta 0 % | 720 | 574 px | True (relative) |
 | 1280×720 | **final `46446489757`** | 64 px / 1 row | 640 (of 640), delta 0 % | 720 | 574 px | True (relative) |

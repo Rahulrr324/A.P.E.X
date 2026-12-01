@@ -51,6 +51,32 @@ not changed since — the geometry held across every later run — but the citat
 run that also carries the boot, mode and bracket evidence, so a reader who checks any one number is
 checking it against the same walk as the rest of this file.
 
+**A correction, added 2026-12-01: this table is NOT a pre-fix baseline, and it was never measured on the
+pre-fix commit.**
+
+`46051793546` ran at head `c817d0d` — *T-46 STEP 1 round 14* — which is fourteen iterations of T-46
+layout work **after** `5a1fd56`. The numbers above therefore describe the deck *after* it was fixed, on
+the last round of STEP 1. They are the settled geometry, not the starting geometry.
+
+Nothing was ever measured on `5a1fd56`, and nothing could have been: the T-46 walk does not exist in that
+tree. The first T-46 commit is `b5417c8` (*STEP 0+1*), which is where the measuring instrument itself
+landed, and every run in this file has a head that is a descendant of it:
+
+| Run | Head | Position relative to `5a1fd56` |
+| --- | --- | --- |
+| `46051793546` | `c817d0d` | after — *STEP 1 round 14* |
+| `46178907999` | `d95bb31` | after — *STEP 2 round 7* |
+| `46261011711` | `58e5c65` | after — *STEP 3* |
+
+So the pre-fix state of this deck is **described, not measured**: §*The defects this milestone is
+answering* reads the shipped CSS at `5a1fd56` (a grid header, `min(260px,70vw)` Core, ~2 000 px document)
+and says outright that "nothing in the tree has ever measured it". That is the honest limit of the
+baseline claim: causes read from source at `5a1fd56`, effects measured only after the fixes.
+
+To obtain a true pre-fix baseline, the walk would have to be run against `5a1fd56`'s CSS — which means
+checking out that tree, carrying the T-46 spec into it, and running CI there. That has not been done, and
+this file does not simulate it.
+
 The annotation, verbatim:
 
 ```
