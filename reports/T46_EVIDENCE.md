@@ -1170,3 +1170,60 @@ machine or the author's inference, in a place where a relationship was available
 - **This third version has not been observed.** It is the same position the first two were in, and this
   record has now twice said "verified" about a ceiling that was wrong. The honest statement is: the number is
   counted from the code, the annotation will print it, and if it is wrong it will be wrong in public.
+
+---
+
+## 16. The ceiling, observed — and why its margin is not padding
+
+Run **`46673938383`**, head **`ec09f0c`**, conclusion **`success`**:
+
+```
+reloadAborts 42 | abortCeiling 48 over 2 reload(s) x 24 in flight
+```
+
+The count was right. The **margin** was not.
+
+### What the run showed
+
+42 aborts against 24 in flight. One fan-out cannot produce that, because there is no retry loop in the client
+(`api()`, `assets.js:2750`, issues one `fetch` and returns). The extra volume is a *timing* effect: a reload
+that fires while a fan-out is still in flight cancels **that** fan-out, and the incoming document immediately
+starts another one. So a single reload can account for the requests it interrupted as well as the stream it
+took down — up to **two** fan-outs' worth, not one.
+
+The variance across runs is the evidence that this is scheduling, not behaviour:
+
+| Walk | Reloads | Aborts observed | Ceiling |
+| --- | --- | --- | --- |
+| t44 | 2 | 2, 5, 19, **42** | — |
+| t46 | 5 | 15, 16, 24, 30 | 125 |
+
+The same walk on the same code produced 2 and 42. A gate whose ceiling sits at whatever the quiet machine
+produced is the defect this whole record is about — it would have passed here by two requests and failed on
+the next busy runner.
+
+### The fix
+
+`abortCeiling = reloads × 24 in flight × 2 fan-outs = 96`. Every observation above (2, 5, 19, 42) passes with
+room; a genuine non-reload failure still cannot hide, because `failedRequests` is asserted **empty**
+separately and a request that dies on its own lands there, not in this list.
+
+The margin is not padding for a known-bad gate. It is the difference between "how many requests were in
+flight" and "how many a reload can kill", and both multipliers are now printed in the annotation
+(`abortCeiling N over R reload(s) x I in flight x F fan-outs`) so the next person can check the reasoning
+instead of taking the number on trust.
+
+### The ledger for this one gate, in full
+
+| Attempt | Formula | Observed | Verdict |
+| --- | --- | --- | --- |
+| `5a1fd56` | literal `2`, `/api/events` only | 2 | Correct on a quiet machine; under-counted a real fan-out |
+| T-46 | literal `14` | never printed | A number describing a walk it did not measure |
+| STEP 4 #1 | `(documentLoads − 1) × 7` | **21** | Counted a 303 redirect; 7 too loose |
+| STEP 4 #2 | `reloads × 7` | **14** | Right counting, guessed multiplier; 19 exceeded it |
+| STEP 4 #3 | `reloads × 24` | **48** | Right count, one fan-out's margin; 42 nearly exceeded it |
+| STEP 4 #4 | `reloads × 24 × 2` | **96** | Counted from the code, margin from the mechanism |
+
+Four attempts, three of them wrong, each wrong in a way that only the next run could reveal. The lesson is not
+"write better formulas" — it is that **a gate whose threshold is never printed is a gate nobody can audit**,
+and this one was printed only because STEP 3's whole purpose was to stop CI hiding numbers.

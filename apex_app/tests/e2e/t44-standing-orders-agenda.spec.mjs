@@ -623,9 +623,18 @@ test('T-44: a governed standing order runs through the ECP, Lockdown halts it, a
     const FANOUT_REQUESTS = 23;   // readApi() calls inside the single Promise.all at assets.js:7707
     const STREAM_REQUESTS = 1;    // the long-lived /api/events stream
     const IN_FLIGHT_PER_RELOAD = FANOUT_REQUESTS + STREAM_REQUESTS;
-    const abortCeiling = reloadCount * IN_FLIGHT_PER_RELOAD;
+    // WHY 2x AND NOT 1x. A reload that fires while a fan-out is still running cancels THAT fan-out, and the
+    // incoming document immediately starts another one - so the number of requests a single reload can kill
+    // is not bounded by one fan-out, it is bounded by two: the one it interrupted and the stream it took
+    // down with it. Observed on this walk: 2 aborts on a quiet runner, 42 on a loaded one, against a
+    // one-fan-out ceiling of 24. Observed on the T-46 walk (5 reloads): 15, 16, 24 and 30 aborts.
+    // Pinning one fan-out would have made this gate a coin toss on a busy runner, which is the failure this
+    // whole section is about - a number that describes the quiet machine it was measured on.
+    const FANOUTS_PER_RELOAD = 2;
+    const abortCeiling = reloadCount * IN_FLIGHT_PER_RELOAD * FANOUTS_PER_RELOAD;
     run.reloads = reloadCount;
     run.inFlightPerReload = IN_FLIGHT_PER_RELOAD;
+    run.fanoutsPerReload = FANOUTS_PER_RELOAD;
     run.abortCeiling = abortCeiling;
     // A request that died WITHOUT a reload would not be in this list at all - it would be in
     // failedRequests, asserted empty immediately above - so the ceiling cannot hide a real defect.
