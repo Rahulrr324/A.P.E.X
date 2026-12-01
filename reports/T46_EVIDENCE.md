@@ -1017,8 +1017,13 @@ touch does not — which is the general, unglamorous recommendation this record 
 
 ### Final state
 
-- Head **`14cfc40`**, CI run **`46600656764`**, conclusion **`success`**, 18 `notice` / 1 `warning` / **0
-  `error`**.
+The head moved twice after §13 was written, both times because CI said it should. `b2be74b` (this section)
+went **red** — on a pre-existing assertion, not on the text it changed (§14). `70f3920` is the head, and it is
+green.
+
+- Head **`70f3920`**, CI run **`46655989215`**, conclusion **`success`**, 18 `notice` / 1 `warning` / **0
+  `error`**. Verified on that run: `abortCeiling 14 over 2 reload(s)`, `coreY 298 / 228 / 304`,
+  `worst contrast 6.77:1 at #briefing-status` ×3, `screenshots 11`, `gates 138/138 passed`, `files=15`.
 - `npm test`: **4462 tests, 4460 pass, 0 fail, 0 cancelled, 2 skipped, 709 suites, 0 todo**, plan `1..1547`.
 - `node --check`: **650 files, 0 failures**. `new Function(UI_CLIENT)`: **OK** (462,630 bytes, 0 backticks).
 - **`main` is still `fb09e73` and was never touched.**
