@@ -795,6 +795,10 @@ be misleading if it did not say so.
 
 ## 11. End-of-pass state
 
+§11 was written at STEP 7. Two commits followed it, both forced by what CI showed (§12, §13), so the
+authoritative end state is **§13's**: head `14cfc40`, run `46600656764`. The block below is kept because it is
+what the seven-step sequence ended on, not because it is the branch's tip.
+
 `git status -sb`, `git log`, and the branch guard, taken after STEP 7's changes were written:
 
 ```
@@ -821,8 +825,9 @@ e9a277e T-46 evidence pass 5/7: the gate ledger, with verbatim before/after and 
 **`main` is `fb09e73` and was never touched.** Every commit in this pass is on
 `arena/c4691a2f-a-p-e-x`, pushed one step at a time, and no commit was made before its step had been run.
 
-The final commit — STEP 7, carrying this section — is the head whose CI run is quoted in the final report.
-If that run is red, this document is the thing to disbelieve first.
+STEP 7's commit was green (`46595206474`). It was not the last commit: publishing the t44 ceiling there
+proved the formula behind it was wrong (§12), and correcting it produced `14cfc40`, green as `46600656764`.
+**If either of those runs is red, this document is the thing to disbelieve first.**
 
 ### The exact totals this pass ended on
 
@@ -955,3 +960,41 @@ invisible (t31–t36, the ones inside `test.describe`) are the first six lines. 
 6. **Two unidentified test failures** — §9 item 9 (run 1) and item 10 (a STEP 6 full run). Neither recurred.
 7. **Nothing has run on the owner's Windows machine, or on macOS.** Zero. No installer, no packaged binary,
    no window ever opened on a real desktop.
+
+---
+
+## 13. The ceiling, observed at last
+
+Run **`46600656764`**, head **`14cfc40`**, conclusion **`success`**, `2026-12-01T07:43:06Z → 07:55:46Z`.
+Quoted from `t44-standing-orders-agenda`:
+
+```
+reloadAborts 2 | abortCeiling 14 over 2 reload(s)
+```
+
+**14.** The corrected ceiling is now observed, and it is identical to the literal it replaced — which is
+exactly what §5A row A claimed on its first attempt and could not then prove, and what it wrongly claimed was
+already true.
+
+The sequence, kept in full because the sequence is the finding:
+
+| Version | Formula | Value CI reported | Assessment |
+| --- | --- | --- | --- |
+| Original (`5a1fd56`) | literal `2`, counting only `/api/events` aborts | 2 | Too tight: a reload aborts the whole refresh fan-out, so it was reported as a failure |
+| T-46, pre-pass | literal `14`, comment says "two reloads" | never printed | Fixed number describing a walk it did not measure |
+| STEP 4, first attempt | `(documentLoads - 1) * 7` | **21** | **Seven looser than the literal.** Counted a 303 redirect as a cancellation |
+| STEP 4, corrected | `reloads * 7` | **14** | Identical strength to the literal, computed from the walk |
+
+The percentage-of-change column that is missing from that table is the point: the third row looked like a
+repair and was a regression, and no amount of reading the code would have shown it. Only printing the number
+showed it. Every gate this pass touched now publishes its value for that reason, and every gate it did not
+touch does not — which is the general, unglamorous recommendation this record ends on.
+
+### Final state
+
+- Head **`14cfc40`**, CI run **`46600656764`**, conclusion **`success`**, 18 `notice` / 1 `warning` / **0
+  `error`**.
+- `npm test`: **4462 tests, 4460 pass, 0 fail, 0 cancelled, 2 skipped, 709 suites, 0 todo**, plan `1..1547`.
+- `node --check`: **650 files, 0 failures**. `new Function(UI_CLIENT)`: **OK** (462,630 bytes, 0 backticks).
+- **`main` is still `fb09e73` and was never touched.**
+- **No screenshot has been viewed.** Not one, at any point, by anyone producing this report.
