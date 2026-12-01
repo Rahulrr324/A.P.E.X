@@ -1380,3 +1380,47 @@ than any individual fix.
   and in the final run after; the cause was never observed.
 - **t44's `reloads × 24 × 2 = 96` has now been observed once**, green, with 19 aborts. One green run is not a
   proof that the margin is right; it is a proof that it was right once.
+
+---
+
+## 20. Final figures
+
+```
+$ git rev-parse HEAD
+eddee36
+$ git status -sb
+## arena/c4691a2f-a-p-e-x
+$ git rev-parse main
+fb09e73f2d875fe8697d731c9b9845dd054a0465     (never touched)
+
+$ git log -n 8 --oneline
+eddee36 T-46 evidence pass: final state, and what each ordered step actually produced
+2f7190e T-46 evidence pass: make the t46 publisher incapable of dying silently
+783d810 T-46 evidence pass: the summary writer killed the walk it was reporting on
+8acb003 T-46 evidence pass: the margin, not the count, was wrong this time
+ec09f0c T-46 evidence pass: the ceiling was wrong twice, for the same reason
+d354789 T-46 evidence pass: point the final state at the run that is actually green
+70f3920 T-46 evidence pass: the red run was an assertion about the author's machine
+b2be74b T-46 evidence pass: the ceiling observed at 14, and the report's final state
+```
+
+| Check | Result |
+| --- | --- |
+| CI run | **`46711032427`**, head `eddee36`, **`success`**, 18 `notice` / 1 `warning` / **0 `error`** |
+| `npm test` (local) | **4468 tests, 4466 pass, 0 fail, 0 cancelled, 2 skipped, 710 suites, 0 todo**, plan `1..1547` |
+| `node --check` | **650 files, 0 failures** |
+| `new Function(UI_CLIENT)` | **OK** — 462,630 bytes, 8,639 lines, 0 backticks |
+| `vm.SourceTextModule(UI_CLIENT)` | **OK** |
+| `UI_CSS` / `UI_PAGE` | 71,226 B / 82,328 B |
+| Browser | Edge `158.0.4370.33`, `/usr/bin/microsoft-edge` (system), Playwright project `chromium` |
+| Specs | **`files=15`**, all passed, `t46-experience.spec.mjs -> 1 passed`, `gates 138/138` |
+| t46 evidence | `screenshots 11`, `coreY 298/228/304`, `worst contrast 6.77:1 at #briefing-status` ×3 |
+| t44 | `reloadAborts 2`, `abortCeiling 96 over 2 reload(s) x 24 in flight x 2 fan-outs` |
+| Artifact | `t31-t32-real-browser`, **36,643,135 B**, 14-day retention — **not downloadable from here (EOF)** |
+
+### The one thing to read if you read nothing else
+
+Nine of the eleven screenshots this milestone produced **have never been looked at**, and two of the three
+gates this pass was told to repair were wrong the first time it repaired them. Both facts are in this
+document because the alternative — reporting a green tick and a list of files — would have been true and
+useless.
