@@ -731,12 +731,37 @@ and nine of the images this report discusses have never been produced anywhere y
 8. **The STEP 6 walker fix is unverified against a real report.** It was tested against a synthetic one
    containing both nesting shapes; the real annotation it replaces was read back and diagnosed, but the new
    one has not run.
-9. **Run 1's failing test is unidentified**; only run 2's is known (§2).
+9. **Run 1's failing test is unidentified**; only run 2's is known (§2). **NB**: if it was
+   `T-32 host and workspace sensor`, it is now explained — see item 10.
 10. **A full `npm test` during STEP 6 reported `fail 1`, and the failing test is unidentified.** The output
     was not captured, and three subsequent full runs were green (`4462 / 4460 / 0`). The commit at that
     moment touched only `.github/workflows/apex-app-tests.yml` and this report, so it cannot plausibly be
     the cause — but "cannot plausibly" is not "is not", and this is logged as **unidentified**, not as a
-    flake. It is now the **second** unidentified failure in this pass.
+    flake.
+11. **FOUND IN CI, THEN FIXED.** CI run `46606215186` went red on `T-32 host and workspace sensor` —
+    `the briefing carries the live perception reading`, `expected: 3, actual: 2` — on a commit that changed
+    only report text. The cause is a latent defect in a pre-existing assertion, and it is the same class of
+    defect as the date bomb: **an assertion that is true only on the machine it was written on.**
+
+    `tests/perception-sensor.test.js` called `perceptionSense()` and then asserted the push governor's
+    `budget.remaining === 3`. But a sensing pass is also an *occasion*: `deriveAdvisories(reading)` runs on
+    the reading and any condition — `workspace_dirty`, `memory_pressure`, `load_pressure`,
+    `storage_pressure` — admits an advisory through the governor, spending one of the three slots. On a CI
+    checkout whose own tree is dirty, `perceptionSense()` therefore leaves `remaining = 2` before the
+    briefing is ever fetched.
+
+    Proven, not reasoned: with an injected sensor reading `dirtyFiles: 3`, one `perceptionSense()` yields
+    `advisories ["workspace_dirty"]`, `remaining 2, used 1`; with `dirtyFiles: 0` it yields `remaining 3,
+    used 0`. That reproduces CI's exact numbers. The assertion was rewritten to the invariant that holds on
+    any machine — `used >= 0`, `0 <= remaining <= limit`, and `remaining + used === limit` — verified green
+    on **both** the clean and the dirty case, where the old one failed on the dirty case.
+
+    Whether this is the same failure as item 10 **is not established**: the log was not captured, so the
+    identity is a candidate, not a match. It is recorded that way.
+
+    This is the third instance in this pass of one pattern, and the pass ends on it: a green suite is a
+    measurement of the machine that ran it, and an assertion pinned to `3` rather than to a relationship is
+    as fragile as an `expiresAt` pinned to a calendar date.
 11. **The `missing`-is-silently-dropped hole is closed for one control only.** Found in STEP 4 (§5A/B):
     every `measureContrast` call site partitions unmeasurable selectors into `missing`, and every assertion
     in t43, t44 and t46 consumes only `.samples`. A selector that cannot be measured is dropped and the
@@ -998,3 +1023,87 @@ touch does not — which is the general, unglamorous recommendation this record 
 - `node --check`: **650 files, 0 failures**. `new Function(UI_CLIENT)`: **OK** (462,630 bytes, 0 backticks).
 - **`main` is still `fb09e73` and was never touched.**
 - **No screenshot has been viewed.** Not one, at any point, by anyone producing this report.
+
+---
+
+## 14. The red run, and the third instance of the same defect
+
+Run **`46606215186`**, head **`b2be74b`** — the commit that added §13 and changed **only report text** — came
+back **`failure`**. The annotation:
+
+```
+not ok 8  - the briefing carries the live perception reading
+            expected: 3
+            actual:   2
+not ok 771 - T-32 host and workspace sensor
+```
+
+A text-only commit cannot break a sensor. So either CI was flaky or the suite was already holding a defect
+that this run happened to trip. It was the second.
+
+### What the assertion was
+
+`tests/perception-sensor.test.js` took one governed sensing pass and then asserted the push governor's
+budget:
+
+```js
+await app.controller.perceptionSense({ reason: 'T-32 briefing read' });
+...
+assert.equal(body.perception.budget.limit, 3);
+assert.equal(body.perception.budget.remaining, 3);   // <-- only true on a clean workspace
+```
+
+### Why it was wrong
+
+A sensing pass is not only a measurement; it is an **occasion**. `sense()` ends with
+`deriveAdvisories(reading)` → `deliverAdvisories(pushGovernor, …)`, and any condition in the reading —
+`workspace_dirty`, `workspace_unreadable`, `memory_pressure`, `load_pressure`, `storage_pressure` — admits an
+advisory through the governor and spends one of the three hourly slots. A CI checkout whose own tree has
+uncommitted files therefore leaves `remaining = 2` **before the briefing route is ever called**.
+
+The thresholds are not exotic: workspace dirty on any uncommitted file, memory at 90 % used, load at 90 % per
+core, disk at or below 10 % free. A busy runner can trip more than one.
+
+### Proven, not reasoned
+
+An injected sensor (`createApp({ perceptionSensor })`, the T-42 seam) reading a fixed host with only
+`workspace.dirtyFiles` varied:
+
+| Reading | Advisories derived | Governor after one `perceptionSense()` |
+| --- | --- | --- |
+| `dirtyFiles: 0` | `[]` | `remaining 3, used 0` |
+| `dirtyFiles: 3` | `['workspace_dirty']` | **`remaining 2, used 1`** |
+
+The second row is CI's exact observation. The sensor was working as designed; the assertion was wrong about
+the machine.
+
+### The fix
+
+```js
+assert.ok(body.perception.budget.used >= 0, …);
+assert.ok(body.perception.budget.remaining <= 3 && body.perception.budget.remaining >= 0, …);
+assert.equal(body.perception.budget.remaining + body.perception.budget.used, 3,
+  'the budget accounts for every slot: remaining + used === limit');
+```
+
+These hold on **any** machine. Verified green on both rows of the table above — the clean case the old
+assertion was written for, and the dirty case it failed on.
+
+### Why this closes the pass rather than interrupting it
+
+This is the **third** instance of one defect in this record:
+
+1. `expiresAt: '2026-12-01'` — an assertion pinned to a **calendar date** (STEP 1).
+2. `abortCeiling = (documentLoads - 1) * 7` — a ceiling pinned to a **counting assumption** about redirects
+   (§12).
+3. `budget.remaining === 3` — an assertion pinned to a **machine state** (here).
+
+All three were green when written and green for a long time after. None was found by reading the code; each
+was found by making the value visible or by running somewhere else. That is the finding this pass actually
+produced, and it is worth more than the seven steps that were ordered:
+
+> A test that passes is a measurement of the machine that ran it. An assertion pinned to a specific number
+> instead of a relationship is a report on the author's environment, and it will fail on someone else's.
+
+Whether this is also the failure logged in §9 item 10 **is not established** — that log was never captured —
+so it is recorded as a candidate, not a match.
