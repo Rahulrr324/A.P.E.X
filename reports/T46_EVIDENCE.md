@@ -1287,3 +1287,49 @@ Suite totals moved for the first time in this pass: **4468 tests / 710 suites / 
 
 Three red runs, three different defects, and **none of them was the change under test**. That is the honest
 summary of what an evidence pass finds when it insists on green CI rather than on plausible reasoning.
+
+---
+
+## 18. t46's own failure: what is known, and what is not
+
+Run **`46695136556`** (head `783d810`) repeated the previous result: `Real-browser verification` failed,
+`t46-experience.spec.mjs -> 0 passed, 1 FAILED`, and **still no `t46-experience-pass` annotation**. This
+section records exactly what has been established and, more importantly, what has not.
+
+### Established
+
+1. **t46 passed in ten consecutive runs** — `adf0775`, `a2d8060`, `949ffc2`, `14cfc40`, `b2be74b`, `70f3920`,
+   `d354789`, `ec09f0c` — then failed in the two after (`8acb003`, `783d810`). Checked run by run through the
+   `real-browser-verification` roll-up.
+2. **The commit between the last pass and the first failure did not touch t46.** `git diff ec09f0c..8acb003`
+   is `t44` + the workflow + this report. So the t46 failure is **not** a regression from a t46 edit.
+3. **The publisher could not explain it**, because it produced no annotation. Its "no summary" branch exits
+   `0`, so a failing publisher step means the summary existed and the publisher **crashed** — most likely
+   `round()` over a non-numeric ratio, which raises before anything is printed.
+4. **The reporter itself was fragile in three ways**, all now fixed and all verified by executing the real
+   code: `run.viewports` labels are dicts and were printed as Python reprs; `round(w.get('ratio'))` had no
+   numeric guard; `json.load` was unguarded. The four publisher paths now behave as:
+
+   | Input | Exit | Output |
+   | --- | --- | --- |
+   | no summary | 0 | `::notice ... no summary was written; the suite did not run` |
+   | malformed summary | 1 | `::error ... the summary exists but could not be parsed: …` |
+   | valid summary | 0 | `::notice ... desktop worst contrast 6.77:1 at #briefing-status (7 samples)` |
+   | valid, with a failure | 1 | `::error ... failures: …` |
+
+### Not established — stated plainly
+
+- **Why t46 failed in those two runs is UNKNOWN.** The runner log is unreachable from here (`gh api .../logs`
+  returns 0 bytes — the same egress restriction that makes the artifact return `EOF`), and no annotation was
+  written. Every statement in this section about the cause is inference from the shape of the failure, not
+  observation.
+- **The most likely candidates, none confirmed**: my new `view-boot-midplay` capture calls
+  `first.bootPage.screenshot()` immediately after the overlay appears, and a screenshot on a page mid-animation
+  can exceed Playwright's default action timeout under load; the tags/workshop captures call
+  `page.evaluate` after a click without waiting for a repaint. Both are **plausible and untested**.
+- **The publisher fix makes the failure diagnosable; it does not make the walk pass.** The next run will
+  either be green, or red with an annotation that says why. That is the improvement, and it is a smaller one
+  than "fixed".
+
+If the next run is red, the annotation will name the failing gate and the phase. Until then, this record does
+not claim t46 is fixed.

@@ -899,7 +899,15 @@ jobs:
           if not os.path.exists(path):
               print(f'::notice title=t46-experience-pass::no summary was written; the suite did not run (browser step: {outcome})')
               sys.exit(0)
-          run = json.load(open(path, encoding='utf-8'))
+          # T-46 evidence pass (2026-11-19): a publisher that raises leaves CI with NO annotation, which is
+          # how two runs went red with nothing to read (46681508988, 46695136556). Parsing is wrapped so a
+          # malformed summary is REPORTED rather than thrown: the step still fails the job when the walk
+          # failed, but it can no longer fail by crashing before it prints anything.
+          try:
+              run = json.load(open(path, encoding='utf-8'))
+          except Exception as parse_error:
+              print(f'::error title=t46-experience-pass::the summary exists but could not be parsed: {parse_error}')
+              sys.exit(1)
           gates = run.get('gates') or {}
           parts = [
               f"browser {run.get('browserVersion') or 'unresolved'}",
@@ -925,16 +933,27 @@ jobs:
           # measured but never printed is a number nobody can review, so it is printed here.
           # The worst contrast sample is published WITH its selector. A bare minimum says the page
           # passed; it does not say which text was closest to failing, so the annotation carries both.
+          # The viewport label is a dict in the summary ({"name","width",...}), so it is printed as its
+          # NAME and not as Python's repr - the first version published
+          # "{'name': 'desktop', 'width': 1600, ...} worst contrast 6.77:1", which is unreadable.
+          # `ratio` is also guarded for being numeric: round() on a None or a string raises, and a
+          # publisher that raises leaves CI with no annotation at all.
+          def viewport_label(row):
+              view = row.get('viewport')
+              if isinstance(view, dict):
+                  return view.get('name') or f"{view.get('width')}x{view.get('height')}"
+              return str(view)
           for row in (run.get('viewports') or []):
               c = row.get('contrast') or {}
               w = c.get('worst') or {}
-              if w.get('selector'):
+              ratio = w.get('ratio')
+              if w.get('selector') and isinstance(ratio, (int, float)):
                   parts.append(
-                      f"{row.get('viewport')} worst contrast {round(w.get('ratio'), 2)}:1"
+                      f"{viewport_label(row)} worst contrast {round(ratio, 2)}:1"
                       f" at {w.get('selector')} ({c.get('samples')} samples)"
                   )
               elif c:
-                  parts.append(f"{row.get('viewport')} contrast not measured ({c.get('samples')} samples, missing {c.get('missing')})")
+                  parts.append(f"{viewport_label(row)} contrast not measured ({c.get('samples')} samples)")
           contrast = run.get('contrast') or {}
           if contrast.get('minimum') is not None:
               parts.append(f"contrast worst={round(contrast['minimum'], 2)}:1 over {contrast.get('samples')} samples")
