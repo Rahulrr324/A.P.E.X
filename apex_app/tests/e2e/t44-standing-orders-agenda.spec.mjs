@@ -255,13 +255,21 @@ test('T-44: a governed standing order runs through the ECP, Lockdown halts it, a
   // T-46 STEP 4 (2026-11-19): the abort ceiling is COMPUTED from the reloads the walk actually performed,
   // not hardcoded. The old rule pinned 14 and a comment asserted "two reloads"; if a later step added a
   // third reload the number would have been silently wrong in the unsafe direction, and if a reload were
-  // removed it would have been slack. Counting the navigation events the browser really fired - the
-  // initial document load plus every reload - makes the ceiling a function of the walk, so it cannot
-  // drift from it. `goto` and `reload` both emit exactly one `document` request, so both are counted.
-  const documentLoads = [];
-  page.on('request', (request) => {
-    if (request.resourceType() === 'document') documentLoads.push(request.url());
-  });
+  // removed it would have been slack.
+  //
+  // COUNT THE RELOADS, NOT THE DOCUMENT LOADS. The first version of this counted `document` requests and
+  // used (loads - 1) * 7. That was wrong, and CI proved it: the annotation read
+  // "abortCeiling 21 over 3 navigation(s) from 4 document load(s)" against a literal that had been 14.
+  // A `page.goto` that is answered with a 303 redirect emits TWO document requests - server.js:2212 sends
+  // the token exchange as a redirect - so 4 loads were really 1 goto + 1 redirect + 2 reloads, and the
+  // formula inflated the allowance by a whole reload's worth. The ceiling must be a function of what
+  // cancels requests, and only a reload does that; a redirect completes. `reloadWalkPage` below is the
+  // single place a reload can happen, so the count cannot drift from the walk.
+  let reloadCount = 0;
+  const reloadWalkPage = async (options) => {
+    reloadCount += 1;
+    return page.reload(options);
+  };
   const consoleErrors = [];
   const pageErrors = [];
   const failedRequests = [];
@@ -388,7 +396,7 @@ test('T-44: a governed standing order runs through the ECP, Lockdown halts it, a
     const locked = await fixture.lock();
     expect(locked.status, JSON.stringify(locked.body)).toBe(200);
     expect(fixture.latchActive()).toBe(true);
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await reloadWalkPage({ waitUntil: 'domcontentloaded' });
     await expect(page.locator('body')).toHaveAttribute('data-view', /.+/, { timeout: 20_000 });
     await openView(page, 'system');
     await expect(page.locator('#so-lockdown-status')).toHaveText('ENGAGED', { timeout: 20_000 });
@@ -434,7 +442,7 @@ test('T-44: a governed standing order runs through the ECP, Lockdown halts it, a
     };
     checkpoint('lockdown-verified', run.lockdown);
 
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await reloadWalkPage({ waitUntil: 'domcontentloaded' });
     await expect(page.locator('body')).toHaveAttribute('data-view', /.+/, { timeout: 20_000 });
     await openView(page, 'system');
     await expect(page.locator('#so-lockdown-status')).toHaveText('OPEN', { timeout: 20_000 });
@@ -597,16 +605,14 @@ test('T-44: a governed standing order runs through the ECP, Lockdown halts it, a
     // reads) times the document loads the browser actually performed. The first load aborts nothing - it
     // is the document that starts the requests - so the allowance is (loads - 1) navigations' worth, and
     // the run's own count is published rather than assumed.
-    const navigations = Math.max(0, documentLoads.length - 1);
-    const abortCeiling = navigations * 7;
-    run.documentLoads = documentLoads.length;
-    run.navigations = navigations;
+    const abortCeiling = reloadCount * 7;
+    run.reloads = reloadCount;
     run.abortCeiling = abortCeiling;
-    // A request that died WITHOUT a navigation would not be in this list at all - it would be in
+    // A request that died WITHOUT a reload would not be in this list at all - it would be in
     // failedRequests, asserted empty immediately above - so the ceiling cannot hide a real defect.
-    expect(abortCeiling, `the walk performed ${navigations} navigation(s) cancelling in-flight reads`)
+    expect(reloadCount, 'the walk performed at least one reload, or this ceiling is meaningless')
       .toBeGreaterThan(0);
-    expect(abortedStreams.length, `navigations ${navigations}, ceiling ${abortCeiling}`)
+    expect(abortedStreams.length, `reloads ${reloadCount}, ceiling ${abortCeiling}`)
       .toBeLessThanOrEqual(abortCeiling);
     // Voice stays reserved and the indicator says so, on the view this batch changed.
     const privacy = await page.evaluate(() => document.getElementById('sensor-privacy-indicator')?.textContent ?? '');

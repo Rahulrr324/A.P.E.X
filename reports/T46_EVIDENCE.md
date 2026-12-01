@@ -424,19 +424,36 @@ weakened, now back to (or above) its original strength. **WEAKER** = a real loss
 | | |
 | --- | --- |
 | **Before** (`5a1fd56`) | `const reloadCancelled = /ERR_ABORTED/.test(String(error)) && /\/api\/events/.test(request.url());` … `expect(abortedStreams.length).toBeLessThanOrEqual(2);` |
-| **After** (this pass) | `const navigations = Math.max(0, documentLoads.length - 1);`<br>`const abortCeiling = navigations * 7;`<br>`expect(abortCeiling, …).toBeGreaterThan(0);`<br>`expect(abortedStreams.length, `navigations ${navigations}, ceiling ${abortCeiling}`).toBeLessThanOrEqual(abortCeiling);` |
-| **Label** | **RESTORED, then STRONGER** |
+| **After** (this pass) | `const abortCeiling = reloadCount * 7;`<br>`expect(reloadCount, …).toBeGreaterThan(0);`<br>`expect(abortedStreams.length, `reloads ${reloadCount}, ceiling ${abortCeiling}`).toBeLessThanOrEqual(abortCeiling);` |
+| **Label** | **RESTORED** — and corrected once, see below |
 
 The intermediate state (during T-46, before this pass) was `expect(abortedStreams.length).toBeLessThanOrEqual(14)`
 with a comment asserting "two reloads". That is where the ceiling was **weakened**: a literal 14 with a
 prose justification. The number 2 → 14 was not itself the defect — a reload really does cancel the refresh
 fan-out now, and `failedRequests` is asserted empty above it, so the allowance cannot absorb a genuine
 failure. The defect was that the ceiling was a **hardcoded literal describing a walk it did not measure**.
-A third reload would have made 14 silently unsafe; a removed reload would have left it slack. Computing
-`(documentLoads - 1) * 7` from the browser's own navigation events, and publishing `run.navigations` and
-`run.abortCeiling`, makes the ceiling a function of the walk. Today it evaluates to **14 for 3 document
-loads**, i.e. exactly as strict as the literal — and a broken counter yields 0, which the `toBeGreaterThan(0)`
-guard rejects rather than silently emptying the gate.
+A third reload would have made 14 silently unsafe; a removed reload would have left it slack.
+
+**This row was wrong once, and CI caught it.** The first attempt computed `(documentLoads - 1) * 7` from
+`document` requests and this report claimed it "evaluates to 14 for 3 document loads, i.e. exactly as strict
+as the literal". Publishing the number (§12) is what disproved it. The annotation from run `46595206474`
+read:
+
+```
+abortCeiling 21 over 3 navigation(s) from 4 document load(s)
+```
+
+`page.goto` is answered by a **303 redirect** (`server.js:2212`), which emits a *second* `document` request.
+So four loads were 1 goto + 1 redirect + 2 reloads, `loads - 1` counted the redirect as a cancellation, and
+the ceiling came out **21 — seven looser than the literal it replaced**. A repair that loosens the gate it
+is repairing is the exact failure this pass exists to find, and it was found because the number was printed
+instead of assumed.
+
+The corrected version counts **reloads**, not document loads: a `reloadWalkPage()` wrapper is the single
+place a reload can happen, so the count cannot drift from the walk. `2 reloads × 7 = 14`, identical to the
+literal, and the guard still rejects 0. This is what §5A should have said the first time. **The corrected
+value has not yet been observed in CI** — it is the one number §12 leaves open — so the honest label for row
+A is: **RESTORED in intent, corrected once after CI disproved the first attempt, value still unquoted.**
 
 ### B. t45 — `#btn-hud-overlay-toggle` contrast sample
 
@@ -483,6 +500,11 @@ Checked and deliberately **not** changed, because each would have weakened a gat
   computed one, not by a soft one.
 - **No assertion threshold was lowered.** The t45 contrast floor is still `4.5`; the t46 Core tolerance and
   header ceiling are unchanged from the constants the walk was built with.
+- **One threshold was lowered by accident, and is listed here because this section is not allowed to claim
+  more than it checked.** t44's ceiling, in its first computed form, evaluated to 21 in CI against the 14 it
+  replaced (row A). That was not a decision to weaken the gate — it was a counting error — but the effect on
+  the run was a looser gate, and the honest place to say so is here rather than only in the row. Corrected,
+  and the corrected value is unobserved.
 - **No `missing` selector was silenced anywhere except** the t45 toggle, which is now asserted instead.
 
 ### E. Where this ledger is itself incomplete
@@ -701,9 +723,11 @@ and nine of the images this report discusses have never been produced anywhere y
 6. **The nine captures added in STEP 3 are unverified twice over**: never viewed (no browser), and never
    even run (the spec skips here). Their existence is asserted by code that parses and by text writers that
    were executed against a synthetic run — not by a run that produced them.
-7. **Both restored gates in STEP 4 are unverified.** The t44 computed ceiling and the t45 restored contrast
-   sample are browser walks; neither has executed anywhere since the change. If CI is red on either, the
-   "RESTORED, then STRONGER" labels in §5A are wrong until it is fixed.
+7. **STEP 4's two gates were verified, and one of them was wrong.** t45's restore is confirmed by arithmetic
+   (129 → 135 samples). t44's first computed ceiling was observed at **21** — looser than the literal 14 it
+   was meant to restore — and has been corrected to count reloads (14). **The corrected value has not been
+   observed.** This is the pass's best evidence that "the code is right" and "the gate is as strong" are
+   different claims: the first attempt was defensible code, exact-looking arithmetic, and a weaker gate.
 8. **The STEP 6 walker fix is unverified against a real report.** It was tested against a synthetic one
    containing both nesting shapes; the real annotation it replaces was read back and diagnosed, but the new
    one has not run.
@@ -875,13 +899,29 @@ ceiling *value* was not in that annotation: the walk wrote `run.abortCeiling` in
 is unreachable. So what that run verified is that the walk passed with the computed ceiling in place — not
 what the ceiling came out as.
 
-That gap was worth closing rather than explaining, so the t44 publisher now emits the ceiling beside the
-observed count (`abortCeiling N over M navigation(s) from K document load(s)`), verified by executing the
-publisher against a summary shaped like the real one. **That change landed after run `46590118351`**, so the
-number is still unquoted here; it is the one item in this section that a later run would settle. The
-arithmetic itself was verified locally and is exact: 1 `goto` + 2 `reload` = 3 document loads → 2
-navigations → ceiling 14, and 5 observed aborts is comfortably inside it, which is consistent with the
-green step.
+That gap was worth closing rather than explaining, so the t44 publisher emits the ceiling beside the
+observed count. **Publishing the number immediately disproved the formula that produced it.** Run
+`46595206474` printed:
+
+```
+reloadAborts 2 | abortCeiling 21 over 3 navigation(s) from 4 document load(s)
+```
+
+**21.** The literal this pass set out to restore was 14. The republished gate was seven *looser* than the
+one it replaced.
+
+Cause: `page.goto` is answered by a 303 redirect (`server.js:2212`), so one navigation produces two `document`
+requests. Counting `loads - 1` therefore counted the redirect as a cancellation and inflated the allowance by
+a full reload. Corrected to count actual reloads through a single `reloadWalkPage()` wrapper:
+`2 × 7 = 14`, identical to the literal.
+
+This is the most useful thing the pass produced, and it is worth being blunt about why: the fix *looked*
+right, its arithmetic *looked* exact, this report asserted it was "identically strict" — and it was wrong.
+It was caught only because the number was made visible. Every other gate repaired in this pass whose value
+is **not** published should be assumed to be in the same position: verified as code, unverified as a
+strength. §5A row A and §9 record it as such.
+
+The corrected ceiling has **not yet been observed**: it landed after this run.
 
 ### STEP 6 — all 15 specs named
 
@@ -905,7 +945,8 @@ invisible (t31–t36, the ones inside `test.describe`) are the first six lines. 
    producing this report.
 2. **The contents of `evidence.txt` and `screens.txt` were not read.** The walk wrote them; this environment
    cannot retrieve them.
-3. **t44's computed ceiling value in CI** — see above.
+3. **t44's corrected ceiling value in CI** — see above. The 21 is observed and wrong; the corrected 14 is
+   computed and unobserved.
 4. **`coreY` is published but not gated.** The ORDER asked for it to be *surfaced*, and §3 records that it
    was never gated; surfacing it changed the report, not the gate. Adding a y-tolerance gate would be a new
    assertion in an evidence pass, and it was not added.

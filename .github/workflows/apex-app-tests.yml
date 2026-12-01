@@ -800,7 +800,7 @@ jobs:
               # T-46 STEP 4: the ceiling is a computed number now, so it is published beside the observed
               # count. Without this the annotation reads "5 reloadAborts" and a reader cannot tell whether 5
               # was inside the allowance or the gate had been widened to fit it.
-              f"abortCeiling {run.get('abortCeiling')} over {run.get('navigations')} navigation(s) from {run.get('documentLoads')} document load(s)",
+              f"abortCeiling {run.get('abortCeiling')} over {run.get('reloads')} reload(s)",
               f"screenshots {run.get('screenshots')}",
               f"lastPhase {run.get('lastPhase')}",
           ]
