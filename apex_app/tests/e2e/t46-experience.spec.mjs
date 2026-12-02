@@ -938,9 +938,13 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       // What Step A HAS established, for the first time, is the numbers. The first CI run with these
       // gates measured them on the real deck:
       //
-      //   desktop 1600x900   interactive 76   coreDia 544px (target 468, 116%)   areaRatio 0.811
-      //   laptop  1280x720   interactive 73   coreDia 425px (target 374, 114%)   areaRatio 0.751
-      //   phone   390x844    interactive 51   coreDia 351px (target 148, 237%)   areaRatio 0.552
+      //   desktop 1600x900   interactive 22/15 OVER   coreDia 544px (target 468, 116%)   areaRatio 0.811
+      //   laptop  1280x720   interactive 21/15 OVER   coreDia 425px (target 374, 114%)   areaRatio 0.751
+      //   phone   390x844    interactive 21/15 OVER   coreDia 351px (target 148, 237%)   areaRatio 0.552
+      //
+      // (These come from run 46826923980, head 69421da. An earlier comment in this file said 76/73/51;
+      // those numbers were never measured and the correction is noted here so the two cannot be
+      // confused by anyone reading the history.)
       //
       // Three of those are Step B's work list, and one of them is a genuine surprise: at 1600x900 the
       // Core is 16% LARGER than min(52vh,38vw), and on the phone it is 137% larger. Step B's brief said

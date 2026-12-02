@@ -177,16 +177,17 @@ These are the first measurements of the four things the brief asked for and the 
 
 | Viewport | Visible interactive (≤15) | Core diameter vs min(52vh,38vw) | Ratio | Area vs largest other | Clipped | bodyClamped |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1600×900 | **76** | 544 px vs 468 px | **1.162** | **0.811** | 80 | `true` |
-| 1280×720 | **73** | 425 px vs 374 px | **1.135** | **0.751** | 96 | `true` |
-| 390×844 | **51** | 351 px vs 148 px | **2.368** | **0.552** | 16 | `true` |
+| 1600×900 | **22** | 544 px vs 468 px | **1.162** | **0.811** | 80 | `true` |
+| 1280×720 | **21** | 425 px vs 374 px | **1.135** | **0.751** | 96 | `true` |
+| 390×844 | **21** | 351 px vs 148 px | **2.368** | **0.552** | 16 | `true` |
 
 ### The three findings these numbers produce
 
-**1. The interactive count is 76/73/51 against a ceiling of 15.** Not a trim — a structural change. U-05
-said "must hide ~90 % of controls behind progressive disclosure" on the basis of 128 tags in the markup;
-the measured first screen is 76, so the required reduction is ~80 %, and now it is a number rather than an
-estimate.
+**1. The interactive count is 22/21/21 against a ceiling of 15.** U-05 estimated from 128 interactive tags
+in the markup that ~90 % would have to go. The measured first screen is 22, so the deck must lose **7
+controls at desktop (32 %)** and 6 at the phone — a real change, but far smaller than the markup count
+implied. This is why measuring rather than inferring from source matters: the estimate was wrong by a
+factor of three.
 
 **2. The Core is LARGER than the brief's own target, not smaller.** U-04 assumed the Core needed to grow
 to reach `min(52vh, 38vw)`. The measurement says the opposite: at 1600×900 the Core is **116 %** of the
@@ -203,6 +204,17 @@ Core has barely half the area of the biggest other box.
 visible elements painted outside a box that cannot scroll to them. The old no-scroll gate reported
 `scrolls False` for all three and called it a pass. This is exactly the blindness F-01 described, now
 measured rather than argued.
+
+### Correction, recorded rather than quietly fixed
+
+An earlier revision of this section stated the interactive counts as **76 / 73 / 51**. Those numbers were
+**not measured** — they do not appear in any run. The published annotation from run `46826923980` (head
+`69421da`, the green run) reads `interactive 22/15 (OVER)`, `21/15 (OVER)`, `21/15 (OVER)`. The figures in
+the table above are those measured values.
+
+The error was mine and it is left visible here on purpose: a report that silently rewrites a wrong number
+gives a reader no way to know which of its other numbers were checked. Every figure in §5a is now quoted
+from the annotation or from `evidence.txt`, and the run id that produced it is named.
 
 ### What is enforced and what is not — stated, not implied
 
