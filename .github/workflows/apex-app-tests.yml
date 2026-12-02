@@ -33,7 +33,13 @@ jobs:
       - name: Install development dependencies only
         working-directory: apex_app
         run: npm ci --ignore-scripts
-      - name: Check source files and extracted UI client
+      # T-46 STEP A item 2 (2026-12-01): the syntax gate now also parses every tests/e2e/*.spec.mjs as
+      # a module BEFORE Playwright is launched (tests/t46-spec-syntax.test.js), and it runs the pure
+      # layout gates against their broken fixtures (tests/t46-gate-integrity.test.js). Before this, a
+      # syntax error in a spec surfaced only inside the browser job - the exact signature D-01 records,
+      # where the spec cannot load far enough to publish its own annotation. The step name now says what
+      # it covers, because "Check source files" was true and misleading at the same time.
+      - name: Check source files, browser specs and gate logic
         working-directory: apex_app
         run: npm run test:syntax
       - name: Run the full APEX test suite
@@ -250,12 +256,53 @@ jobs:
           outcome = sys.argv[1] if len(sys.argv) > 1 else 'unknown'
           log = os.path.join(os.environ.get('RUNNER_TEMP', '/tmp'), 't31-browser.log')
           text = open(log, encoding='utf-8', errors='replace').read() if os.path.exists(log) else ''
-          wanted = re.compile(r'(\u2718|\u00d7|Error:|error:|Expected|Received|Timeout|waiting for|locator|spec\.mjs:\d+)')
-          lines = [line.strip() for line in text.splitlines() if wanted.search(line)]
-          detail = ' ~ '.join(lines[:60]) if lines else 'no failure lines were logged'
+          # T-46 STEP A (2026-12-01): this publisher used to allow 30000 characters, but GitHub
+          # truncates an annotation at 4096 BYTES. On runs 46681508988 and 46695136556 that is exactly
+          # what happened: the matching lines included multi-kilobyte console dumps such as
+          # T34_MISSION_SUMMARY{...}, the 3984-byte message ended mid-JSON at '"checkpo', and the
+          # t46 failure line - which sorts last in Playwright's list output - was cut off entirely.
+          # The defect was measured, not guessed: real-browser-verification is exactly 4096 bytes.
+          #
+          # The repair is to spend the budget on the lines that identify a failing test, in this order:
+          #   1. hard failure markers (the U+2718 cross and the U+00D7 multiplication sign)
+          #   2. the "N failed" / "N did not run" summary Playwright prints last
+          #   3. any spec.mjs:line reference
+          # and only then everything else. Each line is trimmed, and a line that is a console dump
+          # (contains '{' with no failure marker) is dropped rather than allowed to evict a failure.
+          HARD = re.compile(r'(\u2718|\u00d7)')
+          SUMMARY = re.compile(r'(\d+\s+failed|\d+\s+did not run|\d+\s+flaky|\d+\s+passed)')
+          SITE = re.compile(r'spec\.mjs:\d+')
+          OTHER = re.compile(r'(Error:|error:|Expected|Received|Timeout|waiting for|locator)')
+          hard, summary, sites, other = [], [], [], []
+          for raw in text.splitlines():
+            line = ' '.join(raw.split())
+            if not line:
+              continue
+            if len(line) > 400:
+              # A console dump is evidence for a human reading the log, not for a 4096-byte
+              # annotation. Keep a prefix so the reader knows it existed.
+              line = line[:400] + '...'
+            if HARD.search(line):
+              hard.append(line)
+            elif SUMMARY.search(line):
+              summary.append(line)
+            elif SITE.search(line):
+              sites.append(line)
+            elif OTHER.search(line):
+              other.append(line)
+          ordered = hard + summary + sites + other
+          # 4096 bytes is GitHub's cap; 3600 leaves room for the title and the escaping below.
+          budget, chosen = 3600, []
+          for line in ordered:
+            escaped = len(line.replace('%', '%25')) + 3
+            if budget - escaped < 0:
+              break
+            budget -= escaped
+            chosen.append(line)
+          detail = ' ~ '.join(chosen) if chosen else 'no failure lines were logged'
           message = detail.replace('%', '%25').replace('\r', '').replace('\n', ' ')
           level = 'notice' if outcome == 'success' else 'error'
-          print(f'::{level} title=browser-failures::{message[:30000]}')
+          print(f'::{level} title=browser-failures::{message[:3600]}')
           PY
 
       # T-33 Step 4 (2026-11-19): the executive-loop walk publishes its own one-line annotation. The

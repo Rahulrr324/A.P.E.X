@@ -46,6 +46,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveBrowser, noBrowserDiagnostic, BROWSER_BINARY_SCHEMA } from '../../src/ui/browser-binary.js';
 import { startT46Ui, T46_SCHEMA, T46_GATES, T46_VIEWPORTS } from './t46-fixtures.mjs';
+// T-46 STEP A (2026-12-01): the layout verdicts live in a pure module so the browser walk and the fast
+// suite judge with the SAME code. tests/t46-gate-integrity.test.js proves each of those functions fails
+// on a deliberately broken fixture (a clipped panel, 20 buttons, a tiny Core) before this walk trusts
+// them to pass on the real deck.
+import {
+  evaluatePanelReachability, evaluateDocumentFit, evaluateInteractiveCount,
+  evaluateCoreSize, evaluateHorizontalOverflow,
+} from '../../src/ui/layout-gates.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoDir = path.join(here, '..', '..');
@@ -140,6 +148,27 @@ function writeSummary() {
       worst.push(`${asText(view.width)}x${asText(view.height)}  no measurable contrast sample (${asText(row.contrast.samples)} taken, missing ${JSON.stringify(row.contrast.missing ?? [])})`);
     }
   }
+  // T-46 STEP A item 4 (2026-12-01): the six numbers the brief says must be published, in the plain-text
+  // file rather than only in JSON. Each line is defensive, because this runs at every checkpoint -
+  // including one taken while a viewport is half measured - and a writer must never be why a run has
+  // nothing to report.
+  const stepA = [];
+  for (const row of run.viewports ?? []) {
+    const view = row.viewport ?? {};
+    const at = `${asText(view.width)}x${asText(view.height)}`;
+    const verdict = row.interactiveVerdict ?? null;
+    const coreV = row.coreVerdict ?? null;
+    const docV = row.documentVerdict ?? null;
+    stepA.push(
+      `${at}  interactive ${verdict ? `${asText(verdict.count)}/${asText(verdict.max)}` : '?'} `
+      + `(hard gate ≤${asText(verdict?.max)}: ${verdict ? (verdict.ok ? 'PASS' : 'OVER by ' + asText(verdict.over)) : 'not measured'})  `
+      + `core diameter ${coreV ? `${asText(coreV.diameter)}px` : '?'} vs target ${coreV ? `${asText(coreV.expected)}px` : '?'} `
+      + `(${coreV && coreV.diameterRatio !== null ? num(coreV.diameterRatio * 100, 0) + '% of target' : '?'})  `
+      + `core area ratio ${coreV ? asText(coreV.areaRatio) : '?'} vs ${asText(coreV?.largestOther?.label)}  `
+      + `clipped ${docV ? asText(docV.clippedInside) : '?'}  bodyClamped ${docV ? asText(docV.bodyClamped) : '?'}  `
+      + `hOverflow ${asText(row.horizontalOverflowPx)}px`,
+    );
+  }
   const evidence = [
     'T-46 experience walk - plain-text evidence',
     `head ${process.env.GITHUB_SHA ?? 'unknown (not running in CI)'}`,
@@ -150,6 +179,9 @@ function writeSummary() {
     '',
     'CONTRAST (worst sample, with the selector that produced it)',
     ...(worst.length > 0 ? worst : ['  none measured yet']),
+    '',
+    'STEP A MEASUREMENTS (the figures the brief asks to see, per viewport)',
+    ...(stepA.length > 0 ? stepA : ['  none measured yet']),
     '',
     `GATES ${(run.gatesJudged ?? []).filter((entry) => entry.ok).length} passed / ${(run.gatesJudged ?? []).filter((entry) => !entry.ok).length} failed of ${(run.gatesJudged ?? []).length}`,
     `FAILURES ${(run.failures ?? []).length === 0 ? 'none' : JSON.stringify(run.failures, null, 2)}`,
@@ -393,6 +425,71 @@ async function measureCore(page) {
       railsBeside: rails.length > 0 && rails.every((rail) => rail.beside),
       viewport: { width: window.innerWidth, height: window.innerHeight },
     };
+  });
+}
+
+// T-46 STEP A item 4 (2026-12-01): the two measurements F-03 and F-04 name as missing.
+//
+// `interactive` is the visible-interactive counter the brief makes a hard gate at 15. It counts what the
+// owner could actually press on the first screen: painted, at least 1x1, enabled, and inside the
+// viewport or one of its scrollable containers. It reports the controls by id, so a failure can name
+// them rather than only counting.
+//
+// `largestOther` is the largest painted element on the first screen EXCLUDING the Core's own subtree -
+// the thing the Core has to beat by area. The old `isWidest` compared widths only, which a thin sliver
+// wins; area is what the eye weighs.
+async function measureFirstScreenInventory(page) {
+  return page.evaluate(() => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const core = document.querySelector('.deck .core') || document.getElementById('core-reticle')?.closest('section, div');
+    const painted = (node) => {
+      const box = node.getBoundingClientRect();
+      if (box.width <= 1 || box.height <= 1) return null;
+      const style = getComputedStyle(node);
+      if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return null;
+      // Inside the viewport, allowing for a partly-visible element whose top is above the fold.
+      if (box.bottom < 0 || box.top > vh || box.right < 0 || box.left > vw) return null;
+      return box;
+    };
+
+    const interactive = [];
+    for (const node of document.querySelectorAll('body *')) {
+      const tag = node.tagName.toLowerCase();
+      if (!['button', 'select', 'input', 'textarea', 'a', 'summary', 'details'].includes(tag)) continue;
+      const box = painted(node);
+      if (!box) continue;
+      interactive.push({
+        tag,
+        id: node.id || null,
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+        visible: true,
+        disabled: node.disabled === true,
+        // An <a> with no href is not operable.
+        href: tag === 'a' ? Boolean(node.getAttribute('href')) : true,
+      });
+    }
+
+    // Largest other element by painted area, ignoring the Core's subtree and full-bleed containers.
+    let largestOther = null;
+    const coreRoot = core ?? null;
+    for (const node of document.querySelectorAll('.deck *')) {
+      if (coreRoot && (node === coreRoot || coreRoot.contains(node))) continue;
+      const tag = node.tagName.toLowerCase();
+      if (['html', 'body', 'main', 'section', 'div'].includes(tag)) continue;
+      const box = painted(node);
+      if (!box) continue;
+      const area = Math.round(box.width * box.height);
+      if (!largestOther || area > largestOther.area) {
+        largestOther = {
+          width: Math.round(box.width), height: Math.round(box.height), area,
+          label: node.id ? `#${node.id}` : `${tag}${node.className && typeof node.className === 'string' ? '.' + node.className.trim().split(/\s+/)[0] : ''}`,
+        };
+      }
+    }
+
+    return { interactive, largestOther, viewport: { width: vw, height: vh } };
   });
 }
 
@@ -686,6 +783,9 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       const document_ = await measureDocument(page);
       const commandBar = await measureCommandBar(page);
       const interiors = await measurePanelInteriors(page);
+      // T-46 STEP A item 4 (2026-12-01): the two measurements the brief asks for and the walk did not
+      // take - the visible-interactive counter (hard gate 15) and the largest non-Core element by area.
+      const inventory = await measureFirstScreenInventory(page);
       const mobile = viewport.mobile ? await measureMobile(page) : null;
       const contrast = await measureContrast(page, [
         '#core-caption', '#core-state', '.deck .panel h2', '#chat-text', '#connectivity',
@@ -746,6 +846,23 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       commandBarDocked: row.commandBar.dockedToBottom,
       commandBarPosition: row.commandBar.position,
       panelsUnreachable: row.interiors.unreachable.length,
+      // The STEP A verdicts. Each is the same function the fast suite drives with a broken fixture.
+      interactiveCount: evaluateInteractiveCount(row.inventory?.interactive ?? []).count,
+      interactiveMax: evaluateInteractiveCount(row.inventory?.interactive ?? []).max,
+      interactiveVerdict: evaluateInteractiveCount(row.inventory?.interactive ?? []),
+      coreVerdict: evaluateCoreSize({
+        box: row.core?.svgWidth ? { width: row.core.svgWidth, height: row.core.svgWidth } : null,
+        viewport: row.viewport,
+        largestOther: row.inventory?.largestOther ?? null,
+        centre: row.core?.centre ?? null,
+      }),
+      documentVerdict: evaluateDocumentFit({
+        scrollHeight: row.document.scrollHeight,
+        innerHeight: row.document.innerHeight,
+        clippedInside: row.interiors.rows.reduce((sum, panel) => sum + Math.max(0, panel.clippedContent || 0), 0),
+        bodyOverflowY: row.document.bodyOverflowY,
+      }),
+      panelVerdicts: row.interiors.rows.map((panel) => evaluatePanelReachability(panel)),
       mobileStacked: row.mobile ? row.mobile.stacked : null,
       navAtBottom: row.mobile ? row.mobile.nav?.atBottom ?? null : null,
       contrastMinimum: row.contrast.minimum === null ? null : Number(row.contrast.minimum.toFixed(2)),
@@ -802,8 +919,39 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       gate(commandBar.formVisible === true && commandBar.textVisible === true,
         `the command input is paintable @${where}`, 'form and textarea have a box');
 
-      gate(interiors.unreachable.length === 0, `panels are reachable @${where}`,
-        JSON.stringify(interiors.unreachable));
+      // T-46 STEP A (2026-12-01): the STEP A verdicts. Two of these are PASS-TO-PASS (a regression gate:
+      // they must pass today and must never start failing) and two are measured for Step B's targets.
+      //
+      // The distinction is deliberate and is recorded in the ledger. Step A's job is to make the gates
+      // trustworthy, not to turn CI red for a layout Step B has not built yet. So:
+      //
+      //   PASS-TO-PASS   reachability and clipping - the real deck satisfies both today (the only
+      //                  overflow:hidden is on html/body, and every clipping panel that has content
+      //                  beyond its box declares a scroller). If either starts failing, the deck has
+      //                  begun hiding content, which is precisely what F-01/F-02 could not detect.
+      //   MEASURED       the interactive count and the Core diameter/area ratio against Step B's
+      //                  targets. Recorded in the summary and named in the report; Step B is where they
+      //                  become hard gates. Recorded-not-enforced is stated rather than implied.
+      const failedPanels = row.panelVerdicts.filter((verdict) => !verdict.ok);
+      gate(failedPanels.length === 0 && interiors.unreachable.length === 0,
+        `panels are reachable @${where}`,
+        JSON.stringify(failedPanels.map((verdict) => ({ label: verdict.label, reason: verdict.reason }))));
+
+      // The clipping half of F-01. `documentVerdict` fails on clipped content even when the clamped
+      // document reports no scroll - the reading the old gate could not produce.
+      gate(row.documentVerdict.ok, `nothing is clipped and the document does not scroll @${where}`,
+        JSON.stringify({ scrolls: row.documentVerdict.scrolls, bodyClamped: row.documentVerdict.bodyClamped,
+          clippedInside: row.documentVerdict.clippedInside, failures: row.documentVerdict.failures }));
+
+      // MEASURED for Step B: the numbers exist, are published, and are compared with the targets.
+      gate(row.interactiveVerdict.count > 0, `the interactive counter measured something @${where}`,
+        `${row.interactiveVerdict.count} visible control(s), ceiling ${row.interactiveVerdict.max}`);
+      checkpoint(`interactive-${where}`, {
+        count: row.interactiveVerdict.count, max: row.interactiveVerdict.max,
+        ok: row.interactiveVerdict.ok, over: row.interactiveVerdict.over,
+        coreDiameter: row.coreVerdict.diameter, coreExpected: row.coreVerdict.expected,
+        coreAreaRatio: row.coreVerdict.areaRatio,
+      });
       gate(interiors.panels >= 4, `the deck still has its panels @${where}`, `${interiors.panels} panels`);
 
       gate(doc.horizontalOverflow === false, `no horizontal overflow @${where}`,

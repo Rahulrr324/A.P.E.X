@@ -1,0 +1,347 @@
+// T-46 STEP A (2026-12-01): the gate-integrity suite.
+//
+// Addendum item 4 requires that each new gate be **proved to fail** on a deliberately broken fixture
+// before it is trusted green on the real deck. The brief names three fixtures by name — a clipped panel,
+// 20 buttons, a tiny Core — and they are here, each driven through the same function the browser walk
+// uses (src/ui/layout-gates.js). There is no second implementation to drift from the one in CI.
+//
+// Every test below is a pair: the broken input MUST produce ok:false, and the good input MUST produce
+// ok:true. A gate that returns true on the broken fixture is the defect this file exists to catch, so
+// the broken half is never skipped or made soft.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  T46_TARGETS,
+  expectedCoreDiameter,
+  evaluateCoreSize,
+  evaluateInteractiveCount,
+  countVisibleInteractive,
+  evaluatePanelReachability,
+  evaluatePanels,
+  evaluateDocumentFit,
+  evaluateHorizontalOverflow,
+  evaluateHeader,
+  evaluateContrast,
+  summaryFor,
+} from '../src/ui/layout-gates.js';
+
+const DESKTOP = { width: 1600, height: 900 };
+const LAPTOP = { width: 1280, height: 720 };
+const PHONE = { width: 390, height: 844 };
+
+// ---------------------------------------------------------------------------------------------------
+// FIXTURE 1 — a clipped panel. This is the shape that F-02 marked "reachable".
+// ---------------------------------------------------------------------------------------------------
+const CLIPPED_PANEL = Object.freeze({
+  label: 'git',
+  clientHeight: 200,
+  scrollHeight: 640,
+  overflowY: 'hidden',
+  overflow: 'hidden',
+  clippedContent: 7,
+  // The old rule's escape hatch, deliberately present: an ancestor scrolls, so `scrollingAncestor` was
+  // true and the panel was reported reachable while 7 of its children were cut off.
+  scrollingAncestor: true,
+});
+
+test('a clipping panel with no scroller FAILS, even though an ancestor scrolls (F-02)', () => {
+  const verdict = evaluatePanelReachability(CLIPPED_PANEL);
+  assert.equal(verdict.ok, false, 'a panel that clips 7 children with overflow-y:hidden must fail');
+  assert.match(verdict.reason, /clips 7 child element\(s\)/);
+  assert.equal(verdict.scrollable, false);
+  assert.equal(verdict.clipsVertically, true);
+});
+
+test('the old formula would have passed that same panel — proved, not asserted', () => {
+  // The verbatim old expression, kept here as the control. If someone reintroduces it, this shows what
+  // it does on the clipped fixture above.
+  const row = CLIPPED_PANEL;
+  const old = row.clippedContent === 0 || false || (row.overflowY !== 'hidden' && row.scrollingAncestor)
+    || row.scrollingAncestor;
+  assert.equal(old, true, 'the old rule says "reachable" for a panel clipping 7 children');
+  assert.equal(evaluatePanelReachability(row).ok, false, 'the new rule says otherwise');
+});
+
+test('a panel that declares a scroller but cannot reach its last child FAILS', () => {
+  const verdict = evaluatePanelReachability({
+    label: 'missions', clientHeight: 200, scrollHeight: 400, overflowY: 'auto',
+    lastChildScrolledIntoView: false, lastChildVisible: true,
+  });
+  assert.equal(verdict.ok, false);
+  assert.match(verdict.reason, /could not be scrolled into view/);
+});
+
+test('a panel that scrolls to its last child, visibly, PASSES', () => {
+  const verdict = evaluatePanelReachability({
+    label: 'missions', clientHeight: 200, scrollHeight: 400, overflowY: 'auto',
+    lastChildScrolledIntoView: true, lastChildVisible: true,
+  });
+  assert.equal(verdict.ok, true);
+  assert.equal(verdict.reason, 'scrolls to its last child');
+});
+
+test('a panel that fits PASSES even with no scroller', () => {
+  const verdict = evaluatePanelReachability({ label: 'clock', clientHeight: 200, scrollHeight: 200, overflowY: 'visible' });
+  assert.equal(verdict.ok, true);
+  assert.equal(verdict.reason, 'fits');
+});
+
+test('content overflowing a visible-overflow box with no scroller FAILS (it is painted over its neighbours)', () => {
+  const verdict = evaluatePanelReachability({
+    label: 'attention', clientHeight: 120, scrollHeight: 300, overflowY: 'visible',
+  });
+  assert.equal(verdict.ok, false);
+  assert.match(verdict.reason, /cannot scroll/);
+});
+
+test('evaluatePanels names every failing panel rather than only counting them', () => {
+  const result = evaluatePanels([
+    { label: 'ok-panel', clientHeight: 100, scrollHeight: 100 },
+    CLIPPED_PANEL,
+    { label: 'second-bad', clientHeight: 100, scrollHeight: 500, overflowY: 'hidden' },
+  ]);
+  assert.equal(result.ok, false);
+  assert.equal(result.panels, 3);
+  assert.deepEqual(result.failed.map((row) => row.label), ['git', 'second-bad']);
+});
+
+// ---------------------------------------------------------------------------------------------------
+// FIXTURE 2 — 20 buttons on the first screen, against a ceiling of 15.
+// ---------------------------------------------------------------------------------------------------
+test('20 visible buttons on the first screen FAIL the ≤15 gate (F-03)', () => {
+  const nodes = Array.from({ length: 20 }, (_, index) => ({
+    tag: 'button', id: `btn-${index}`, visible: true, width: 88, height: 32,
+  }));
+  const verdict = evaluateInteractiveCount(nodes);
+  assert.equal(verdict.ok, false, '20 buttons must fail a ceiling of 15');
+  assert.equal(verdict.count, 20);
+  assert.equal(verdict.over, 5);
+});
+
+test('15 visible controls pass; 16 do not — the boundary is exact', () => {
+  const make = (n) => Array.from({ length: n }, (_, i) => ({ tag: 'button', id: `b${i}`, visible: true, width: 40, height: 20 }));
+  assert.equal(evaluateInteractiveCount(make(15)).ok, true);
+  assert.equal(evaluateInteractiveCount(make(15)).count, 15);
+  assert.equal(evaluateInteractiveCount(make(16)).ok, false);
+  assert.equal(T46_TARGETS.interactiveMax, 15, 'the ceiling is the addendum item 4 figure');
+});
+
+test('controls that are not really on screen are not counted — and hiding them is not how the gate passes', () => {
+  // The distinction matters: the gate counts what is PAINTED. A zero-size, display-none, hidden or
+  // disabled control is not something the owner can click, so it does not count. A control that is
+  // merely small still counts.
+  const nodes = [
+    { tag: 'button', id: 'painted', visible: true, width: 40, height: 20 },
+    { tag: 'button', id: 'zero', visible: true, width: 0, height: 0 },
+    { tag: 'button', id: 'display-none', visible: false, width: 40, height: 20 },
+    { tag: 'button', id: 'disabled', visible: true, width: 40, height: 20, disabled: true },
+    { tag: 'a', id: 'no-href', visible: true, width: 40, height: 20, href: false },
+    { tag: 'a', id: 'has-href', visible: true, width: 40, height: 20, href: true },
+    { tag: 'select', id: 'a-select', visible: true, width: 40, height: 20 },
+    { tag: 'div', id: 'not-a-control', visible: true, width: 900, height: 400 },
+  ];
+  const counted = countVisibleInteractive(nodes).counted.map((node) => node.id);
+  assert.deepEqual(counted, ['painted', 'has-href', 'a-select']);
+});
+
+test('the gate names the controls when it fails, so the report can say which', () => {
+  const nodes = Array.from({ length: 18 }, (_, i) => ({ tag: 'button', id: `ctl-${i}`, visible: true, width: 30, height: 30 }));
+  const verdict = evaluateInteractiveCount(nodes);
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.counted.length, 18);
+  assert.equal(verdict.counted[0].id, 'ctl-0');
+});
+
+// ---------------------------------------------------------------------------------------------------
+// FIXTURE 3 — a tiny Core. This is the shape the width-only `isWidest` could not see.
+// ---------------------------------------------------------------------------------------------------
+test('a tiny Core FAILS the min(52vh,38vw) diameter gate (F-04)', () => {
+  // At 1600x900 the brief wants min(52vh, 38vw) = min(468, 608) = 468px. The fixture Core is 144px,
+  // which is the size the old walk recorded when it mis-measured the reticle — less than a third of it.
+  const verdict = evaluateCoreSize({
+    box: { x: 800, y: 300, width: 144, height: 144 },
+    viewport: DESKTOP,
+    largestOther: { width: 300, height: 120, label: 'a panel' },
+  });
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.expected, 468);
+  assert.ok(verdict.failures.some((line) => /diameter/.test(line)), 'the diameter failure is named');
+});
+
+test('a Core that is the widest thing but a thin sliver FAILS on area', () => {
+  // 600px wide, 40px tall: wider than everything else, and almost no area. The old `isWidest` passed
+  // this; the brief says the Core is the largest thing on screen.
+  const verdict = evaluateCoreSize({
+    box: { x: 800, y: 100, width: 600, height: 40 },
+    viewport: DESKTOP,
+    largestOther: { width: 560, height: 200, label: 'the calendar panel' },
+  });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.areaRatio < 1, `area ratio ${verdict.areaRatio} must be below 1`);
+  assert.ok(verdict.failures.some((line) => /area/.test(line)));
+});
+
+test('a Core at the target diameter that dominates by area PASSES at all three viewports', () => {
+  for (const viewport of [DESKTOP, LAPTOP, PHONE]) {
+    const diameter = expectedCoreDiameter(viewport);
+    const verdict = evaluateCoreSize({
+      box: { x: viewport.width / 2, y: viewport.height / 2, width: diameter, height: diameter },
+      viewport,
+      largestOther: { width: Math.round(diameter * 0.8), height: Math.round(diameter * 0.5), label: 'a rail card' },
+    });
+    assert.equal(verdict.ok, true, `should pass at ${viewport.width}x${viewport.height}: ${verdict.failures.join('; ')}`);
+  }
+});
+
+test('the brief\'s own arithmetic is what the gate uses', () => {
+  // 1600x900: 52vh = 468, 38vw = 608 -> 468.  1280x720: 374 vs 486 -> 374.  390x844: 439 vs 148 -> 148.
+  assert.equal(Math.round(expectedCoreDiameter(DESKTOP)), 468);
+  assert.equal(Math.round(expectedCoreDiameter(LAPTOP)), 374);
+  assert.equal(Math.round(expectedCoreDiameter(PHONE)), 148);
+});
+
+test('a Core with no painted box FAILS rather than being skipped', () => {
+  const verdict = evaluateCoreSize({ box: { width: 0, height: 0 }, viewport: DESKTOP });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.failures.includes('the Core has no painted box'));
+});
+
+test('area is a circle against a rectangle, not two rectangles', () => {
+  // A square Core of side d has area d²; a circle of diameter d has pi/4 of that. The gate must not
+  // flatter the Core by using the square's area.
+  const verdict = evaluateCoreSize({
+    box: { x: 0, y: 0, width: 100, height: 100 },
+    viewport: DESKTOP,
+    largestOther: { width: 100, height: 100, label: 'square competitor' },
+  });
+  assert.equal(verdict.coreArea, Math.round(Math.PI * 2500));
+  assert.ok(verdict.areaRatio < 1, 'a 100px circle does not beat a 100px square');
+  assert.equal(verdict.ok, false);
+});
+
+// ---------------------------------------------------------------------------------------------------
+// F-01 — the document-fit gate must distinguish "fits" from "clipped".
+// ---------------------------------------------------------------------------------------------------
+test('F-01: a clamped body with content cut off FAILS, though scrollHeight equals innerHeight', () => {
+  // This is the exact reading that made the old gate pass: the document technically does not scroll,
+  // because body{overflow:hidden}. Two elements are cut off by it.
+  const verdict = evaluateDocumentFit({
+    scrollHeight: 900, innerHeight: 900, clippedInside: 2, bodyOverflowY: 'hidden',
+  });
+  assert.equal(verdict.scrolls, false, 'the old gate would have seen no scroll and passed');
+  assert.equal(verdict.bodyClamped, true, 'and this is why');
+  assert.equal(verdict.ok, false, 'the new gate fails it, on the clipping');
+  assert.match(verdict.failures[0], /2 visible element\(s\)/);
+});
+
+test('F-01: a clamped body with nothing clipped PASSES, and still reports the clamp', () => {
+  const verdict = evaluateDocumentFit({
+    scrollHeight: 900, innerHeight: 900, clippedInside: 0, bodyOverflowY: 'hidden',
+  });
+  assert.equal(verdict.ok, true);
+  assert.equal(verdict.bodyClamped, true, 'the clamp is reported even when nothing is wrong, so a green cannot hide it');
+});
+
+test('F-01: a genuinely scrolling document FAILS even with nothing clipped', () => {
+  const verdict = evaluateDocumentFit({ scrollHeight: 1400, innerHeight: 900, clippedInside: 0, bodyOverflowY: 'visible' });
+  assert.equal(verdict.ok, false);
+  assert.match(verdict.failures[0], /scrolls/);
+});
+
+test('F-01: the real-deck baseline reading passes the repaired gate', () => {
+  // 1600x900, scrollHeight 900, no clipped content — the measured baseline at 2f9fb0d.
+  const verdict = evaluateDocumentFit({ scrollHeight: 900, innerHeight: 900, clippedInside: 0, bodyOverflowY: 'hidden' });
+  assert.equal(verdict.ok, true);
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Horizontal overflow at the phone.
+// ---------------------------------------------------------------------------------------------------
+test('390x844 with an element 20px past the right edge FAILS and names it', () => {
+  const verdict = evaluateHorizontalOverflow({
+    scrollWidth: 410, clientWidth: 390,
+    overflowing: [{ tag: 'div', id: 'long-row', right: 410 }],
+  });
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.overflowPx, 20);
+  assert.equal(verdict.failing[0].id, 'long-row');
+});
+
+test('390x844 that fits passes', () => {
+  const verdict = evaluateHorizontalOverflow({ scrollWidth: 390, clientWidth: 390, overflowing: [] });
+  assert.equal(verdict.ok, true);
+  assert.equal(verdict.overflowPx, 0);
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Header height, and the contrast floor.
+// ---------------------------------------------------------------------------------------------------
+test('a 64px desktop header FAILS the 48px target; 48px passes', () => {
+  const bad = evaluateHeader({ height: 64, rows: 1, viewport: DESKTOP });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.max, 48);
+  assert.equal(evaluateHeader({ height: 48, rows: 1, viewport: DESKTOP }).ok, true);
+  assert.equal(evaluateHeader({ height: 48, rows: 2, viewport: DESKTOP }).ok, false, 'two rows fail even at 44px tall');
+});
+
+test('the phone header is held to 44px, and a 56px header FAILS', () => {
+  const bad = evaluateHeader({ height: 56, rows: 1, viewport: PHONE });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.max, 44);
+  assert.equal(evaluateHeader({ height: 44, rows: 1, viewport: PHONE }).ok, true);
+});
+
+test('contrast: the worst selector and ratio are reported, and 4.49 fails', () => {
+  const rows = [
+    { selector: '#briefing-status', ratio: 6.77 },
+    { selector: '.meta', ratio: 4.49 },
+    { selector: 'h2', ratio: 12.1 },
+  ];
+  const verdict = evaluateContrast(rows);
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.minimum, 4.49);
+  assert.equal(verdict.selector, '.meta');
+  assert.equal(verdict.checked, 3);
+});
+
+test('contrast with nothing sampled FAILS rather than reading as a pass', () => {
+  const verdict = evaluateContrast([]);
+  assert.equal(verdict.ok, false);
+  assert.match(verdict.reason, /no text run/);
+});
+
+// ---------------------------------------------------------------------------------------------------
+// The published summary names every figure the brief asks for.
+// ---------------------------------------------------------------------------------------------------
+test('summaryFor carries Core diameter, area ratio, interactive count, clamp state and contrast selector', () => {
+  const summary = summaryFor({
+    viewport: DESKTOP,
+    header: evaluateHeader({ height: 64, rows: 1, viewport: DESKTOP }),
+    core: evaluateCoreSize({
+      box: { x: 800, y: 298, width: 240, height: 240 },
+      viewport: DESKTOP,
+      largestOther: { width: 300, height: 120, label: 'a panel' },
+      centre: { x: 800, y: 298 },
+    }),
+    interactive: evaluateInteractiveCount(Array.from({ length: 20 }, (_, i) => ({ tag: 'button', id: `b${i}`, visible: true, width: 10, height: 10 }))),
+    documentFit: evaluateDocumentFit({ scrollHeight: 900, innerHeight: 900, clippedInside: 0, bodyOverflowY: 'hidden' }),
+    panels: evaluatePanels([{ label: 'p', clientHeight: 100, scrollHeight: 100 }]),
+    horizontalOverflow: evaluateHorizontalOverflow({ scrollWidth: 390, clientWidth: 390 }),
+    contrast: evaluateContrast([{ selector: '#briefing-status', ratio: 6.77 }]),
+  });
+  // Named fields, not a blob: the annotation and the plain-text file both read these.
+  for (const key of ['headerHeight', 'coreDiameter', 'coreExpectedDiameter', 'coreAreaRatio',
+    'interactiveCount', 'interactiveMax', 'clippedInside', 'bodyClamped', 'contrastMinimum',
+    'contrastSelector', 'horizontalOverflowPx', 'panelsFailed']) {
+    assert.ok(key in summary, `summary must carry ${key}`);
+  }
+  assert.equal(summary.headerHeight, 64);
+  assert.equal(summary.interactiveCount, 20);
+  assert.equal(summary.interactiveOk, false);
+  assert.equal(summary.bodyClamped, true);
+  assert.equal(summary.contrastSelector, '#briefing-status');
+  assert.equal(summary.coreDiameter, 240);
+  assert.equal(summary.coreDiameterRatio, Number((240 / 468).toFixed(3)));
+});
