@@ -974,6 +974,20 @@ jobs:
                   f" scrolls {row.get('documentScrolls')}"
                   f" deck {row.get('deckHeight')}px"
                   f" barOnScreen {row.get('commandBarOnScreen')} ({row.get('commandBarPosition')})"
+                  # T-46 STEP A item 4 (2026-12-01): appended to the SAME line rather than added as new
+                  # ones. The annotation is capped at 4096 bytes and the previous version already used
+                  # 4084 of them, so extra lines were silently cut off - the very defect this step
+                  # repaired in the failure publisher. Folding the STEP A figures in keeps them inside
+                  # the budget instead of behind it.
+                  f" | interactive {row.get('interactiveCount')}/{row.get('interactiveMax')}"
+                  f" ({'PASS' if row.get('interactiveCountOk') else 'OVER'})"
+                  f" | coreDia {((row.get('coreVerdict') or {}).get('diameter'))}px"
+                  f" vs {((row.get('coreVerdict') or {}).get('expected'))}px"
+                  f" ratio {((row.get('coreVerdict') or {}).get('diameterRatio'))}"
+                  f" areaRatio {((row.get('coreVerdict') or {}).get('areaRatio'))}"
+                  f" | clipped {((row.get('documentVerdict') or {}).get('clippedInside'))}"
+                  f" bodyClamped {((row.get('documentVerdict') or {}).get('bodyClamped'))}"
+                  f" docOk {((row.get('documentVerdict') or {}).get('ok'))}"
               )
           # T-46 evidence pass: y is published beside x because the Core's vertical centre was computed
           # on every walk and gated on none of them - the gate only ever checked x. A number that is
@@ -1009,30 +1023,6 @@ jobs:
           # other element, the clipped count and the body clamp. Published so a threshold can be audited
           # from the annotation without reading the code or downloading the artifact. Every value is
           # guarded: a publisher that raises leaves CI with no annotation at all.
-          for row in (run.get('viewports') or []):
-              label = viewport_label(row)
-              inv = row.get('interactiveCount')
-              core_box = (row.get('core') or {}).get('svgWidth')
-              if inv is not None:
-                  parts.append(
-                      f"{label} interactive {inv}/{row.get('interactiveMax')}"
-                      f" ({'PASS' if row.get('interactiveCountOk') else 'OVER'})"
-                  )
-          # The STEP A verdicts are carried on the baseline rows, which are per viewport.
-          for row in (run.get('baseline') or []):
-              label = row.get('viewport')
-              core_verdict = row.get('coreVerdict') or {}
-              if core_verdict:
-                  parts.append(
-                      f"{label} core diameter {core_verdict.get('diameter')}px vs target {core_verdict.get('expected')}px"
-                      f" ratio {core_verdict.get('diameterRatio')} areaRatio {core_verdict.get('areaRatio')}"
-                  )
-              doc_verdict = row.get('documentVerdict') or {}
-              if doc_verdict:
-                  parts.append(
-                      f"{label} clipped {doc_verdict.get('clippedInside')} bodyClamped {doc_verdict.get('bodyClamped')}"
-                      f" documentOk {doc_verdict.get('ok')}"
-                  )
           # The plain-text companions are named in the annotation so a reader knows where the untruncated
           # numbers live, and the manifest so an image can be traced to its measurement.
           parts.append("plain text evidences: artifacts/t46/evidence.txt, artifacts/t46/screens.txt")

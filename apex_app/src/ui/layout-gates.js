@@ -158,12 +158,30 @@ export function evaluatePanelReachability(row = {}) {
   }
   // There is more content than the box shows. The ONLY proof of reachability is a working scroller
   // whose last child can be brought into view.
+  // T-46 STEP A (2026-12-01): a DISTINCTION the first version of this rule collapsed.
+  //
+  //   `clipsVertically` - overflow-y/overflow is hidden or clip. The box CUTS its content off, and no
+  //     ancestor scrollbar can bring it back, because it is not painted. This is a defect, always.
+  //
+  //   `visible` overflow with a taller scrollHeight - the content is PAINTED, extending past its own
+  //     box, and it is reachable exactly when an ancestor scroll container can be scrolled to it. The
+  //     real deck does this by design: a rail is the scroll column and its panels are plain blocks
+  //     inside it (measured: Sentinel 718px in 718px, Briefings 818px in 170px inside a scrolling
+  //     rail). Reporting that as unreachable was my rule being wrong, not the layout - the same class
+  //     of mistake the original `|| scrollingAncestor` term was added to work around.
   if (!scrollable) {
+    if (!clipsVertically) {
+      // Painted overflow: reachable iff an ancestor scroll container exists.
+      return {
+        label, ok: row.scrollingAncestor === true, scrollable, clipsVertically, hasOverflow,
+        reason: row.scrollingAncestor === true
+          ? `content is painted past its box (${scrollHeight}px in ${clientHeight}px) and a scrolling ancestor reaches it`
+          : `content is painted past its box (${scrollHeight}px in ${clientHeight}px) and nothing can scroll to it`,
+      };
+    }
     return {
       label, ok: false, scrollable, clipsVertically, hasOverflow,
-      reason: clipsVertically
-        ? `clips ${Math.max(clippedContent, 1)} child element(s) with overflow-y:${overflowY} and no scroller`
-        : `content overflows (${scrollHeight}px in ${clientHeight}px) with overflow-y:${overflowY}, which cannot scroll`,
+      reason: `clips ${Math.max(clippedContent, 1)} child element(s) with overflow-y:${overflowY} and no scroller`,
     };
   }
   if (row.lastChildScrolledIntoView !== true) {

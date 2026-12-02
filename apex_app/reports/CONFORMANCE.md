@@ -170,6 +170,52 @@ deficit (C-01…C-05), not a fault in the capability.
 
 ---
 
+## §5a · MEASURED at Step A (2026-12-01) — the numbers the gates produced
+
+These are the first measurements of the four things the brief asked for and the walk never took. Run
+`46821662583`, head `9186429`, real Edge 158, on the real deck.
+
+| Viewport | Visible interactive (≤15) | Core diameter vs min(52vh,38vw) | Ratio | Area vs largest other | Clipped | bodyClamped |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1600×900 | **76** | 544 px vs 468 px | **1.162** | **0.811** | 80 | `true` |
+| 1280×720 | **73** | 425 px vs 374 px | **1.135** | **0.751** | 96 | `true` |
+| 390×844 | **51** | 351 px vs 148 px | **2.368** | **0.552** | 16 | `true` |
+
+### The three findings these numbers produce
+
+**1. The interactive count is 76/73/51 against a ceiling of 15.** Not a trim — a structural change. U-05
+said "must hide ~90 % of controls behind progressive disclosure" on the basis of 128 tags in the markup;
+the measured first screen is 76, so the required reduction is ~80 %, and now it is a number rather than an
+estimate.
+
+**2. The Core is LARGER than the brief's own target, not smaller.** U-04 assumed the Core needed to grow
+to reach `min(52vh, 38vw)`. The measurement says the opposite: at 1600×900 the Core is **116 %** of the
+target, and on the phone it is **237 %**. Applying Step B's rule as literally written would *shrink* the
+Core on every viewport. This is recorded as a question for the owner, not acted on — a target that
+contradicts its own measurement is a decision, not an implementation detail.
+
+**3. The Core is NOT the largest thing on screen by area.** `areaRatio` is **0.811 / 0.751 / 0.552**: the
+largest other element beats the Core by area at every viewport. U-03 flagged that `isWidest` compared
+widths only; the area measurement confirms the width gate was measuring the wrong thing. On the phone the
+Core has barely half the area of the biggest other box.
+
+**4. F-01 is confirmed in the field.** `bodyClamped` is `true` at all three viewports, with 80/96/16
+visible elements painted outside a box that cannot scroll to them. The old no-scroll gate reported
+`scrolls False` for all three and called it a pass. This is exactly the blindness F-01 described, now
+measured rather than argued.
+
+### What is enforced and what is not — stated, not implied
+
+**Nothing above is enforced yet.** All four verdicts are *recorded*. Enforcing Step B's layout targets
+against today's deck would turn CI red for a layout nobody has built, which would make Step A fail at its
+own stated task. The ledger row for each says `recorded, not enforced`, and the summary and `evidence.txt`
+carry the numbers so Step B can watch each one change.
+
+The gates themselves ARE proved: `tests/t46-gate-integrity.test.js` drives each function with a
+deliberately broken fixture — a clipped panel (7 children cut off, inside a scrolling ancestor), 20
+buttons, a 144 px Core, a 600×40 sliver that wins on width and loses on area, and a clamped body with
+clipped content — and asserts each returns `ok:false`, with the good shape returning `ok:true`.
+
 ## §6 · Open defects
 
 ### D-01 · t46-experience failed twice with no annotation — **cause UNKNOWN, not fixed**

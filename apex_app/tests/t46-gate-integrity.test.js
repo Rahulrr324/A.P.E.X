@@ -88,12 +88,38 @@ test('a panel that fits PASSES even with no scroller', () => {
   assert.equal(verdict.reason, 'fits');
 });
 
-test('content overflowing a visible-overflow box with no scroller FAILS (it is painted over its neighbours)', () => {
+test('painted overflow with NO reachable scroller FAILS', () => {
+  // Content is painted past the box (overflow-y:visible) and nothing can scroll to it - it is painted
+  // over whatever is underneath. This is unreachable.
   const verdict = evaluatePanelReachability({
     label: 'attention', clientHeight: 120, scrollHeight: 300, overflowY: 'visible',
+    scrollingAncestor: false,
   });
   assert.equal(verdict.ok, false);
-  assert.match(verdict.reason, /cannot scroll/);
+  assert.match(verdict.reason, /nothing can scroll to it/);
+});
+
+test("painted overflow inside a scrolling ancestor PASSES — the real deck's rail-and-panel shape", () => {
+  // Measured on the real deck at 1600x900: the rail scrolls as a column and its panels are plain blocks
+  // inside it (Sentinel 718px, Briefings 818px in a 170px box). Calling that unreachable was the rule
+  // being wrong, not the layout. This test pins the distinction so it cannot silently invert again.
+  const verdict = evaluatePanelReachability({
+    label: 'Briefings', clientHeight: 170, scrollHeight: 818, overflowY: 'visible',
+    scrollingAncestor: true,
+  });
+  assert.equal(verdict.ok, true);
+  assert.match(verdict.reason, /scrolling ancestor reaches it/);
+});
+
+test('a CLIPPING box is never rescued by a scrolling ancestor — the F-02 defect', () => {
+  // The distinction that matters: overflow-y:hidden paints nothing outside the box, so no ancestor
+  // scroll can reach what was cut. This must fail even with scrollingAncestor true.
+  const verdict = evaluatePanelReachability({
+    label: 'git', clientHeight: 200, scrollHeight: 640, overflowY: 'hidden',
+    overflow: 'hidden', clippedContent: 7, scrollingAncestor: true,
+  });
+  assert.equal(verdict.ok, false);
+  assert.match(verdict.reason, /clips 7 child element/);
 });
 
 test('evaluatePanels names every failing panel rather than only counting them', () => {
