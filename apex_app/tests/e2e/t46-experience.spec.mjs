@@ -156,7 +156,10 @@ function writeSummary() {
   for (const row of run.viewports ?? []) {
     const view = row.viewport ?? {};
     const at = `${asText(view.width)}x${asText(view.height)}`;
-    const verdict = row.interactiveVerdict ?? null;
+    const verdict = row.interactiveCount === undefined ? null : {
+      count: row.interactiveCount, max: row.interactiveMax, ok: row.interactiveCountOk,
+      over: Math.max(0, Number(row.interactiveCount) - Number(row.interactiveMax)),
+    };
     const coreV = row.coreVerdict ?? null;
     const docV = row.documentVerdict ?? null;
     stepA.push(
@@ -809,7 +812,7 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         view: 'full-deck',
       });
       run.viewports.push({
-        viewport, header, core, document: document_, commandBar, interiors, mobile,
+        viewport, header, core, document: document_, commandBar, interiors, mobile, inventory,
         contrast: {
           minimum,
           samples: contrast.samples.length,
@@ -833,23 +836,28 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       height: row.viewport.height,
       headerHeight: row.header.height,
       headerRows: row.header.rows,
-      coreCentre: row.core.centre,
-      coreDeltaRatio: Number(row.core.deltaRatio.toFixed(4)),
-      coreIsWidest: row.core.isWidest,
-      railsBeside: row.core.railsBeside,
-      scrollHeight: row.document.scrollHeight,
-      innerHeight: row.document.innerHeight,
-      documentScrolls: row.document.documentScrolls,
-      deckHeight: row.document.deck?.height ?? null,
-      deckScreens: row.document.deckScreens,
-      commandBarOnScreen: row.commandBar.onScreen,
-      commandBarDocked: row.commandBar.dockedToBottom,
-      commandBarPosition: row.commandBar.position,
-      panelsUnreachable: row.interiors.unreachable.length,
+      // T-46 STEP A (2026-12-01): every field is read defensively. Step A's own first CI run died here
+      // with `Cannot read properties of undefined (reading 'filter')` at the baseline checkpoint, because
+      // this block dereferenced `row.core.centre` and then a field the row did not carry. The writer has
+      // always been total (see writeSummary); the baseline was not, and it killed the walk before any gate
+      // was judged. A reporter must never be the reason a run has no report.
+      coreCentre: row.core?.centre ?? null,
+      coreDeltaRatio: Number.isFinite(row.core?.deltaRatio) ? Number(row.core.deltaRatio.toFixed(4)) : null,
+      coreIsWidest: row.core?.isWidest ?? null,
+      railsBeside: row.core?.railsBeside ?? null,
+      scrollHeight: row.document?.scrollHeight ?? null,
+      innerHeight: row.document?.innerHeight ?? null,
+      documentScrolls: row.document?.documentScrolls ?? null,
+      deckHeight: row.document?.deck?.height ?? null,
+      deckScreens: row.document?.deckScreens ?? null,
+      commandBarOnScreen: row.commandBar?.onScreen ?? null,
+      commandBarDocked: row.commandBar?.dockedToBottom ?? null,
+      commandBarPosition: row.commandBar?.position ?? null,
+      panelsUnreachable: row.interiors?.unreachable?.length ?? null,
       // The STEP A verdicts. Each is the same function the fast suite drives with a broken fixture.
       interactiveCount: evaluateInteractiveCount(row.inventory?.interactive ?? []).count,
       interactiveMax: evaluateInteractiveCount(row.inventory?.interactive ?? []).max,
-      interactiveVerdict: evaluateInteractiveCount(row.inventory?.interactive ?? []),
+      interactiveCountOk: evaluateInteractiveCount(row.inventory?.interactive ?? []).ok,
       coreVerdict: evaluateCoreSize({
         box: row.core?.svgWidth ? { width: row.core.svgWidth, height: row.core.svgWidth } : null,
         viewport: row.viewport,
@@ -857,15 +865,16 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         centre: row.core?.centre ?? null,
       }),
       documentVerdict: evaluateDocumentFit({
-        scrollHeight: row.document.scrollHeight,
-        innerHeight: row.document.innerHeight,
-        clippedInside: row.interiors.rows.reduce((sum, panel) => sum + Math.max(0, panel.clippedContent || 0), 0),
-        bodyOverflowY: row.document.bodyOverflowY,
+        scrollHeight: row.document?.scrollHeight ?? null,
+        innerHeight: row.document?.innerHeight ?? null,
+        clippedInside: (row.interiors?.rows ?? []).reduce((sum, panel) => sum + Math.max(0, panel.clippedContent || 0), 0),
+        bodyOverflowY: row.document?.bodyOverflowY ?? 'visible',
       }),
-      panelVerdicts: row.interiors.rows.map((panel) => evaluatePanelReachability(panel)),
+      panelVerdicts: (row.interiors?.rows ?? []).map((panel) => evaluatePanelReachability(panel)),
       mobileStacked: row.mobile ? row.mobile.stacked : null,
       navAtBottom: row.mobile ? row.mobile.nav?.atBottom ?? null : null,
-      contrastMinimum: row.contrast.minimum === null ? null : Number(row.contrast.minimum.toFixed(2)),
+      contrastMinimum: row.contrast && row.contrast.minimum !== null && row.contrast.minimum !== undefined
+        ? Number(row.contrast.minimum.toFixed(2)) : null,
     }));
     checkpoint('baseline-recorded', run.baseline);
 
@@ -932,25 +941,35 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       //   MEASURED       the interactive count and the Core diameter/area ratio against Step B's
       //                  targets. Recorded in the summary and named in the report; Step B is where they
       //                  become hard gates. Recorded-not-enforced is stated rather than implied.
-      const failedPanels = row.panelVerdicts.filter((verdict) => !verdict.ok);
+      // The verdicts are computed once, when the baseline is built, and looked up here by viewport name.
+      // Reading them off `row` was a defect: `row` is the live measurement and does not carry them.
+      const baselineRow = (run.baseline ?? []).find((entry) => entry.width === viewport.width
+        && entry.height === viewport.height) ?? {};
+      const failedPanels = (baselineRow.panelVerdicts ?? []).filter((verdict) => !verdict.ok);
       gate(failedPanels.length === 0 && interiors.unreachable.length === 0,
         `panels are reachable @${where}`,
         JSON.stringify(failedPanels.map((verdict) => ({ label: verdict.label, reason: verdict.reason }))));
 
       // The clipping half of F-01. `documentVerdict` fails on clipped content even when the clamped
       // document reports no scroll - the reading the old gate could not produce.
-      gate(row.documentVerdict.ok, `nothing is clipped and the document does not scroll @${where}`,
-        JSON.stringify({ scrolls: row.documentVerdict.scrolls, bodyClamped: row.documentVerdict.bodyClamped,
-          clippedInside: row.documentVerdict.clippedInside, failures: row.documentVerdict.failures }));
+      const docVerdict = baselineRow.documentVerdict ?? evaluateDocumentFit({
+        scrollHeight: doc?.scrollHeight, innerHeight: doc?.innerHeight, clippedInside: 0,
+      });
+      gate(docVerdict.ok, `nothing is clipped and the document does not scroll @${where}`,
+        JSON.stringify({ scrolls: docVerdict.scrolls, bodyClamped: docVerdict.bodyClamped,
+          clippedInside: docVerdict.clippedInside, failures: docVerdict.failures }));
 
       // MEASURED for Step B: the numbers exist, are published, and are compared with the targets.
-      gate(row.interactiveVerdict.count > 0, `the interactive counter measured something @${where}`,
-        `${row.interactiveVerdict.count} visible control(s), ceiling ${row.interactiveVerdict.max}`);
+      const interactive = evaluateInteractiveCount(row.inventory?.interactive ?? []);
+      const coreVerdict = baselineRow.coreVerdict ?? {};
+      gate(interactive.count > 0, `the interactive counter measured something @${where}`,
+        `${interactive.count} visible control(s), ceiling ${interactive.max}`);
       checkpoint(`interactive-${where}`, {
-        count: row.interactiveVerdict.count, max: row.interactiveVerdict.max,
-        ok: row.interactiveVerdict.ok, over: row.interactiveVerdict.over,
-        coreDiameter: row.coreVerdict.diameter, coreExpected: row.coreVerdict.expected,
-        coreAreaRatio: row.coreVerdict.areaRatio,
+        count: interactive.count, max: interactive.max,
+        ok: interactive.ok, over: interactive.over,
+        coreDiameter: coreVerdict.diameter ?? null, coreExpected: coreVerdict.expected ?? null,
+        coreAreaRatio: coreVerdict.areaRatio ?? null,
+        coreDiameterRatio: coreVerdict.diameterRatio ?? null,
       });
       gate(interiors.panels >= 4, `the deck still has its panels @${where}`, `${interiors.panels} panels`);
 

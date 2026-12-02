@@ -1004,6 +1004,35 @@ jobs:
           contrast = run.get('contrast') or {}
           if contrast.get('minimum') is not None:
               parts.append(f"contrast worst={round(contrast['minimum'], 2)}:1 over {contrast.get('samples')} samples")
+          # T-46 STEP A item 4 (2026-12-01): the numbers the brief says must be visible - the hard
+          # interactive gate, the Core's diameter against min(52vh,38vw), its area against the largest
+          # other element, the clipped count and the body clamp. Published so a threshold can be audited
+          # from the annotation without reading the code or downloading the artifact. Every value is
+          # guarded: a publisher that raises leaves CI with no annotation at all.
+          for row in (run.get('viewports') or []):
+              label = viewport_label(row)
+              inv = row.get('interactiveCount')
+              core_box = (row.get('core') or {}).get('svgWidth')
+              if inv is not None:
+                  parts.append(
+                      f"{label} interactive {inv}/{row.get('interactiveMax')}"
+                      f" ({'PASS' if row.get('interactiveCountOk') else 'OVER'})"
+                  )
+          # The STEP A verdicts are carried on the baseline rows, which are per viewport.
+          for row in (run.get('baseline') or []):
+              label = row.get('viewport')
+              core_verdict = row.get('coreVerdict') or {}
+              if core_verdict:
+                  parts.append(
+                      f"{label} core diameter {core_verdict.get('diameter')}px vs target {core_verdict.get('expected')}px"
+                      f" ratio {core_verdict.get('diameterRatio')} areaRatio {core_verdict.get('areaRatio')}"
+                  )
+              doc_verdict = row.get('documentVerdict') or {}
+              if doc_verdict:
+                  parts.append(
+                      f"{label} clipped {doc_verdict.get('clippedInside')} bodyClamped {doc_verdict.get('bodyClamped')}"
+                      f" documentOk {doc_verdict.get('ok')}"
+                  )
           # The plain-text companions are named in the annotation so a reader knows where the untruncated
           # numbers live, and the manifest so an image can be traced to its measurement.
           parts.append("plain text evidences: artifacts/t46/evidence.txt, artifacts/t46/screens.txt")
