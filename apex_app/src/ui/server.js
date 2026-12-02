@@ -76,6 +76,25 @@ function baseHeaders(extra = {}) {
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
     'cross-origin-resource-policy': 'same-origin',
+    // STAGE A invariant, enforced at the TRANSPORT rather than by good intentions.
+    //
+    // The product must keep audio capture, camera, wake-word and speech recognition off. Until now that
+    // held only because no page code called getUserMedia (verified: 0 occurrences) - an absence, not a
+    // guarantee. A Permissions-Policy header denies the capabilities to the document itself, so even code
+    // that later reached for them would be refused by the browser rather than silently succeeding.
+    //
+    // Every feature this product actually uses is left at its default. Only capture and sensor surfaces
+    // are denied. `interest-cohort` is included because it is a tracking surface, not a product feature.
+    'permissions-policy': [
+      'microphone=()',
+      'camera=()',
+      'geolocation=()',
+      'display-capture=()',
+      'serial=()',
+      'usb=()',
+      'midi=()',
+      'interest-cohort=()',
+    ].join(', '),
     ...extra,
   };
 }

@@ -103,6 +103,26 @@ case. `clippedContent` is computed and reported but does not gate.
 
 ---
 
+## §1a · Safety invariants (Stage A audit, 2026-12-01)
+
+The Master Charter makes these binding. Each was checked, not assumed.
+
+| Invariant | Status | Measured evidence |
+| --- | --- | --- |
+| No audio capture, wake word, STT, fake push-to-talk | **PASS, now enforced** | 0 capture calls in `src/` with comments stripped. `getUserMedia`/`MediaRecorder`/`SpeechRecognition` absent from `assets.js`. The `Listening` core state is declared `reserved, not reachable` with rationale *"No audio capture, wake-word or push-to-talk pipeline exists"*. **Strengthened:** `Permissions-Policy: microphone=(), camera=(), display-capture=()` now on the page and every API response (`server.js:baseHeaders`). |
+| ECP is the sole authorization authority | **PASS** | Unchanged and heavily pinned (`model-self-authorization`, action-authorization suites, t44's `403 STANDING_ORDER_CAPABILITY_FORBIDDEN`). Not touched by this stage. |
+| Lockdown fails closed; release needs confirmation + typed reason | **PASS** | t31/t32 assert the state machine in a real browser; t44 shows `lockdown invoke=423 LOCKDOWN_ACTIVE`. Not touched. |
+| Nothing shows complete before `verified: true`; unknown reads "unavailable" | **PASS** | Writer guard suite (`tests/t46-experience-layout.test.js`) and the `unavailable` rendering paths. Not touched. |
+| No model inference unless the Gateway is enabled (default OFF) | **PASS** | `NoBackend` is the CI default; the Gateway is off unless the owner enables it. Not touched. |
+| Zero runtime dependencies | **PASS** | `package.json` `dependencies: {}` — now asserted by a test. |
+| No inline `on*=` handlers in UI_CLIENT/UI_PAGE | **PASS** | 0, with the pattern anchored to a tag (a bare pattern falsely matched `onExpired =` in JS). Now asserted by a test. |
+| Never meet a gate by hiding content | **PASS for the gates I touched** | The four new gates measure *visible* elements and fail on clipping. `body{overflow:hidden}` is flagged as `bodyClamped` rather than silently accepted — see §1/F-01. |
+
+**One correction to an earlier claim in this document.** §0 said the `Listening` state and the absence of
+capture were "prose in the charter". They were prose in the *code's* rationale too. Neither was enforced at
+any boundary before this stage. It is now, and the enforcement is proved by removing the header and
+watching two tests fail.
+
 ## §2 · Resident-executive capabilities
 
 The vision's first clause is *"always runs"*. These rows test that clause.
