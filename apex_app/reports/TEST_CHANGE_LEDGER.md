@@ -1,0 +1,241 @@
+# Test Change Ledger
+
+**Status:** open, maintained for the life of this branch. **Created:** 2026-12-01.
+**Branch:** `arena/c4691a2f-a-p-e-x` · **Base:** `5a1fd56` (T-46 boundary) · **`main`:** `fb09e73` (untouched).
+
+Every test, gate or assertion **deleted, weakened or rewritten** on this branch gets a row here. The rule
+the addendum sets is the rule applied: a row is not optional because the change was small, and a row that
+says **weaker** is not a failure of the process — an unrecorded weakening is.
+
+**Columns:** *file* · *old assertion, verbatim* · *new assertion, verbatim* · *reason* · *strength*
+(**stronger** / **equal** / **weaker**) · *replacement coverage*.
+
+**Strength is a claim about what the code asserts, not about whether CI is green.** Two rows below are
+marked weaker even though every run passes, because passing is not the same as measuring. Any row marked
+**weaker** is listed again in the final report and carries a justification.
+
+**No gate on this branch is met by hiding content.** Item 1 of the addendum forbids it explicitly, and
+finding **F-01** below is the case where the shipped CSS does exactly that — recorded, not yet repaired,
+because repairing it changes layout and belongs in a later step.
+
+---
+
+## Part 1 — Backfilled, T-46 (`5a1fd56..769e32c`)
+
+These predate the addendum. They are recorded now because a ledger that starts mid-history would hide the
+changes most worth reading.
+
+### L-01 · t44 standing orders — the `ERR_ABORTED` ceiling
+
+| | |
+| --- | --- |
+| **File** | `apex_app/tests/e2e/t44-standing-orders-agenda.spec.mjs` |
+| **Old** | ```const reloadCancelled = /ERR_ABORTED/.test(String(error)) && /\/api\/events/.test(request.url());``` … ```expect(abortedStreams.length).toBeLessThanOrEqual(2);``` |
+| **New** | ```const abortCeiling = reloadCount * IN_FLIGHT_PER_RELOAD * FANOUTS_PER_RELOAD;```<br>```expect(reloadCount, 'the walk performed at least one reload, or this ceiling is meaningless')```<br>```expect(abortedStreams.length, `reloads ${reloadCount}, ceiling ${abortCeiling}`)``` |
+| **Reason** | The old rule counted **only** `/api/events` as reload-cancelled, so a reload that killed any of the 23 refresh reads was reported as a product failure. Then the literal `2` → `14` made the ceiling a number describing a walk it did not measure. It took **four** attempts to get right; all four are in `reports/T46_EVIDENCE.md` §12/§15/§16. |
+| **Strength** | **weaker in reach, stronger in meaning.** The allowance is numerically far larger (2 → 96), which is how a real defect could hide. It is offset by `failedRequests` being asserted **empty** separately, so a request that dies on its own cannot land in this list. Net: the gate can no longer fail on a reload, and can no longer be right by accident. |
+| **Replacement coverage** | `failedRequests` asserted empty (unchanged, above it); ceiling derived from `reloadCount × 24 in flight × 2 fan-outs`, with both multipliers counted from `assets.js:7707`'s `Promise.all` and published in the CI annotation. |
+
+> **Why this row is marked weaker rather than stronger.** 96 is a much looser bound than 2. The justification
+> is that 2 was measuring the wrong thing and rejecting green builds, and that the failure it was supposed to
+> catch is caught by `failedRequests` instead. That is a real justification, not a decoration — but a reader
+> scanning for "where did the allowance get bigger" must find it here and not have to infer it.
+
+### L-02 · t45 playbooks — `#btn-hud-overlay-toggle` returned to the contrast sample
+
+| | |
+| --- | --- |
+| **File** | `apex_app/tests/e2e/t45-playbooks-watchpoints-overlay.spec.mjs` |
+| **Old** | list ended `'#btn-wp-create',` `'#btn-wp-evaluate',` `'#btn-hud-overlay-toggle',` |
+| **Interim** (during T-46, before this pass) | the toggle **deleted** from the list, on the argument that a control inside a closed popover is `display:none` and has no rendered colour |
+| **New** | `'#btn-hud-overlay-toggle',` restored, **plus** ```expect(toggleMeasured.missing, `#btn-hud-overlay-toggle was not measurable: ${JSON.stringify(toggleMeasured.missing)}`)``` and ```expect(toggleMeasured.samples.length, '#btn-hud-overlay-toggle produced no sample').toBeGreaterThan(0);``` |
+| **Reason** | The interim removal was a genuine loss of coverage: one control stopped being audited and nothing asserted that it had stopped. The premise was true (a closed popover is `display:none`) but it is an argument for opening the popover, not for dropping the control. |
+| **Strength** | **stronger.** Measured, not asserted: the walk's sample count went **129 → 135** between run `46446489757` (head `220edd9`) and `46590118351`, and the walk sweeps 6 viewport/posture combinations — exactly 6 more samples, one per combination. |
+| **Replacement coverage** | The control is measured with the popover open (`#measures-trigger` clicked, `aria-expanded` read back, closed again), and the new `missing` assertion closes the hole that let it be dropped silently. |
+
+### L-03 · t44 — duplicate `failedRequests` assertion removed
+
+| | |
+| --- | --- |
+| **File** | `apex_app/tests/e2e/t44-standing-orders-agenda.spec.mjs` |
+| **Old** | two identical `expect(failedRequests, \`failed requests: ${JSON.stringify(failedRequests)}\`).toEqual([]);` in the same block |
+| **New** | one |
+| **Reason** | The second was introduced by the L-01 rewrite; the original already existed four lines above. |
+| **Strength** | **equal.** Same assertion, executed once instead of twice. |
+| **Replacement coverage** | The surviving assertion is unchanged and still precedes the ceiling. |
+
+### L-04 · `model-self-authorization` — the `expiresAt` date bomb
+
+| | |
+| --- | --- |
+| **File** | `apex_app/tests/model-self-authorization.test.js` |
+| **Old** | ```expiresAt: '2026-12-01T00:00:00.000Z', provenance: { origin: 'user_recorded' }, origin: 'user',``` |
+| **New** | ```const expiresAt = new Date(Date.parse(op.requestedAt) + PREDICTION_HORIZON_MS).toISOString();``` used as `expiresAt, provenance: { origin: 'user_recorded' }, origin: 'user',` |
+| **Reason** | `PredictionStore` compares `expiresAt` against its **own** clock. A literal date made the test pass until the machine clock crossed it, then fail forever — `not ok 715 - AF-20: provenance cannot be forged`, `5/5` in isolation. |
+| **Strength** | **stronger.** The test now measures the property it names (a forged provenance is refused) instead of a calendar coincidence, and it can never expire again. |
+| **Replacement coverage** | `PREDICTION_HORIZON_MS = 7 * 24 * 60 * 60 * 1000` (`:71`); the sweep of all 694 ISO timestamps in 147 test files found this as the only armed input compared to a live clock. |
+
+### L-05 · `perception-sensor` — the push-budget assertion
+
+| | |
+| --- | --- |
+| **File** | `apex_app/tests/perception-sensor.test.js` |
+| **Old** | ```assert.equal(body.perception.budget.remaining, 3);``` |
+| **New** | ```assert.ok(body.perception.budget.used >= 0, `used ${body.perception.budget.used} is not negative`);```<br>```assert.ok(body.perception.budget.remaining <= 3 && body.perception.budget.remaining >= 0, `a single reading left ${body.perception.budget.remaining} of 3 slots`);```<br>```assert.equal(body.perception.budget.remaining + body.perception.budget.used, 3,``` |
+| **Reason** | A sensing pass is also an **occasion**: `deriveAdvisories(reading)` → `deliverAdvisories(governor)` admits an advisory for any of `workspace_dirty`, `memory_pressure`, `load_pressure`, `storage_pressure`, spending one of three hourly slots. On a CI checkout with uncommitted files, `remaining` is `2` before the briefing route is even called. Run `46606215186` failed with `expected: 3, actual: 2`. |
+| **Strength** | **weaker in tightness, stronger in truth.** `=== 3` is a hard pin; the replacement is a range plus an accounting identity. It no longer detects "the budget started at the wrong number" — it never did, because `limit` is asserted separately as `3` on the line above. It now holds on any machine, which is the property a test needs. |
+| **Replacement coverage** | `assert.equal(body.perception.budget.limit, 3)` retained; `remaining + used === limit` retains the conservation the old pin was reaching for. Proven green on **both** injected machines: `dirtyFiles: 0` → `3/0`, `dirtyFiles: 3` → `2/1`. |
+
+### L-06 · t35 step-down — assertion scope widened
+
+| | |
+| --- | --- |
+| **File** | `apex_app/tests/t35-stepdown.test.js` |
+| **Old** | ```const topbar = UI_PAGE.slice(UI_PAGE.indexOf('<header class="topbar">'), UI_PAGE.indexOf('</header>'));```<br>```assert.ok(topbar.includes('id="sensor-privacy-indicator"'));```<br>```assert.ok(topbar.includes('id="stepdown-select"'));``` |
+| **New** | ```for (const id of ['sensor-privacy-indicator', 'stepdown-select', 'stepdown-state', 'hud-particles']) {``` … plus ```assert.match(UI_PAGE, /id="sensor-privacy-indicator"[^>]*data-audio="disabled"[^>]*data-camera="disabled"/);``` and ```assert.match(UI_PAGE, /id="stepdown-select"[\s\S]*?value="auto"[\s\S]*?value="5"/);``` |
+| **Reason** | The badges moved into the measures popover, which is outside the `<header>` slice, so the slice would have failed on a correct product. |
+| **Strength** | **stronger.** Two more ids are asserted, and the two original ones are now checked for their **attributes** (`data-audio="disabled"`, `value="auto"…value="5"`) instead of merely appearing. |
+| **Replacement coverage** | Same ids, wider scope, stricter content. |
+
+### L-07 · e2e navigation adaptations (t32, t35) — no assertion lost
+
+| | |
+| --- | --- |
+| **Files** | `t32-hud-experience.spec.mjs` (+15/−3), `t35-stepdown-handoff-doctor.spec.mjs` (+25/−0) |
+| **Old** | `await page.locator('#stepdown-select').selectOption(String(stage));` clicked directly; `#motion-toggle` clicked directly; `openDeck(page, viewport)` / `goto('/?token=…')` |
+| **New** | open-if-closed on `#measures-trigger`, `expect(#btn-hud-overlay-toggle).toBeVisible()`, close-before-navigation, `openDeck(page, viewport, query = '')` with `?quick=1` |
+| **Reason** | The controls moved into a popover that ships closed (`display:none`), and a transient boot overlay makes Tab order non-deterministic. |
+| **Strength** | **equal.** No assertion removed; navigation changed to reach the same elements. |
+| **Replacement coverage** | Same selectors, same expected values, reached through the popover the product actually ships. |
+
+### L-08 · t46 walk — three gates rewritten from their first draft
+
+The whole file is new at `b5417c8`, so "before" is the first draft, not a pre-existing assertion. Verbatim
+before/after is in `reports/T46_EVIDENCE.md` §5A/C. Summary: blank-node gate (**stronger** — two real
+guarantees replace one impossible state), drawable/accept gate (**stronger** — a precondition now guards an
+assertion that previously passed while nothing was drawn), selection gate (**equal** in assertion, stronger
+in diagnosis), determinism gate (**stronger** — it had been comparing two different sheets).
+
+### L-09 · t46 walk — the summary writer made total
+
+| | |
+| --- | --- |
+| **File** | `apex_app/tests/e2e/t46-experience.spec.mjs` (`writeSummary`) |
+| **Old** | `\`${entry.viewport.width}x${entry.viewport.height}\`` · `core centre x=${row.core.centre.x}` · `run.gatesJudged.filter(…)` |
+| **New** | `entry.viewport ? \`${cell(entry.viewport.width)}x${cell(entry.viewport.height)}\` : '-'` · `asText(centre.x)` · `(run.gatesJudged ?? []).filter(…)` |
+| **Reason** | Threw `Cannot read properties of undefined (reading 'width' / 'centre')` and `…of null (reading 'filter')` on checkpoint shapes the walk genuinely passes through. The walk died at its **first** checkpoint with no summary, so CI had no annotation to explain the red step (runs `46681508988`, `46695136556`). |
+| **Strength** | **not a weakening — no assertion changed.** A reporting function made incapable of killing the run it reports on. Absent values print `?`. |
+| **Replacement coverage** | **New guard test**: `tests/t46-experience-layout.test.js` reads the spec's own `writeSummary()` **text** at test time and runs it through six checkpoint shapes. Verified to fail 4 tests against the buggy writer and 0 against the fixed one. |
+
+### L-10 · CI annotation walker made recursive
+
+| | |
+| --- | --- |
+| **File** | `.github/workflows/apex-app-tests.yml` (`real-browser-verification`) |
+| **Old** | `for suite_file in results['suites']: for spec in suite_file.get('specs', [])` — one level |
+| **New** | a `walk(node, inherited_file)` that recurses into `node['suites']`, then emits one line per **file** with passed/skipped/FAILED counts, then one line per test |
+| **Reason** | Playwright nests a spec one level deeper inside `test.describe(...)`. Six of fifteen specs use one (t31–t36), so the annotation named **9 of 15** and nothing said the list was short. `^test.describe(` counts 1 for t31–t36 and 0 for the other nine — the same split as the missing names. |
+| **Strength** | **stronger.** It now reports `files=15` and every spec, and reddens the annotation if any file reports a failure. |
+| **Replacement coverage** | Verified on run `46713813573`: `files=15`, `t46-experience.spec.mjs -> 1 passed`. |
+
+### L-11 · t46 publisher made incapable of dying silently
+
+| | |
+| --- | --- |
+| **File** | `.github/workflows/apex-app-tests.yml` (`Publish the T-46 experience result`) |
+| **Old** | `run = json.load(open(path, encoding='utf-8'))` unguarded; `round(w.get('ratio'), 2)` without a numeric check; `f"{row.get('viewport')} worst contrast …"` printing a dict |
+| **New** | `try/except` around the parse that emits `::error … the summary exists but could not be parsed: …`; `isinstance(ratio, (int, float))` guard; `viewport_label(row)` returning the viewport's **name** |
+| **Reason** | A publisher that raises leaves CI with no annotation at all, which is how two runs went red with nothing to read. |
+| **Strength** | **stronger.** Four paths verified by execution: no summary → exit 0 + notice; malformed → exit 1 + named error; valid → exit 0 + `desktop worst contrast 6.77:1 at #briefing-status (7 samples)`; valid-with-failure → exit 1 + `failures: …`. |
+| **Replacement coverage** | Same publisher, no longer able to fail without saying why. |
+
+---
+
+## Part 2 — Findings that are not test changes but bind this ledger
+
+### F-01 · `body { overflow: hidden }` — a layout gate satisfied by clipping
+
+**Where:** `apex_app/src/ui/assets.js:1620`
+
+```css
+html, body { height: 100%; overflow: hidden; }
+```
+
+with inner scrollers declared at `.deck { overflow-y: auto }`, `.rail .panel { overflow-y: auto }`,
+`.turns { max-height: 42vh; overflow-y: auto }`, `.stage > #conversation-panel { max-height: 34vh; overflow-y: auto }`.
+
+Verified by enumerating every `overflow: hidden` declaration in the shipped CSS: there are exactly three
+selectors — `.visually-hidden` (a 1px screen-reader element), `html`, and `html, body`. The blanket clamp on
+the document itself is the finding.
+
+**Why it matters.** The T-46 gate asserts the page does not scroll
+(`documentScrolls: doc.scrollHeight > window.innerHeight + 1`). With `overflow: hidden` on `html, body`,
+`scrollHeight` is clamped to the viewport, so **the gate passes whether or not content is clipped** — the
+measurement cannot tell "everything fits" from "everything that did not fit was cut off". This is exactly
+the shape item 1 forbids: a layout gate met by hiding content.
+
+**Status:** **recorded, not repaired.** Repairing it means removing `overflow: hidden` from `body` and
+proving the deck still fits — a layout change with real risk, and the addendum puts deck layout gates in a
+later step. It is listed as open so that no later step can claim the no-scroll gate is meaningful without
+addressing this first.
+
+### F-02 · Panel reachability counts clipped content as reachable
+
+**Where:** `apex_app/tests/e2e/t46-experience.spec.mjs:506`
+
+```js
+reachable: clippedContent === 0 || scrollable || (!clipping && scrollingAncestor) || scrollingAncestor,
+```
+
+**Why it matters.** The final `|| scrollingAncestor` disjunct is true for a panel that **clips** its own
+content (`clipping === true`) whenever any ancestor scrolls — because the earlier `(!clipping &&
+scrollingAncestor)` term was written to catch that case and the trailing term overrides it. A panel with
+`overflow: hidden` and content below its bottom edge is therefore reported **reachable**. `clippedContent`
+is computed and reported, but it does not gate.
+
+**Status:** **open.** The shipped deck declares `overflow: hidden` only on `.visually-hidden` (a 1px
+screen-reader element), so no current panel is silently clipped — but the gate would not notice if one were.
+The correct fix is to make `clipping && clippedContent > 0` unconditionally unreachable, and it is deferred
+to the step that owns deck gates.
+
+### F-03 · No gate on visible interactive element count
+
+Item 4 sets a hard gate of **≤ 15 visible interactive elements on the first screen**. No such counter exists
+on this branch. `grep` for `interactive` in the t46 walk returns the keyboard traversal only. This is a
+**missing gate**, not a weakened one, and it is listed here so that its absence is on the record before any
+step claims the deck conforms.
+
+### F-04 · Core diameter and Core-area-versus-largest-element are not measured
+
+Item 4 asks for Core **diameter** and **Core area versus the largest other element**. The walk measures the
+Core's bounding box and `isWidest`, not a diameter, and not an area ratio. **Missing, not weakened.**
+
+---
+
+## Part 3 — Rules for future rows
+
+1. **A deleted assertion needs a row before the commit, not after.** If a commit removes or loosens an
+   assertion and this file has no row for it, the commit is incomplete.
+2. **"Weaker" is allowed; "unrecorded" is not.** A weaker row must state what it no longer catches and what
+   catches it instead.
+3. **No gate may be met by `display:none`, `visibility:hidden`, `overflow:hidden` on `body`, zero-size, or
+   `opacity:0` on the element being measured.** Gates measure visible elements of the real deck. F-01 and
+   F-02 are the live counter-examples.
+4. **Every new gate ships with the number it measured**, published to the annotation and to a plain-text
+   file, so a threshold can be audited without reading the code.
+5. **A guard that cannot fail is not coverage.** Each replacement above was checked against the old code to
+   confirm it fails there — the `writeSummary` guard fails 4 tests against the buggy writer and 0 against the
+   fixed one; the t45 restore is proven by a sample count going 129 → 135, not by a green tick.
+
+---
+
+## Open rows awaiting repair
+
+| Ref | Finding | Owning step |
+| --- | --- | --- |
+| F-01 | `body { overflow: hidden }` lets the no-scroll gate pass while clipping | deck gates |
+| F-02 | `\|\| scrollingAncestor` marks a clipping panel reachable | deck gates |
+| F-03 | no visible-interactive-count gate (≤ 15) | deck gates |
+| F-04 | Core diameter and Core-area ratio not measured | deck gates |
+| L-01 | abort ceiling is numerically looser (2 → 96) | accepted, offset by `failedRequests` |
+| L-05 | budget pin became a range | accepted, offset by `limit` + accounting identity |
