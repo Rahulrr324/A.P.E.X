@@ -241,6 +241,10 @@ body {
   border: 1px solid var(--line); border-radius: 2px; padding: .1rem .45rem;
   white-space: nowrap; color: var(--muted); letter-spacing: .06em;
 }
+/* Every child of the strip is a single line, and the strip itself cannot be taller than 48px. The
+   header gate measures ROWS, so "it fits" has to mean "it fits on one line", not "it overflowed
+   into a second one". */
+.scene-header > * { white-space: nowrap; flex: 0 0 auto; line-height: 1; }
 #scene-clock { font-variant-numeric: tabular-nums; color: var(--ink); letter-spacing: .08em; }
 #owner-badge { color: var(--cyan); border-color: rgba(53, 208, 255, .4); }
 
@@ -312,6 +316,25 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
 }
 .scene-reply { flex: 0 1 auto; max-width: 40%; margin: 0; color: var(--muted); font-size: .74rem;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* A1.5: 48px desktop, 44px phone. The gate picks the threshold by viewport width, so the stylesheet has
+   to change at the same boundary or the two disagree at exactly one width. */
+@media (max-width: 720px) {
+  .scene-header { height: 44px; min-height: 44px; max-height: 44px; font-size: .66rem; gap: .35rem; }
+  /* A5 owns the full phone layout. What A1 needs here is only that the Core is not a 164px thumbnail:
+     the viewport-relative formula below plus three rails do not fit 390px, so on a phone the Core takes
+     the full width and the rails stack under it. */
+  .scene-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'core' 'left' 'right';
+    gap: .5rem; padding: .5rem;
+  }
+  .scene-rail.left { grid-area: left; }
+  .scene-rail.right { grid-area: right; }
+  .scene-core-region { grid-area: core; }
+  .core-stage { width: min(46vh, 56vw); height: min(46vh, 56vw); }
+  .module-body { max-height: 22vh; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .ring-layer { animation: none !important; }

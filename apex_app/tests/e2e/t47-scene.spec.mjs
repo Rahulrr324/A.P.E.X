@@ -14,6 +14,7 @@
 import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -109,8 +110,12 @@ async function walk() {
   run.viewports = walked.rows;
   run.failures = walked.failures;
   try {
+    // A REAL fs. The previous version handed over a hand-built object with a `dirname` method bolted on,
+    // which is exactly what hid a shadowing bug in the writer: `writeMeasurements(fs, path, ...)` shadowed
+    // the `path` module, so `path.dirname(path)` was calling a string. Passing the real module is how that
+    // class of bug stays visible.
     writeMeasurements(
-      { mkdirSync, writeFileSync, existsSync: (p) => !!p, dirname: (p) => dirname(p) },
+      fs,
       measurementsPath,
       walked.run,
       { head: run.head, runId: run.runId, timestamp: new Date().toISOString(), stage: 'A (scene)' },

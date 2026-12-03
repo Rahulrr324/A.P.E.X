@@ -275,9 +275,17 @@ export function renderMeasurements(run, { head = 'unknown', runId = 'local', tim
   return `${lines.join('\n')}\n`;
 }
 
-/** Write the file. Only the walk calls this, with the run it just performed. */
-export function writeMeasurements(fs, path, run, provenance) {
-  fs.mkdirSync(path.dirname(path), { recursive: true });
-  fs.writeFileSync(path, renderMeasurements(run, provenance));
-  return path;
+/**
+ * Write the file. Only the walk calls this, with the run it just performed.
+ *
+ * The parameter is `filePath`, not `path`. It used to be `path`, which SHADOWED the imported `path`
+ * module, so `path.dirname(path)` called a method on its own string argument. In the deck's walk that
+ * never surfaced because the caller happened to pass an object that had `dirname` on it; in the scene
+ * walk it surfaced as the recorded failure "path.dirname is not a function" - which the walk then wrote
+ * into its summary as though it were a fact about the scene.
+ */
+export function writeMeasurements(fs, filePath, run, provenance) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, renderMeasurements(run, provenance));
+  return filePath;
 }

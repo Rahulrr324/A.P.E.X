@@ -6127,7 +6127,13 @@ function hydrateCandidates(listing) {
       hasSandboxTest: record.hasSandboxTest === true,
       sourceProposalId: typeof record.sourceProposalId === 'string' ? record.sourceProposalId : null,
       baseDigest: record.baseDigest ?? null,
-      verification: record.verified === true ? { passed: true, fromListing: true } : null,
+      // A listing row carries a "verified" flag, which this object must carry too. It used to be
+      // written as { passed: true, fromListing: true } - and the badge reads verification.verified, so
+      // a VERIFIED candidate was rendered as "not checked" the moment the listing refreshed. That is a
+      // product bug, not a test flake: the panel told the owner a verified candidate had never been
+      // checked. Found by t39 failing at toHaveText('not checked') - the assertion was correct and the
+      // product was not.
+      verification: record.verified === true ? { verified: true, passed: true, fromListing: true } : null,
       applied: null,
       drift: null,
       fromListing: true,

@@ -78,9 +78,12 @@ async function measureScene(page) {
 
     // A1.3: the ancestor chain up to the scene root, with the three properties that make a card.
     const ancestors = [];
-    for (let node = core ? core.parentElement : null; node; node = node.parentElement) {
+    // Up to, but NOT including, <body>. The card rule is about a box drawn around the Core; the page
+    // itself is painted, and always will be. Including body made every viewport fail "body has a
+    // background of rgb(4, 7, 13)" - a true statement about the page and not a card box. Caught by
+    // reading the failure line against what the rule actually says, not by loosening the rule.
+    for (let node = core ? core.parentElement : null; node && node !== document.body; node = node.parentElement) {
       ancestors.push({ tag: node.tagName.toLowerCase(), id: node.id || null, ...styleOf(node) });
-      if (node === document.body) break;
     }
 
     // A1.4: the largest other painted box, comparing every element that carries real content.
@@ -128,7 +131,9 @@ async function measureScene(page) {
       return {
         tag: node.tagName.toLowerCase(),
         id: node.id || null,
-        className: node.className || null,
+        // SVG elements expose className as an SVGAnimatedString, not a string. Coercing it here keeps
+        // the object out of every downstream comparison and out of JSON.
+        className: typeof node.className === 'string' ? node.className : (node.getAttribute('class') ?? null),
         width: box.width,
         height: box.height,
         display: style.display,
@@ -138,6 +143,8 @@ async function measureScene(page) {
         ariaHidden: node.getAttribute('aria-hidden') ?? 'false',
         reachedByScroller: false,
         inRail: !!node.closest('.scene-rail'),
+        // The selector that produced this count, so "3 interactive" is checkable instead of a number.
+        selector: `${node.tagName.toLowerCase()}${node.id ? `#${node.id}` : ''}${typeof node.className === 'string' && node.className ? `.${node.className.trim().split(/\s+/)[0]}` : ''}`,
       };
     };
     const allInteractive = Array.from(document.querySelectorAll(interactiveSelector)).map(describe);
@@ -340,7 +347,11 @@ export async function walkScene({
 
       for (const [name, verdict] of Object.entries(verdicts)) {
         if (!verdict.ok) {
-          const detail = (verdict.failures ?? verdict.offenders ?? []).join('; ') || 'gate did not pass';
+          const detail = (verdict.failures ?? verdict.offenders ?? []).join('; ')
+            // The overflow judge reports `reason` and `failing` instead of `failures`. A failure with no
+            // message reads "gate did not pass", which is the least useful line a red run can print.
+            || (verdict.reason ? `${verdict.reason}${(verdict.failing ?? []).length ? `: ${JSON.stringify(verdict.failing)}` : ''}` : '')
+            || 'gate did not pass';
           failures.push(`${viewport.name}: ${name} FAILED - ${detail}`);
         }
       }

@@ -136,3 +136,35 @@ test('A1: the scene route normalises a trailing slash and refuses a protocol-rel
   // is refused rather than answered with a page the caller did not ask for.
   assert.match(server, /Malformed request target/, 'a protocol-relative target must be refused');
 });
+
+test('A1: the measurements writer is not shadowing the path module', () => {
+  // `writeMeasurements(fs, path, run)` used to declare its second parameter `path`, which shadowed the
+  // imported module. `path.dirname(path)` then called a method on its own string argument. It never
+  // surfaced in the deck's walk because that caller passed an object with `dirname` bolted on - and a
+  // caller that has to compensate for the writer is the writer's bug, not the caller's.
+  const writer = readFileSync(join(appRoot, 'tests', 'e2e', 'measurements.mjs'), 'utf8');
+  assert.match(writer, /export function writeMeasurements\(fs, filePath, run, provenance\)/,
+    'the parameter must not be named `path`: it shadows the module');
+  assert.match(writer, /path\.dirname\(filePath\)/, 'the writer must use the path module on its own argument');
+  // And the walk must pass a real fs, not a decorated stand-in that hides the next one.
+  const spec = readFileSync(join(appRoot, 'tests', 'e2e', 't47-scene.spec.mjs'), 'utf8');
+  assert.match(spec, /import \* as fs from 'node:fs'/, 'the spec must import the real fs');
+  assert.doesNotMatch(spec, /existsSync: \(p\) => !!p, dirname:/, 'a hand-built fs hides writer bugs');
+});
+
+test('A1: the card-free chain stops before body, because the page is painted', () => {
+  const walk = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  // Every viewport failed with "body has a background of rgb(4, 7, 13)" - true of the page, and not a
+  // card box. The rule is about a box AROUND the Core.
+  assert.match(walk, /node && node !== document\.body/, 'the ancestor chain must exclude body');
+  assert.doesNotMatch(walk, /if \(node === document\.body\) break;/, 'including body made the card gate vacuous');
+});
+
+test('A1: the stylesheet agrees with the header gate at the phone boundary', () => {
+  const scene = readFileSync(join(appRoot, 'src', 'ui', 'scene.js'), 'utf8');
+  // evaluateHeader picks 44px at <=720px. A stylesheet that stays at 48px disagrees at exactly one width,
+  // and CI caught it: "phone: header FAILED - height 48px exceeds 44px".
+  assert.match(scene, /@media \(max-width: 720px\)/, 'the phone breakpoint must match the gate');
+  assert.match(scene, /height: 44px; min-height: 44px; max-height: 44px/, 'the phone header must be 44px');
+  assert.match(scene, /\.scene-header > \* \{ white-space: nowrap/, 'header children must not wrap inside the strip');
+});
