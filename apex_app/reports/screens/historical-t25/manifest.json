@@ -1,5 +1,5 @@
 {
-  "stage": "A",
+  "stage": "pre-Stage-A (T-25 era)",
   "generated": "2026-12-01",
   "head_at_generation": "2bf77fe",
   "IMPORTANT": "These images are NOT Stage A screenshots. They are the repository's existing T-25-era captures, re-encoded to JPEG for viewing on GitHub. They were produced at an earlier commit and have never been re-verified against the Stage A head. reports/T30_PROGRESS.md:307 already records that the t25_*.png files are historical and were not re-verified. They are committed because a review set of some kind is required and this is the only image data available in this environment; labelling them as current would be false.",
@@ -165,5 +165,8 @@
       "provenance": "HISTORICAL T-25 CAPTURE, re-encoded for review. NOT a Stage A measurement.",
       "verified_against_stage_a_head": false
     }
-  ]
+  ],
+  "folder": "historical-t25",
+  "BANNER": "HISTORICAL T-25 CAPTURES, NOT CURRENT",
+  "annotation": "A0.2 (2026-12-01): renamed from reports/screens/stage-a/ because the real Stage A review set must not live in a folder whose name claims it is Stage A. These are historical T-25-era captures. NOT VIEWED by the agent. No golden comparison. Not re-verified against any current head."
 }

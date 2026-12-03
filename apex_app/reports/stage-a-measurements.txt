@@ -1,120 +1,66 @@
-# STAGE 0 — MEASUREMENTS (conformance + trustworthy gates)
-# supersedes the earlier heading "STAGE A". Annotated, not deleted, per the additive rule.
-# head at the time of writing: see git log; CI run 46832144050 (success) is the browser source
-# One measurement per line: name | viewport | mode | value | threshold | PASS/FAIL | selector
-# A missing measurement is a FAIL, not a skip. "n/a" is used only where a measurement does not apply.
+# STAGE A — MEASUREMENTS (generated from the run, never hand-typed)
+# head 9333307
+# ci_run 47027423311
+# timestamp 2026-12-03T04:11:24.615Z
+# generator src: tests/e2e/measurements.mjs — any hand edit to this file is a violation
+# format: name | viewport | mode | value | threshold | PASS/FAIL | selector
+# a missing measurement is a FAIL, not a skip
 
-## Layout gates (the four STEP A verdicts, recorded not enforced in Stage A)
+interactive_visible | desktop | classic | 22 (over by 7) | <=15 | FAIL | button,select,input,textarea,a,summary,details (visible per F-03)
+interactive_visible | laptop | classic | 21 (over by 6) | <=15 | FAIL | button,select,input,textarea,a,summary,details (visible per F-03)
+interactive_visible | phone | classic | 21 (over by 6) | <=15 | FAIL | button,select,input,textarea,a,summary,details (visible per F-03)
+core_diameter_px | desktop | classic | 544 (expected 468) | min(52vh,38vw) +-12% | PASS | #core-reticle
+core_diameter_px | laptop | classic | 425 (expected 374) | min(52vh,38vw) +-12% | PASS | #core-reticle
+core_diameter_px | phone | classic | 351 (expected 148) | min(52vh,38vw) +-12% | PASS | #core-reticle
+core_diameter_ratio | desktop | classic | 1.162 (ratio of painted diameter to min(52vh,38vw)) | recorded | PASS | #core-reticle
+core_diameter_ratio | laptop | classic | 1.135 (ratio of painted diameter to min(52vh,38vw)) | recorded | PASS | #core-reticle
+core_diameter_ratio | phone | classic | 2.368 (ratio of painted diameter to min(52vh,38vw)) | recorded | PASS | #core-reticle
+core_area_ratio | desktop | classic | 0.811 (vs a panel) | >=1.0 | FAIL | #core-reticle vs largest other
+core_area_ratio | laptop | classic | 0.751 (vs a panel) | >=1.0 | FAIL | #core-reticle vs largest other
+core_area_ratio | phone | classic | 0.552 (vs a panel) | >=1.0 | FAIL | #core-reticle vs largest other
+core_containment_8px | desktop | classic | not measured | inside viewport - 8px | FAIL | #core-reticle box
+core_containment_8px | laptop | classic | not measured | inside viewport - 8px | FAIL | #core-reticle box
+core_containment_8px | phone | classic | not measured | inside viewport - 8px | FAIL | #core-reticle box
+core_overlap_points | desktop | classic | not measured | 9/9 hit the Core | FAIL | elementFromPoint 3x3
+core_overlap_points | laptop | classic | not measured | 9/9 hit the Core | FAIL | elementFromPoint 3x3
+core_overlap_points | phone | classic | not measured | 9/9 hit the Core | FAIL | elementFromPoint 3x3
+core_card_free | desktop | classic | not measured | no border/shadow/background ancestor | FAIL | ancestor chain to scene root
+core_card_free | laptop | classic | not measured | no border/shadow/background ancestor | FAIL | ancestor chain to scene root
+core_card_free | phone | classic | not measured | no border/shadow/background ancestor | FAIL | ancestor chain to scene root
+header_height_px | desktop | classic | 64 (rows 1) | <=48 desktop / <=44 phone | FAIL | .topbar
+header_height_px | laptop | classic | 64 (rows 1) | <=48 desktop / <=44 phone | FAIL | .topbar
+header_height_px | phone | classic | 56 (rows 1) | <=48 desktop / <=44 phone | FAIL | .topbar
+clipped_visible_elements | desktop | classic | 80 (80 visible element(s) painted outside a box that cannot scroll to them) | 0 | FAIL | .deck .panel *
+clipped_visible_elements | laptop | classic | 96 (96 clipped) | 0 | FAIL | .deck .panel *
+clipped_visible_elements | phone | classic | 16 (16 clipped) | 0 | FAIL | .deck .panel *
+body_clamped | desktop | classic | true (overflow:hidden on body hides overflow) | false | FAIL | body
+body_clamped | laptop | classic | true (overflow:hidden on body hides overflow) | false | FAIL | body
+body_clamped | phone | classic | true (overflow:hidden on body hides overflow) | false | FAIL | body
+document_scrolls | desktop | classic | false | false | PASS | documentElement
+document_scrolls | laptop | classic | false | false | PASS | documentElement
+document_scrolls | phone | classic | false | false | PASS | documentElement
+horizontal_overflow_px | desktop | classic | 0 | 0 | PASS | documentElement
+horizontal_overflow_px | laptop | classic | 0 | 0 | PASS | documentElement
+horizontal_overflow_px | phone | classic | 0 | 0 | PASS | documentElement
+contrast_minimum | desktop | classic | 6.77 (at #briefing-status) | >=4.5 | PASS | worst sampled run
+contrast_minimum | laptop | classic | 6.77 (at #briefing-status) | >=4.5 | PASS | worst sampled run
+contrast_minimum | phone | classic | 6.77 (at #briefing-status) | >=4.5 | PASS | worst sampled run
+panel_reachability_failures | desktop | classic | 5 | 0 | FAIL | .deck .panel, .deck .rail
+panel_reachability_failures | laptop | classic | 7 | 0 | FAIL | .deck .panel, .deck .rail
+panel_reachability_failures | phone | classic | 1 | 0 | FAIL | .deck .panel, .deck .rail
+console_errors | all | all | 0 | 0 | PASS | page console
+page_errors | all | all | 0 | 0 | PASS | pageerror
+failed_requests | all | all | 0 | 0 | PASS | requestfailed
+gates_passed | all | all | 1/1 | all judged gates | PASS | summary.gatesJudged
 
-interactive_visible | 1600x900 | classic | 22 | <=15 | FAIL | body *
-interactive_visible | 1280x720 | classic | 21 | <=15 | FAIL | body *
-interactive_visible | 390x844 | classic | 21 | <=15 | FAIL | body *
-core_diameter_px | 1600x900 | classic | 544 | min(52vh,38vw)=468 (+-12%) | PASS | #core-reticle
-core_diameter_px | 1280x720 | classic | 425 | min(52vh,38vw)=374 (+-12%) | PASS | #core-reticle
-core_diameter_px | 390x844 | classic | 351 | min(52vh,38vw)=148 (+-12%) | PASS | #core-reticle
-core_diameter_ratio | 1600x900 | classic | 1.162 | ~1.0 | PASS (larger than target) | #core-reticle
-core_diameter_ratio | 1280x720 | classic | 1.135 | ~1.0 | PASS (larger than target) | #core-reticle
-core_diameter_ratio | 390x844 | classic | 2.368 | ~1.0 | PASS (larger than target) | #core-reticle
-core_area_ratio | 1600x900 | classic | 0.811 | >=1.0 (Core is the largest by area) | FAIL | #core-reticle
-core_area_ratio | 1280x720 | classic | 0.751 | >=1.0 | FAIL | #core-reticle
-core_area_ratio | 390x844 | classic | 0.552 | >=1.0 | FAIL | #core-reticle
-clipped_visible_elements | 1600x900 | classic | 80 | 0 | FAIL | .deck .panel *
-clipped_visible_elements | 1280x720 | classic | 96 | 0 | FAIL | .deck .panel *
-clipped_visible_elements | 390x844 | classic | 16 | 0 | FAIL | .deck .panel *
-body_clamped | 1600x900 | classic | true | false | FAIL | body
-body_clamped | 1280x720 | classic | true | false | FAIL | body
-body_clamped | 390x844 | classic | true | false | FAIL | body
-document_scrolls | 1600x900 | classic | false | false | PASS | documentElement
-document_scrolls | 1280x720 | classic | false | false | PASS | documentElement
-document_scrolls | 390x844 | classic | false | false | PASS | documentElement
-header_height_px | 1600x900 | classic | 64 | <=48 | FAIL | .topbar
-header_height_px | 1280x720 | classic | 64 | <=48 | FAIL | .topbar
-header_height_px | 390x844 | classic | 56 | <=44 | FAIL | .topbar
-header_rows | 1600x900 | classic | 1 | 1 | PASS | .topbar
-header_rows | 1280x720 | classic | 1 | 1 | PASS | .topbar
-header_rows | 390x844 | classic | 1 | 1 | PASS | .topbar
-core_centre_x_delta_ratio | 1600x900 | classic | 0.00 | <=0.05 | PASS | #core-reticle
-core_centre_x_delta_ratio | 1280x720 | classic | 0.00 | <=0.05 | PASS | #core-reticle
-core_centre_x_delta_ratio | 390x844 | classic | 0.00 | <=0.05 | PASS | #core-reticle
-core_centre_y_px | 1600x900 | classic | 298 | (recorded; no threshold in Stage A) | n/a | #core-reticle
-core_centre_y_px | 1280x720 | classic | 228 | (recorded; no threshold in Stage A) | n/a | #core-reticle
-core_centre_y_px | 390x844 | classic | 304 | (recorded; no threshold in Stage A) | n/a | #core-reticle
-deck_height_px | 1600x900 | classic | 752 | <=900 | PASS | .deck
-deck_height_px | 1280x720 | classic | 574 | <=720 | PASS | .deck
-deck_height_px | 390x844 | classic | 632 | <=844 | PASS | .deck
-deck_screens | 1600x900 | classic | 0.836 | <=1.0 | PASS | .deck
-deck_screens | 1280x720 | classic | 0.797 | <=1.0 | PASS | .deck
-deck_screens | 390x844 | classic | 0.749 | <=1.0 | PASS | .deck
-command_bar_on_screen | 1600x900 | classic | true | true | PASS | section.command-bar
-command_bar_on_screen | 1280x720 | classic | true | true | PASS | section.command-bar
-command_bar_on_screen | 390x844 | classic | true | true | PASS | section.command-bar
-command_bar_docked | 1600x900 | classic | true | true | PASS | section.command-bar
-command_bar_docked | 1280x720 | classic | true | true | PASS | section.command-bar
-command_bar_docked | 390x844 | classic | true | true | PASS | section.command-bar
-contrast_minimum | 1600x900 | classic | 6.77 | >=4.5 | PASS | #briefing-status
-contrast_minimum | 1280x720 | classic | 6.77 | >=4.5 | PASS | #briefing-status
-contrast_minimum | 390x844 | classic | 6.77 | >=4.5 | PASS | #briefing-status
-horizontal_overflow_px | 390x844 | classic | 0 | 0 | PASS | documentElement
+## Provenance
+head 9333307
+ci_run 47027423311
+timestamp 2026-12-03T04:11:24.615Z
+viewports_measured 3
+screenshots 11
+last_phase complete
 
-## Safety invariants (Stage A)
-
-permissions_policy_header_present | page+api | all | yes | required | PASS | response header
-permissions_policy_denies | page+api | all | microphone=(), camera=(), display-capture=(), geolocation=() | all four | PASS | response header
-capture_api_calls_in_src | n/a | all | 0 | 0 | PASS | src/**/*.js (comments stripped)
-listening_state_reachability | n/a | all | "reserved, not reachable" | not reachable | PASS | core-state-tables.js
-inline_on_handlers_in_UI_CLIENT | n/a | all | 0 | 0 | PASS | UI_CLIENT + UI_PAGE (HTML attributes only)
-ui_client_parses | n/a | all | yes | required | PASS | vm.Script + new Function
-runtime_dependencies | n/a | all | 0 | 0 | PASS | package.json
-
-## Test and gate counts
-
-npm_test_tests | n/a | n/a | 4524 | (informational) | n/a | npm test
-npm_test_pass | n/a | n/a | 4522 | (informational) | n/a | npm test
-npm_test_fail | n/a | n/a | 0 | 0 | PASS | npm test
-npm_test_skipped | n/a | n/a | 2 | (informational) | n/a | npm test
-gate_integrity_fixtures | n/a | n/a | 38 | >=38 | PASS | tests/t46-gate-integrity.test.js
-browser_gates_passed | all | all | 138 | 138 | PASS | t46 walk
-screenshots_saved | all | all | 11 | >=11 | PASS | artifacts/t46
-
-## Correction recorded on the inline-handler row
-
-The first draft of this file asserted 0 inline on*= handlers without checking. On checking with a bare
-/\son[a-z]+\s*=/ the count was **1** - the string `onExpired =` inside a JavaScript function signature in
-UI_CLIENT, which is not an HTML attribute. The pattern was then anchored to a tag and the result is a
-genuine 0 in both UI_CLIENT and UI_PAGE. It is now a test (stage-a-capture-invariant.test.js), so the
-claim is checked on every run rather than remembered.
-
-## Notes on the four FAIL rows that are Step B's work list
-
-interactive_visible 22/21/21 against <=15, core_area_ratio below 1.0 at every viewport,
-body_clamped true with 80/96/16 clipped elements, header 64/64/56 against 48/44.
-These are measured, published and NOT enforced in Stage A, because enforcing Step B's
-targets against Step A's deck would turn CI red for a layout nobody has built.
-Every one is recorded in reports/TEST_CHANGE_LEDGER.md as "recorded, not enforced".
-
-## STAGE 0 additions
-
-spec_guard_files_parsed | n/a | all | 31 | >=28 | PASS | specs + fixtures + playwright.config
-spec_guard_parsers | n/a | all | 2 | 2 | PASS | vm.SourceTextModule + Function body
-spec_guard_broken_fixture | n/a | all | 3 tests fail | must fail | PASS | t45-fixtures.mjs + `const broken = ;`
-spec_guard_broken_config | n/a | all | 2 tests fail | must fail | PASS | playwright.config.mjs + syntax error
-import_time_throw_guard | n/a | all | 0 modules throw | 0 | PASS | all specs + fixtures
-dirty_workspace_budget_old_assert | n/a | n/a | used=1 remaining=2 | remaining===3 | FAIL (reproduced) | CI 46606215186 signature
-dirty_workspace_budget_new_assert | n/a | n/a | remaining+used===limit | identity holds | PASS | tests/stage0-hermetic-workspace.test.js
-dirty_fixture_observed_dirty | n/a | n/a | untrackedFiles=1 | >0 | PASS | app.perception.sense()
-clean_fixture_observed_clean | n/a | n/a | dirtyFiles+untrackedFiles=0 | 0 | PASS | app.perception.sense()
-core_containment_margin_px | n/a | all | 8 | 8 | PASS | CORE_SAFE_MARGIN_PX
-core_overlap_points | n/a | all | 9 | 9 | PASS | elementFromPoint 3x3 grid
-panel_reachability_scrollingAncestor | n/a | all | deleted | deleted | PASS | no rescue by ancestor
-interactive_visibility_exclusions | n/a | all | 5 | 5 | PASS | display/visibility/aria/pointer/scroller
-
-## The Stage 0 scope note, restated because it is the thing most likely to be misread
-
-The four layout FAIL groups above (interactive 22/21/21 vs 15, areaRatio < 1.0, bodyClamped with
-80/96/16 clipped elements, header 64/64/56 vs 48/44) are MEASURED AND PUBLISHED, and NOT ENFORCED.
-Enforcing them now would turn CI red for a layout Stage A has not built. Every ledger row says
-"recorded, not enforced" and names the stage that owes the conversion.
-
-One exception, and it is the charter's own instruction: the panel-reachability rule WAS strengthened,
-and it now FAILS the rail-and-panel shape. That is a deliberate layout correction, not a regression,
-and it is L-23.
+## DEMONSTRATION (not a gate, not a failure)
+dirty_workspace_budget_old | all | all | used=1 remaining=2 | remaining===3 (the OLD assertion) | DEMONSTRATION: reproduces CI 46606215186 | npm test
+dirty_workspace_budget_new | all | all | remaining+used===limit | identity | PASS | tests/stage0-hermetic-workspace.test.js

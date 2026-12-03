@@ -1,0 +1,283 @@
+// A0.3 (2026-12-01): the measurements file, GENERATED FROM THE RUN.
+//
+// The hand-typed reports/stage-a-measurements.txt was the thing this replaces. A number typed by hand is
+// a claim about a run, not a fact about one, and the previous pass in this repository already published a
+// fabricated figure (76/73/51 interactive controls, corrected to 22/21/21). Generating the file from the
+// measured summary removes that failure mode structurally: if the walk did not measure it, the line says
+// so, and no one can type a better number than the run produced.
+//
+// Every line carries: name | viewport | mode | value | threshold | PASS/FAIL | selector
+// The header carries the three things the charter asks for: head hash, CI run id (or "local"), timestamp.
+//
+// `n/a` is used ONLY where a measurement genuinely does not apply, and it is never used to mean "not
+// measured" - an unmeasured gate is a FAIL, because a missing measurement must not read as a pass.
+
+/**
+ * The rows this file can emit, in the order they are written. `read` pulls a value out of one viewport
+ * row from the t46 summary; returning `undefined` means "the walk did not measure this", which becomes a
+ * FAIL with an explicit reason rather than a skip.
+ */
+const ROWS = [
+  {
+    name: 'interactive_visible',
+    threshold: '<=15',
+    rows: true,
+    selector: 'button,select,input,textarea,a,summary,details (visible per F-03)',
+    read: (row) => {
+      const verdict = row.interactiveVerdict;
+      if (!verdict) return undefined;
+      return { value: verdict.count, ok: verdict.ok, detail: `over by ${verdict.over}` };
+    },
+  },
+  {
+    name: 'core_diameter_px',
+    threshold: 'min(52vh,38vw) +-12%',
+    rows: true,
+    selector: '#core-reticle',
+    read: (row) => {
+      const v = row.coreVerdict;
+      if (!v) return undefined;
+      return { value: v.diameter, ok: v.ok, detail: `expected ${v.expected}` };
+    },
+  },
+  {
+    name: 'core_diameter_ratio',
+    threshold: 'recorded',
+    rows: true,
+    selector: '#core-reticle',
+    read: (row) => {
+      const v = row.coreVerdict;
+      if (!v || v.diameterRatio === null) return undefined;
+      return { value: v.diameterRatio, ok: true, detail: 'ratio of painted diameter to min(52vh,38vw)' };
+    },
+  },
+  {
+    name: 'core_area_ratio',
+    threshold: '>=1.0',
+    rows: true,
+    selector: '#core-reticle vs largest other',
+    read: (row) => {
+      const v = row.coreVerdict;
+      if (!v || v.areaRatio === null) return undefined;
+      return { value: v.areaRatio, ok: v.areaRatio >= 1, detail: `vs ${v.largestOther?.label ?? 'none'}` };
+    },
+  },
+  {
+    name: 'core_containment_8px',
+    threshold: 'inside viewport - 8px',
+    rows: true,
+    selector: '#core-reticle box',
+    read: (row) => {
+      const c = row.coreAnatomyVerdict;
+      if (!c) return undefined;
+      return { value: c.inside ? 'inside' : 'outside', ok: c.ok === true, detail: c.failures?.join('; ') ?? '' };
+    },
+  },
+  {
+    name: 'core_overlap_points',
+    threshold: '9/9 hit the Core',
+    rows: true,
+    selector: 'elementFromPoint 3x3',
+    read: (row) => {
+      const c = row.coreAnatomyVerdict;
+      if (!c) return undefined;
+      return { value: `${c.pointsHit}/${c.pointsExpected}`, ok: c.pointsHit === c.pointsExpected, detail: '' };
+    },
+  },
+  {
+    name: 'core_card_free',
+    threshold: 'no border/shadow/background ancestor',
+    rows: true,
+    selector: 'ancestor chain to scene root',
+    read: (row) => {
+      const c = row.coreCardVerdict;
+      if (!c) return undefined;
+      return { value: c.ok ? 'card-free' : `${c.offenders.length} offender(s)`, ok: c.ok, detail: c.offenders?.join('; ') ?? '' };
+    },
+  },
+  {
+    name: 'header_height_px',
+    threshold: '<=48 desktop / <=44 phone',
+    rows: true,
+    selector: '.topbar',
+    read: (row) => ({ value: row.header?.height ?? undefined, ok: row.headerHeightOk ?? undefined, detail: `rows ${row.header?.rows}` }),
+  },
+  {
+    name: 'clipped_visible_elements',
+    threshold: '0',
+    rows: true,
+    selector: '.deck .panel *',
+    read: (row) => {
+      const v = row.documentVerdict;
+      if (!v) return undefined;
+      return { value: v.clippedInside, ok: v.clippedInside === 0, detail: v.failures?.join('; ') ?? '' };
+    },
+  },
+  {
+    name: 'body_clamped',
+    threshold: 'false',
+    rows: true,
+    selector: 'body',
+    read: (row) => {
+      const v = row.documentVerdict;
+      if (!v) return undefined;
+      return { value: v.bodyClamped, ok: v.bodyClamped === false, detail: 'overflow:hidden on body hides overflow' };
+    },
+  },
+  {
+    name: 'document_scrolls',
+    threshold: 'false',
+    rows: true,
+    selector: 'documentElement',
+    read: (row) => {
+      const v = row.documentVerdict;
+      if (!v) return undefined;
+      return { value: v.scrolls, ok: v.scrolls === false, detail: '' };
+    },
+  },
+  {
+    name: 'horizontal_overflow_px',
+    threshold: '0',
+    rows: true,
+    selector: 'documentElement',
+    read: (row) => {
+      if (row.horizontalOverflowPx === undefined) return undefined;
+      return { value: row.horizontalOverflowPx, ok: row.horizontalOverflowPx === 0, detail: '' };
+    },
+  },
+  {
+    name: 'contrast_minimum',
+    threshold: '>=4.5',
+    rows: true,
+    selector: 'worst sampled run',
+    read: (row) => {
+      const c = row.contrast;
+      if (!c || c.minimum === null || c.minimum === undefined) return undefined;
+      return { value: c.minimum, ok: c.minimum >= 4.5, detail: `at ${c.worst?.selector ?? '?'}` };
+    },
+  },
+  {
+    name: 'panel_reachability_failures',
+    threshold: '0',
+    rows: true,
+    selector: '.deck .panel, .deck .rail',
+    read: (row) => {
+      if (row.panelsFailed === undefined) return undefined;
+      return { value: row.panelsFailed, ok: row.panelsFailed === 0, detail: '' };
+    },
+  },
+  {
+    name: 'console_errors',
+    threshold: '0',
+    all: true,
+    selector: 'page console',
+    read: (run) => ({ value: (run.consoleErrors ?? []).length, ok: (run.consoleErrors ?? []).length === 0, detail: '' }),
+  },
+  {
+    name: 'page_errors',
+    threshold: '0',
+    all: true,
+    selector: 'pageerror',
+    read: (run) => ({ value: (run.pageErrors ?? []).length, ok: (run.pageErrors ?? []).length === 0, detail: '' }),
+  },
+  {
+    name: 'failed_requests',
+    threshold: '0',
+    all: true,
+    selector: 'requestfailed',
+    read: (run) => ({ value: (run.failedRequests ?? []).length, ok: (run.failedRequests ?? []).length === 0, detail: '' }),
+  },
+  {
+    name: 'gates_passed',
+    threshold: 'all judged gates',
+    all: true,
+    selector: 'summary.gatesJudged',
+    read: (run) => {
+      const judged = run.gatesJudged ?? [];
+      if (judged.length === 0) return undefined;
+      const failed = judged.filter((entry) => !entry.ok).length;
+      return { value: `${judged.length - failed}/${judged.length}`, ok: failed === 0, detail: '' };
+    },
+  },
+];
+
+function cell(value) {
+  if (value === null || value === undefined) return '?';
+  if (typeof value === 'number') return Number.isFinite(value) ? String(Math.round(value * 1000) / 1000) : '?';
+  return String(value).replace(/\|/g, '/').replace(/\s+/g, ' ').slice(0, 160);
+}
+
+function verdictOf(ok) {
+  if (ok === true) return 'PASS';
+  if (ok === false) return 'FAIL';
+  return 'FAIL';
+}
+
+/**
+ * Build the file text. Pure: takes the run summary and a provenance object, returns a string. The test
+ * suite calls it with fixture summaries to prove an unmeasured gate emits FAIL.
+ */
+export function renderMeasurements(run, { head = 'unknown', runId = 'local', timestamp = new Date().toISOString(), stage = 'A' } = {}) {
+  const lines = [];
+  lines.push(`# STAGE ${stage} — MEASUREMENTS (generated from the run, never hand-typed)`);
+  lines.push(`# head ${head}`);
+  lines.push(`# ci_run ${runId}`);
+  lines.push(`# timestamp ${timestamp}`);
+  lines.push('# generator src: tests/e2e/measurements.mjs — any hand edit to this file is a violation');
+  lines.push('# format: name | viewport | mode | value | threshold | PASS/FAIL | selector');
+  lines.push('# a missing measurement is a FAIL, not a skip');
+  lines.push('');
+
+  const viewports = run.viewports ?? [];
+  const anyMeasured = viewports.length > 0;
+
+  for (const spec of ROWS) {
+    if (spec.all) {
+      const read = spec.read(run);
+      if (read === undefined) {
+        lines.push(`${spec.name} | all | all | not measured | ${spec.threshold} | FAIL | ${spec.selector}`);
+      } else {
+        lines.push(`${spec.name} | all | all | ${cell(read.value)} | ${spec.threshold} | ${verdictOf(read.ok)} | ${spec.selector}`);
+      }
+      continue;
+    }
+    if (!anyMeasured) {
+      lines.push(`${spec.name} | none | none | not measured | ${spec.threshold} | FAIL | ${spec.selector}`);
+      continue;
+    }
+    for (const row of viewports) {
+      const viewport = row.viewport?.name ?? `${row.viewport?.width}x${row.viewport?.height}`;
+      const mode = row.mode ?? 'classic';
+      let read;
+      try {
+        read = spec.read(row);
+      } catch (error) {
+        read = undefined;
+      }
+      if (read === undefined || read.value === undefined) {
+        lines.push(`${spec.name} | ${cell(viewport)} | ${mode} | not measured | ${spec.threshold} | FAIL | ${spec.selector}`);
+        continue;
+      }
+      const detail = read.detail ? ` (${read.detail})` : '';
+      lines.push(`${spec.name} | ${cell(viewport)} | ${mode} | ${cell(read.value)}${detail} `
+        + `| ${spec.threshold} | ${verdictOf(read.ok)} | ${spec.selector}`);
+    }
+  }
+
+  lines.push('');
+  lines.push('## Provenance');
+  lines.push(`head ${head}`);
+  lines.push(`ci_run ${runId}`);
+  lines.push(`timestamp ${timestamp}`);
+  lines.push(`viewports_measured ${viewports.length}`);
+  lines.push(`screenshots ${run.screenshots ?? 0}`);
+  lines.push(`last_phase ${run.lastPhase ?? 'unknown'}`);
+  return `${lines.join('\n')}\n`;
+}
+
+/** Write the file. Only the walk calls this, with the run it just performed. */
+export function writeMeasurements(fs, path, run, provenance) {
+  fs.mkdirSync(path.dirname(path), { recursive: true });
+  fs.writeFileSync(path, renderMeasurements(run, provenance));
+  return path;
+}

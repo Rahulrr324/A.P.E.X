@@ -42,6 +42,8 @@
 import { test, expect } from '@playwright/test';
 import { chromium } from 'playwright';
 import fs from 'node:fs';
+// A0.3 (2026-12-01): the measurements file is produced BY THIS RUN, not typed by hand afterwards.
+import { writeMeasurements } from './measurements.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveBrowser, noBrowserDiagnostic, BROWSER_BINARY_SCHEMA } from '../../src/ui/browser-binary.js';
@@ -206,6 +208,20 @@ function writeSummary() {
     cell(entry.mode), cell(entry.view),
   ].join('\t'))];
   fs.writeFileSync(path.join(artifactDir, 'screens.txt'), `${manifest.join('\n')}\n`);
+  // A0.3 (2026-12-01): the measurements file, generated from the numbers this run actually took. Written
+  // at every checkpoint for the same reason the summary is: a run that dies mid-walk should leave the
+  // measurements it had reached, all of them marked FAIL where it never got to them.
+  try {
+    writeMeasurements(fs, path.join(repoDir, 'reports', 'stage-a-measurements.txt'), run, {
+      head: process.env.GITHUB_SHA ?? 'local',
+      runId: process.env.GITHUB_RUN_ID ?? 'local',
+      stage: 'A',
+    });
+  } catch (error) {
+    // A generator must never be the reason a run has nothing to report. The failure is recorded in the
+    // summary so it is visible rather than swallowed.
+    run.measurementsError = String(error?.message ?? error);
+  }
 }
 
 // Written after every phase: a test killed by its own timeout never reaches its `finally`, and a suite

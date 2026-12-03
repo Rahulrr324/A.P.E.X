@@ -3546,3 +3546,24 @@ that could not launch at all without a workspace root (an unregistered step is n
 reason rather than fatal to the template), a step's operation that could not be traced back to its run
 (both directions now resolve), and a trace that reported `complete: true` beside "no cognition run names
 this id" (the same false negative T-39 removed for candidate chains).
+
+---
+
+## Annotation (A0.1, 2026-12-01): commit `d9b6f49`
+
+`d9b6f49` ("STAGE A: enforce the no-capture invariant at the transport, add the stage measurements") is
+**invariants hardening and measurements, NOT charter Stage A**.
+
+Charter Stage A is the visual scene, Core, boot and identities work described in the Stage A brief
+(A1 scene, A2 Core internals, A3 boot, A4 identities, A5 phone, A6 goldens). The commit above did none of
+those. It:
+
+- added `Permissions-Policy` denial of capture features to every response;
+- added tests for the inline-handler, dual-parse and zero-dependency invariants;
+- added `reports/stage-a-measurements.txt` and a JPEG folder that was later found to be historical
+  T-25 captures, not Stage A screenshots.
+
+Calling it Stage A in the commit subject was wrong. The commit is not deleted or rewritten (additive
+rule); this annotation is the correction.
+
+**Status: superseded in meaning, retained in history.**

@@ -145,3 +145,62 @@ test('the product has zero runtime dependencies', async () => {
   assert.deepEqual(Object.keys(pkg.dependencies ?? {}), [],
     'zero runtime dependencies is a charter invariant; devDependencies are allowed');
 });
+
+// ---------------------------------------------------------------------------------------------------
+// A0.5 (2026-12-01): the Permissions-Policy must restrict CAPTURE and SENSORS only.
+//
+// The invariant is "no audio capture". It is NOT "no audio": Stage A ships an optional, output-only,
+// default-off WebAudio tone behind a visible mute control. A policy that also disabled `autoplay` or
+// speaker selection would silently break that feature, and the failure would look like a broken mute
+// button rather than a header problem. So the deny-list is pinned to the features that ARE capture or
+// sensor surfaces, and a second assertion forbids the output-side features from ever appearing in it.
+// ---------------------------------------------------------------------------------------------------
+
+const MUST_DENY = ['microphone', 'camera', 'geolocation', 'display-capture'];
+
+// Features that enable PLAYBACK or non-capture sensor output. Denying any of these would block the
+// optional sound the charter explicitly allows, or block nothing at all.
+const MUST_NOT_DENY = [
+  'autoplay', 'speaker-selection', 'encrypted-media', 'fullscreen', 'picture-in-picture',
+  'clipboard-write', 'web-share', 'gamepad', 'accelerometer', 'gyroscope', 'magnetometer',
+];
+
+test('the policy denies capture features and nothing on the playback side', async () => {
+  const base = await uiOn(tempDir());
+  const response = await fetch(base, { headers: { authorization: `Bearer ${TOKEN}` } });
+  const policy = response.headers.get('permissions-policy') ?? '';
+  assert.ok(policy.length > 0, 'the page must carry a Permissions-Policy header');
+
+  // Split into "feature=allowlist" entries so a substring match cannot be fooled by a feature name
+  // that contains another one (e.g. `microphone` inside a longer name).
+  const entries = policy.split(',').map((part) => part.trim()).filter(Boolean);
+  const denied = new Map();
+  for (const entry of entries) {
+    const [feature, ...rest] = entry.split('=');
+    denied.set(feature.trim().toLowerCase(), rest.join('=').trim());
+  }
+
+  for (const feature of MUST_DENY) {
+    assert.ok(denied.has(feature), `Permissions-Policy must name ${feature}; got: ${policy}`);
+    assert.equal(denied.get(feature), '()',
+      `${feature} must have an empty allowlist so the document cannot use it; got ${denied.get(feature)}`);
+  }
+
+  for (const feature of MUST_NOT_DENY) {
+    assert.equal(denied.has(feature), false,
+      `${feature} must NOT appear in Permissions-Policy: it is a playback/render feature, not a capture `
+      + `surface, and denying it would block the optional output-only sound the charter allows`);
+  }
+});
+
+test('the policy does not block audio output: no speaker or output feature is restricted', async () => {
+  const base = await uiOn(tempDir());
+  const response = await fetch(base, { headers: { authorization: `Bearer ${TOKEN}` } });
+  const policy = (response.headers.get('permissions-policy') ?? '').toLowerCase();
+  // AudioContext playback is governed by autoplay policy, not by Permissions-Policy. The only way this
+  // header could break sound is by naming a playback feature, so assert it names none.
+  for (const token of ['autoplay', 'speaker', 'audio-output', 'encrypted-media']) {
+    assert.equal(policy.includes(token), false,
+      `the header must not mention ${token}; sound is output-only and allowed by the charter`);
+  }
+});

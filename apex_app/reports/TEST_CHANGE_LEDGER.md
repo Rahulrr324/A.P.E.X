@@ -260,3 +260,24 @@ Core's bounding box and `isWidest`, not a diameter, and not an area ratio. **Mis
 | F-04 | Core diameter and Core-area ratio not measured | **gated** — L-15, proved with a sliver and a tiny Core. Wiring pending. |
 | L-01 | abort ceiling is numerically looser (2 → 96) | accepted, offset by `failedRequests` |
 | L-05 | budget pin became a range | accepted, offset by `limit` + accounting identity |
+
+---
+
+## Annotation (A0.1, 2026-12-01): commit `d9b6f49`
+
+`d9b6f49` ("STAGE A: enforce the no-capture invariant at the transport, add the stage measurements") is
+**invariants hardening and measurements, NOT charter Stage A**.
+
+Charter Stage A is the visual scene, Core, boot and identities work described in the Stage A brief
+(A1 scene, A2 Core internals, A3 boot, A4 identities, A5 phone, A6 goldens). The commit above did none of
+those. It:
+
+- added `Permissions-Policy` denial of capture features to every response;
+- added tests for the inline-handler, dual-parse and zero-dependency invariants;
+- added `reports/stage-a-measurements.txt` and a JPEG folder that was later found to be historical
+  T-25 captures, not Stage A screenshots.
+
+Calling it Stage A in the commit subject was wrong. The commit is not deleted or rewritten (additive
+rule); this annotation is the correction.
+
+**Status: superseded in meaning, retained in history.**
