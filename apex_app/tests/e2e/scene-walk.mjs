@@ -105,33 +105,43 @@ async function measureScene(page) {
 
     const headerEl = document.getElementById('scene-header');
     const headerBox = rectOf(headerEl);
-    // ROWS, defined as: the number of distinct VERTICAL BANDS the header's content occupies. Counting
-    // distinct child `top` values was wrong - a flex row with `align-items: center` puts a short badge and
-    // a shorter clock at different `top` offsets while both sit on the same line, so a single-line header
-    // measured as two rows at every viewport. The honest measure is how many rows of TEXT there are, so
-    // the band is derived from the children's heights, not their offsets.
+    // ROWS. This is the third definition tried here, and the first two were wrong for the same reason:
+    // they inferred rows from offsets instead of measuring the property the gate is named after. The
+    // measured geometry settles it - height 48, content height 48, tallest child 16.7, every child with
+    // childrenOutside: 0, flexWrap: nowrap. The strip is 48px tall because it is DECLARED 48px tall; the
+    // text inside occupies one 16.7px band centred in it. "contentHeight / tallestChild = 2.87" is the
+    // padding around the text, not two rows of it.
+    //
+    // So rows are counted from the LINE BOXES the text occupies, not from the box it sits in:
+    //   - group every child by its vertical centre, with a tolerance of half the tallest child;
+    //   - the number of groups is the number of lines;
+    //   - a child whose centre is inside the strip but whose box escapes it is also a wrap.
     let headerRows = 0;
     let headerDetail = null;
     if (headerEl) {
       const box = headerEl.getBoundingClientRect();
       const style = window.getComputedStyle(headerEl);
-      const padTop = parseFloat(style.paddingTop) || 0;
-      const padBottom = parseFloat(style.paddingBottom) || 0;
-      const contentHeight = Math.max(0, box.height - padTop - padBottom);
       const children = Array.from(headerEl.children).map((child) => {
         const childBox = child.getBoundingClientRect();
-        return { top: childBox.top - box.top, height: childBox.height };
+        return {
+          top: childBox.top - box.top,
+          height: childBox.height,
+          centre: childBox.top - box.top + childBox.height / 2,
+        };
       });
       const tallest = children.reduce((max, child) => Math.max(max, child.height), 0);
-      // A single line needs one tallest-child height plus the padding. More than that is a second row.
-      headerRows = tallest > 0 && contentHeight > tallest * 1.35 ? 2 : 1;
-      // Does any child sit outside the strip vertically? That is the physical form of "wrapped".
+      const tolerance = Math.max(tallest / 2, 2);
+      const centres = [];
+      for (const child of children) {
+        if (!centres.some((centre) => Math.abs(centre - child.centre) <= tolerance)) centres.push(child.centre);
+      }
+      headerRows = children.length === 0 ? 1 : centres.length;
       const outside = children.filter((child) => child.top < -0.5 || child.top + child.height > box.height + 0.5);
       headerDetail = {
         height: Math.round(box.height * 10) / 10,
-        contentHeight: Math.round(contentHeight * 10) / 10,
+        contentHeight: Math.round((box.height - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0)) * 10) / 10,
         tallestChild: Math.round(tallest * 10) / 10,
-        rowEstimate: contentHeight / (tallest || 1),
+        lineCentres: centres.map((centre) => Math.round(centre * 10) / 10),
         childTops: children.map((child) => Math.round(child.top * 10) / 10),
         childHeights: children.map((child) => Math.round(child.height * 10) / 10),
         childrenOutside: outside.length,
