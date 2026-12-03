@@ -1263,6 +1263,16 @@ jobs:
           failures = run.get('failures') or []
           if run.get('measurementsError'):
               parts.append(f"measurements: {run['measurementsError']}")
+          if run.get('walkError'):
+              parts.append(f"walk: {run['walkError']}")
+          # The provenance checks, surfaced individually. A red run that only says "expect(...).toEqual([])
+          # failed" costs a full CI cycle per guess; this names which check failed and what it saw.
+          checks = run.get('measurementsChecks') or []
+          for entry in checks:
+              if not entry.get('ok'):
+                  parts.append(f"FAILED {entry.get('name')}: {entry.get('detail')}")
+          if checks:
+              parts.append(f"provenance {sum(1 for e in checks if e.get('ok'))}/{len(checks)} checks ok")
           if failures:
               text = ' ~ '.join([str(f) for f in failures[:8]] + parts).replace('%', '%25').replace('\n', ' ')
               print(f'::error title=scene-walk::{text[:20000]}')

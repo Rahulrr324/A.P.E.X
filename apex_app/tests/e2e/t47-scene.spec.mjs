@@ -279,6 +279,8 @@ test('A1/A6 scene: the walk produced a measurements file with provenance', async
   const notMeasured = text.split('\n').filter((line) => /^scene_/.test(line) && /\| not measured \|/.test(line));
   check('no scene gate reads "not measured"', notMeasured.length === 0, notMeasured.join(' ; ') || 'none');
 
+  run.measurementsChecks = checks;
+  writeSummary();
   const failed = checks.filter((entry) => !entry.ok);
   // One assertion, carrying every check. A red run names the thing that is wrong.
   expect(
