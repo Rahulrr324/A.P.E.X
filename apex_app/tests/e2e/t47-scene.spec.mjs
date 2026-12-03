@@ -96,7 +96,9 @@ async function walk() {
     // numbers behind; the walk would otherwise own the write and a throw would lose it.
     outputPath: null,
     fs: null,
-    screenshots: false,
+    // The review set is a charter deliverable: the JPEGs, a manifest and one contact sheet.
+    screenshots: true,
+    screenshotDir,
   });
   } catch (error) {
     // A walk that could not run is NOT DELIVERED, and it is recorded in those terms rather than thrown

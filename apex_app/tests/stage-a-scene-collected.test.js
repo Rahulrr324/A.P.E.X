@@ -235,3 +235,16 @@ test('A1: every scene measurement row reads a field its judge actually returns',
   const panelRow = sceneRows.find((line) => line.startsWith('scene_panel_reachability'));
   assert.match(panelRow, /\| 1 \|/, `the panel row must carry the panel count: ${panelRow}`);
 });
+
+test('A1: the scene walk takes the review screenshots it is required to take', () => {
+  // Screenshots and the measurements write were gated on the SAME `fs` handle, so turning the write off in
+  // the spec also turned the review set off. CI then reported
+  //   stage-a-review | 0 viewport images, 0 bytes, manifest + one contact sheet
+  // and called the step a success. A review artifact with no images in it is not a review artifact.
+  const spec = readFileSync(join(appRoot, 'tests', 'e2e', 't47-scene.spec.mjs'), 'utf8');
+  assert.match(spec, /screenshots: true/, 'the scene walk must take screenshots');
+  assert.match(spec, /screenshotDir,/, 'and must say where they go');
+  const walk = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walk, /if \(screenshots\) \{/, 'the screenshot branch must not depend on the fs handle');
+  assert.doesNotMatch(walk, /if \(screenshots && fs\)/, 'gating both on one handle is what produced an empty review set');
+});

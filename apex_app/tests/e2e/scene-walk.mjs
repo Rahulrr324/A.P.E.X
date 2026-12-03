@@ -427,8 +427,12 @@ export async function walkScene({
         failures.push(`${viewport.name}: state text "${measured.stateWord}" but attribute "${measured.stateAttr}"`);
       }
 
-      if (screenshots && fs) {
-        fs.mkdirSync(screenshotDir, { recursive: true });
+      // Separate from the `fs` used for the measurements write. Gating both on one handle meant the spec
+      // turning the write off also turned the review set off, and the CI artifact came out with zero
+      // images while reporting success.
+      if (screenshots) {
+        const { mkdirSync: mkdirShot } = await import('node:fs');
+        mkdirShot(screenshotDir, { recursive: true });
         await page.screenshot({
           path: `${screenshotDir}/${viewport.name}.jpg`,
           type: 'jpeg',
