@@ -1715,7 +1715,13 @@ answer quality.
 
 ```sh
 cd apex_app
-npm test                       # every suite named in package.json
+npm test                       # every suite in the tree, plus the spec-guard parsers
+npm run test:syntax            # src parse, UI_CLIENT parse, browser-spec guard, gate fixtures
+# The single-file lines below are NARROW examples for running one area while working on it. They are
+# not the gate: they skip the browser-spec guard and every suite they do not name. A0.6 (2026-12-01)
+# audited them - all still resolve, none is used by CI, and CI runs only `npm test`. If you add a flag
+# to the project's test command, `npm run test:unit:legacy` must keep it too, or the guard it cannot run
+# will be the one that would have caught your syntax error.
 node --test tests/cognition-lifecycle.test.js tests/cognition-artifacts.test.js
 node --test tests/acceptance-ao09.test.js tests/cross-process-ao09.test.js
 node --test tests/adaptation-decision.test.js
