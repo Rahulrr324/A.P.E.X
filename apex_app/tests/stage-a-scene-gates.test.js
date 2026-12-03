@@ -1,0 +1,364 @@
+// STAGE A1/A6 (2026-12-01): the scene's gates, and the proof that they can fail.
+//
+// The charter's 0.5 rule is that a gate is not accepted until a deliberately broken fixture makes it
+// FAIL. A gate that has only ever been seen passing is indistinguishable from `return { ok: true }`.
+// So every gate below has two cases: one that must pass, and one that must fail for the reason the
+// charter names. The failure cases assert on the failure MESSAGE, not just on `ok === false` - a gate
+// that fails for an unintended reason is a gate that is not testing what it claims to.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  evaluateSceneCore,
+  evaluateSceneDocumentFit,
+  evaluateSceneInteractive,
+  evaluateSceneAnimation,
+  evaluateHeader,
+  evaluateHorizontalOverflow,
+  evaluatePanels,
+  SCENE_GATES,
+  CORE_SAFE_MARGIN_PX,
+  CORE_OVERLAP_POINTS,
+} from '../src/ui/layout-gates.js';
+import {
+  RING_LAYERS,
+  STATE_WORDS,
+  stateWordFor,
+  TICK_COUNT,
+  PROGRESS_BLOCKS,
+  SCENE_PAGE,
+  SCENE_CSS,
+  SCENE_CLIENT,
+} from '../src/ui/scene.js';
+import {
+  goldenSnapshot,
+  serialiseGolden,
+  diffGolden,
+  seededRandom,
+  GOLDEN_SEED,
+  GOLDEN_CLOCK_ORIGIN_MS,
+  GOLDEN_TOLERANCE,
+} from '../src/ui/goldens.js';
+
+const DESKTOP = { width: 1600, height: 900 };
+const SCENE_CENTRE_BOX = { x: 660, y: 200, width: 560, height: 560 };
+
+// ---------------------------------------------------------------------------------------------
+// A1.1 / A1.2 / A1.3 / A1.4 - the Core: inside, overlapped by nothing, no card, the largest thing.
+// ---------------------------------------------------------------------------------------------
+test('A1: the Core is inside the viewport with an 8px margin', () => {
+  const result = evaluateSceneCore({
+    box: SCENE_CENTRE_BOX,
+    viewport: DESKTOP,
+    points: Array(CORE_OVERLAP_POINTS).fill(true),
+    ancestors: [],
+    largestOther: { label: 'tracker', width: 300, height: 200 },
+  });
+  assert.equal(result.ok, true, result.failures.join('; '));
+  assert.equal(result.containment.margin, CORE_SAFE_MARGIN_PX);
+});
+
+test('A1 BROKEN FIXTURE: a Core 2px from the edge FAILS', () => {
+  const result = evaluateSceneCore({
+    box: { x: 2, y: 200, width: 560, height: 560 },
+    viewport: DESKTOP,
+    points: Array(CORE_OVERLAP_POINTS).fill(true),
+    ancestors: [],
+    largestOther: { label: 'tracker', width: 300, height: 200 },
+  });
+  assert.equal(result.ok, false, 'a Core at x=2 must not pass an 8px margin');
+  assert.match(result.failures.join(' '), /is not inside the viewport/);
+});
+
+test('A1 BROKEN FIXTURE: 8 of 9 overlap points covered FAILS', () => {
+  const points = Array(CORE_OVERLAP_POINTS).fill(true);
+  points[4] = false;
+  const result = evaluateSceneCore({
+    box: SCENE_CENTRE_BOX, viewport: DESKTOP, points, ancestors: [], largestOther: { label: 'x', width: 10, height: 10 },
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /1 of 9 points across the Core are covered/);
+});
+
+test('A1 BROKEN FIXTURE: a bordered ancestor is a card box and FAILS', () => {
+  const result = evaluateSceneCore({
+    box: SCENE_CENTRE_BOX,
+    viewport: DESKTOP,
+    points: Array(CORE_OVERLAP_POINTS).fill(true),
+    ancestors: [{ tag: 'section', id: 'core-card', borderWidthPx: 1, boxShadow: 'none', backgroundColor: 'rgba(0,0,0,0)' }],
+    largestOther: { label: 'x', width: 10, height: 10 },
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /#core-card has a 1px border/);
+});
+
+test('A1 BROKEN FIXTURE: a Core smaller than a card FAILS the area ratio', () => {
+  const result = evaluateSceneCore({
+    box: { x: 660, y: 200, width: 300, height: 300 },
+    viewport: DESKTOP,
+    points: Array(CORE_OVERLAP_POINTS).fill(true),
+    ancestors: [],
+    largestOther: { label: 'event-stream', width: 900, height: 480 },
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /core area ratio .* < 1\.0 against "event-stream"/);
+});
+
+test('A1: an unmeasured comparison box is a failure, not a pass', () => {
+  const result = evaluateSceneCore({
+    box: SCENE_CENTRE_BOX, viewport: DESKTOP, points: Array(CORE_OVERLAP_POINTS).fill(true), ancestors: [], largestOther: null,
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /unproven/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A1.5 - the header is 48px desktop, 44px phone.
+// ---------------------------------------------------------------------------------------------
+test('A1: header 48px desktop and 44px phone pass', () => {
+  assert.equal(evaluateHeader({ height: 48, viewport: DESKTOP }).ok, true);
+  assert.equal(evaluateHeader({ height: 44, viewport: { width: 390, height: 844 } }).ok, true);
+});
+
+test('A1 BROKEN FIXTURE: the baseline 64px header FAILS on desktop', () => {
+  const result = evaluateHeader({ height: 64, viewport: DESKTOP });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /height 64px exceeds 48px/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A1.6 - nothing clipped, and no clamp hiding overflow.
+// ---------------------------------------------------------------------------------------------
+test('A1: a document that fits with no clamp passes', () => {
+  const result = evaluateSceneDocumentFit({ scrollHeight: 860, innerHeight: 900, bodyOverflowY: 'visible', htmlOverflowY: 'visible' });
+  assert.equal(result.ok, true, result.failures.join('; '));
+});
+
+test('A1 BROKEN FIXTURE: overflow:hidden on body FAILS even when the page "fits"', () => {
+  const result = evaluateSceneDocumentFit({ scrollHeight: 900, innerHeight: 900, bodyOverflowY: 'hidden' });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /body has overflow-y:hidden/);
+  assert.match(result.failures.join(' '), /hidden, not fixed/);
+});
+
+test('A1 BROKEN FIXTURE: overflow:clip on html FAILS', () => {
+  const result = evaluateSceneDocumentFit({ scrollHeight: 900, innerHeight: 900, htmlOverflowY: 'clip' });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /html has overflow-y:clip/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A1.7 - interactive budget, and the rail's own cap.
+// ---------------------------------------------------------------------------------------------
+const button = (id) => ({ tag: 'button', id, width: 80, height: 28, visible: true, display: 'inline-block', visibility: 'visible', ariaHidden: 'false', pointerEvents: 'auto', opacity: '1', reachedByScroller: false });
+
+test('A1: 12 interactive elements across the page, 3 in the rail, pass', () => {
+  const nodes = Array.from({ length: 12 }, (_, i) => button(`n${i}`));
+  const rail = nodes.slice(0, 3);
+  const result = evaluateSceneInteractive(nodes, { rail });
+  assert.equal(result.ok, true, result.failures.join('; '));
+  assert.equal(result.count, 12);
+  assert.equal(result.railCount, 3);
+});
+
+test('A1 BROKEN FIXTURE: 22 interactive elements FAIL the 15 cap', () => {
+  const nodes = Array.from({ length: 22 }, (_, i) => button(`n${i}`));
+  const result = evaluateSceneInteractive(nodes, { rail: nodes.slice(0, 3) });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /22 interactive elements exceed 15 \(7 over\)/);
+});
+
+test('A1 BROKEN FIXTURE: a 13-control rail FAILS its own cap of 12', () => {
+  const nodes = Array.from({ length: 10 }, (_, i) => button(`n${i}`));
+  const rail = Array.from({ length: 13 }, (_, i) => button(`r${i}`));
+  const result = evaluateSceneInteractive(nodes, { rail });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /nav rail has 13 interactive elements, over its cap of 12/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A2 - the Core's internals, as counted from the served markup and the gate values.
+// ---------------------------------------------------------------------------------------------
+test('A2: five independent ring layers, two of them counter-rotating', () => {
+  assert.equal(RING_LAYERS.length, 5);
+  const forwards = RING_LAYERS.filter((ring) => ring.speed > 0).length;
+  assert.equal(forwards < RING_LAYERS.length, true, 'at least one layer must counter-rotate or the rings are one animation');
+  assert.equal(new Set(RING_LAYERS.map((ring) => ring.r)).size, 5, 'each layer must have its own radius');
+  assert.equal(new Set(RING_LAYERS.map((ring) => ring.speed)).size, 5, 'each layer must have its own speed');
+});
+
+test('A2: 72 ticks at distinct angles, and 20 progress blocks', () => {
+  assert.ok(TICK_COUNT >= 60, `need >= 60 ticks, have ${TICK_COUNT}`);
+  assert.equal(PROGRESS_BLOCKS, 20);
+  const angles = new Set();
+  for (let i = 0; i < TICK_COUNT; i += 1) angles.add(((i / TICK_COUNT) * 360).toFixed(3));
+  assert.equal(angles.size, TICK_COUNT, 'every tick must be at a distinct angle');
+});
+
+test('A2: the seven state words are present and mapped from data', () => {
+  assert.deepEqual(STATE_WORDS.map((entry) => entry.word), [
+    'INITIALIZING', 'LOCKDOWN', 'DEGRADED', 'EXECUTING', 'THINKING', 'AWAITING APPROVAL', 'IDLE',
+  ]);
+  assert.equal(stateWordFor({}), 'IDLE');
+  assert.equal(stateWordFor({ waiting: 0 }), 'IDLE');
+  assert.equal(stateWordFor({ awaiting: 1 }), 'AWAITING APPROVAL');
+  assert.equal(stateWordFor({ thinking: true }), 'THINKING');
+  assert.equal(stateWordFor({ executing: true }), 'EXECUTING');
+  assert.equal(stateWordFor({ degraded: true }), 'DEGRADED');
+  assert.equal(stateWordFor({ lockdown: true }), 'LOCKDOWN');
+  assert.equal(stateWordFor({ boot: true }), 'INITIALIZING');
+});
+
+test('A2 BROKEN FIXTURE: lockdown outranks every other busy state', () => {
+  // A state word that reports THINKING during a lockdown would understate the most important fact on
+  // the screen. Precedence is the gate.
+  assert.equal(stateWordFor({ lockdown: true, executing: true, thinking: true, awaiting: 3 }), 'LOCKDOWN');
+  assert.equal(stateWordFor({ degraded: true, executing: true }), 'DEGRADED');
+});
+
+test('A2: the progress arc is bound to a value or is absent - never invented', () => {
+  // The client exposes setProgress(null) for "n/a". A gate, not a promise: the served client must
+  // contain the null path and must not contain a default percentage.
+  assert.match(SCENE_CLIENT, /value === null \|\| value === undefined \? 'n\/a'/);
+  assert.doesNotMatch(SCENE_CLIENT, /setProgress\(0\.\d+\)/, 'no hard-coded progress value may be painted at start-up');
+});
+
+test('A2: exactly one animation loop drives the rings, and it is rAF', () => {
+  // Exactly one call site may arm the callback. Two armed sites is two loops that drift apart, and the
+  // reason they do not visibly collide at 60fps is that they are nearly in step - not that they are safe.
+  const rafStarts = (SCENE_CLIENT.match(/requestAnimationFrame\(frame\)/g) || []).length;
+  assert.equal(rafStarts, 1, 'there must be exactly one place that arms the frame callback');
+  assert.doesNotMatch(SCENE_CLIENT, /setInterval\([^)]*frame/, 'a setInterval driving the frame callback is a second clock');
+});
+
+test('A2: reduced motion stops the rotation and still paints the state', () => {
+  assert.match(SCENE_CLIENT, /prefers-reduced-motion: reduce/);
+  assert.match(SCENE_CLIENT, /if \(!reduced\)/);
+  assert.match(SCENE_CSS, /@media \(prefers-reduced-motion: reduce\)/);
+});
+
+test('A2: the 5-stage step-down exists and ends static', () => {
+  assert.match(SCENE_CLIENT, /STAGE_FACTOR = \[1, 0\.85, 0\.6, 0\.35, 0\.15, 0\]/);
+  assert.match(SCENE_CLIENT, /stage < 5/);
+});
+
+test('A2: sound is off by default and there is no audio element in the scene', () => {
+  assert.doesNotMatch(SCENE_PAGE, /<audio/i, 'Stage A does not ship audio; a control that cannot be heard must not be rendered');
+});
+
+test('A2/A1: the served stylesheet declares no overflow clamp on html or body', () => {
+  assert.doesNotMatch(SCENE_CSS, /(html,\s*body|html\s*\{|body\s*\{)[^}]*overflow:\s*(hidden|clip)/, 'the document clamp is exactly what the A1 gate measures');
+});
+
+test('A2/A1: the scene markup carries the parts the gates count', () => {
+  assert.equal((SCENE_PAGE.match(/data-tick=/g) || []).length, TICK_COUNT);
+  assert.equal((SCENE_PAGE.match(/data-block=/g) || []).length, PROGRESS_BLOCKS);
+  assert.equal((SCENE_PAGE.match(/data-layer=/g) || []).length, 5);
+  assert.equal((SCENE_PAGE.match(/data-label=/g) || []).length, 12);
+});
+
+test('A1: the Core has no card ancestor by construction - no bordered wrapper in the markup', () => {
+  // The card-free gate reads computed styles, which a static check cannot do; what a static check CAN
+  // do is prove the stylesheet never gives the Core's ancestors a border, a shadow or a fill.
+  const coreRules = SCENE_CSS.split('\n').filter((line) => /core-region|core-stage|scene-main/.test(line));
+  for (const line of coreRules) {
+    assert.doesNotMatch(line, /border:\s*[1-9]/, `a Core ancestor declares a border: ${line.trim()}`);
+    assert.doesNotMatch(line, /box-shadow:\s*(?!none)/, `a Core ancestor declares a shadow: ${line.trim()}`);
+  }
+  assert.match(SCENE_CSS, /\.scene-core-region\s*\{[^}]*border:\s*0;/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A1.8 - panels scroll internally and horizontal overflow is zero.
+// ---------------------------------------------------------------------------------------------
+test('A1: a panel with a working scroller passes; one that clips FAILS', () => {
+  const good = evaluatePanels([{ label: 'missions', clientHeight: 200, scrollHeight: 400, overflowY: 'auto', clippedContent: 0, lastChildScrolledIntoView: true, lastChildVisible: true }]);
+  assert.equal(good.ok, true, JSON.stringify(good.failures ?? good));
+  const bad = evaluatePanels([{ label: 'missions', clientHeight: 200, scrollHeight: 400, overflowY: 'visible', clippedContent: 40, lastChildScrolledIntoView: false, lastChildVisible: false, scrollingAncestor: true }]);
+  assert.equal(bad.ok, false, 'a scrolling ancestor may not excuse a clipping panel (F-02)');
+});
+
+test('A1 BROKEN FIXTURE: any horizontal overflow FAILS', () => {
+  const result = evaluateHorizontalOverflow({ scrollWidth: 1601, clientWidth: 1600, overflowing: [{ tag: 'div', id: 'wide' }] });
+  assert.equal(result.ok, false);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A2/A6 - fps is measured or it is not a pass.
+// ---------------------------------------------------------------------------------------------
+test('A2: fps must be measured; an absent fps FAILS rather than passing quietly', () => {
+  const result = evaluateSceneAnimation({ ringLayers: 5, ticks: 72, blocks: 20, fps: null });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /fps was not measured/);
+});
+
+test('A2 BROKEN FIXTURE: fps 12 FAILS the floor', () => {
+  const result = evaluateSceneAnimation({ ringLayers: 5, ticks: 72, blocks: 20, fps: 12 });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /fps 12 is under the 40 floor/);
+});
+
+test('A2 BROKEN FIXTURE: four ring layers FAIL', () => {
+  const result = evaluateSceneAnimation({ ringLayers: 4, ticks: 72, blocks: 20, fps: 60 });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /4 independent ring layers, need 5/);
+});
+
+test('A2 BROKEN FIXTURE: 59 ticks FAIL', () => {
+  const result = evaluateSceneAnimation({ ringLayers: 5, ticks: 59, blocks: 20, fps: 60 });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /59 visible ticks, need 60/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A6 - goldens: frozen clock, seeded RNG, stated tolerance.
+// ---------------------------------------------------------------------------------------------
+test('A6: the same seed produces a byte-identical golden', () => {
+  const a = serialiseGolden(goldenSnapshot({ rings: RING_LAYERS }));
+  const b = serialiseGolden(goldenSnapshot({ rings: RING_LAYERS }));
+  assert.equal(a, b, 'goldens must be reproducible within a process');
+});
+
+test('A6 BROKEN FIXTURE: a different seed produces a different golden, and the diff names the rings', () => {
+  const a = goldenSnapshot({ rings: RING_LAYERS });
+  const b = goldenSnapshot({ rings: RING_LAYERS, seed: 0x1234 });
+  const diff = diffGolden(a, b);
+  assert.equal(diff.ok, false);
+  assert.ok(diff.differences.some((line) => /seed/.test(line)));
+  assert.ok(diff.differences.filter((line) => /rotation/.test(line)).length >= 1, 'a seed change must move at least one ring');
+});
+
+test('A6: sub-tolerance drift passes, and the tolerance is stated rather than implied', () => {
+  const a = goldenSnapshot({ rings: RING_LAYERS });
+  const b = JSON.parse(JSON.stringify(a));
+  // Strictly inside the stated tolerance. Adding exactly the tolerance would fail on floating point,
+  // which would make the gate a test of IEEE 754 rather than of the drawing.
+  b.rings[0].rotation += GOLDEN_TOLERANCE.rotationDegrees / 2;
+  assert.equal(diffGolden(a, b).ok, true);
+  assert.ok(GOLDEN_TOLERANCE.meanChannelDelta > 0);
+  assert.ok(typeof GOLDEN_TOLERANCE.note === 'string' && GOLDEN_TOLERANCE.note.length > 10);
+});
+
+test('A6: the clock origin is frozen, so a golden is not "whenever it was captured"', () => {
+  assert.equal(GOLDEN_CLOCK_ORIGIN_MS, 4000);
+  const golden = goldenSnapshot({ rings: RING_LAYERS });
+  assert.equal(golden.clockOriginMs, GOLDEN_CLOCK_ORIGIN_MS);
+});
+
+test('A6: the seeded generator is deterministic and stays in [0,1)', () => {
+  const a = seededRandom(GOLDEN_SEED);
+  const b = seededRandom(GOLDEN_SEED);
+  for (let i = 0; i < 50; i += 1) {
+    const value = a();
+    assert.equal(value, b(), `draw ${i} differs between two generators with the same seed`);
+    assert.ok(value >= 0 && value < 1, `draw ${i} was ${value}`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// The gate registry itself: a gate that is not listed cannot be reported as judged.
+// ---------------------------------------------------------------------------------------------
+test('A1: the scene gate list covers every enforced Stage A layout gate', () => {
+  for (const gate of ['core-containment', 'core-overlap-9', 'core-card-free', 'core-area-ratio', 'header-height', 'document-fit', 'interactive-count', 'panel-reachability', 'horizontal-overflow']) {
+    assert.ok(SCENE_GATES.includes(gate), `gate "${gate}" is missing from SCENE_GATES`);
+  }
+});

@@ -23,6 +23,8 @@ import { evolutionBoundaries } from '../evolution/lab.js';
 import { IMMUTABLE_BOUNDARY_CODE, governanceBoundaryPolicy } from '../evolution/governance-boundary.js';
 import { hudStatus } from './hud.js';
 import { createDoctor } from '../system/doctor.js';
+// STAGE A1 (2026-12-01): the new scene, served at /scene behind staged replacement.
+import { SCENE_PAGE, SCENE_CSS, SCENE_CLIENT } from './scene.js';
 
 export const UI_LIMITS = Object.freeze({
   maxBodyBytes: 64 * 1024,
@@ -2215,6 +2217,53 @@ export function createUiServer({
       sendAsset(res, 'text/javascript; charset=utf-8', UI_CLIENT);
       return;
     }
+    // STAGE A1 (2026-12-01): STAGED REPLACEMENT. The new scene is served at /scene while the existing
+    // deck keeps '/', its markup and its gates untouched. Nothing is cut over until the new scene
+    // passes every enforced gate; removing the old deck is a later, ledgable commit.
+    if (url.pathname === '/scene') {
+      // The new scene is a page like any other: it carries the same token exchange and the same 401 as
+      // '/'. Hoisting these routes above the '/' branch is what makes them reachable, and reachable
+      // routes are exactly where an auth check gets forgotten - so the check is here, first.
+      const sceneToken = url.searchParams.get('token');
+      if (sceneToken !== null && tokensMatch(sceneToken, authToken)) {
+        const forwarded = new URLSearchParams(url.searchParams);
+        forwarded.delete('token');
+        const suffix = forwarded.toString();
+        res.writeHead(303, baseHeaders({
+          'location': suffix ? `/scene?${suffix}` : '/scene',
+          'set-cookie': `apex_ui=${authToken}; Path=/; HttpOnly; SameSite=Strict`,
+        }));
+        res.end();
+        return;
+      }
+      if (!authorized(req, url)) {
+        sendText(res, 401, 'Open the URL printed by the server; it contains the access token.\n', { 'www-authenticate': 'Bearer' });
+        return;
+      }
+      res.writeHead(200, baseHeaders({
+        'content-type': 'text/html; charset=utf-8',
+        'content-security-policy': previewProxy
+          ? "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+          : "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        'cross-origin-opener-policy': 'same-origin',
+      }));
+      res.end(SCENE_PAGE);
+      return;
+    }
+    if (url.pathname === '/scene.css' || url.pathname === '/scene.js') {
+      // Assets are readable once the page that fetches them is authorized: same rule as '/app.js'.
+      if (!authorized(req, url)) {
+        sendText(res, 401, 'Open the URL printed by the server; it contains the access token.\n', { 'www-authenticate': 'Bearer' });
+        return;
+      }
+      const isCss = url.pathname === '/scene.css';
+      res.writeHead(200, baseHeaders({
+        'content-type': isCss ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8',
+      }));
+      res.end(isCss ? SCENE_CSS : SCENE_CLIENT);
+      return;
+    }
+
     if (method === 'GET' && url.pathname === '/') {
       const queryToken = url.searchParams.get('token');
       if (queryToken !== null && tokensMatch(queryToken, authToken)) {

@@ -405,3 +405,121 @@ export function summaryFor({ viewport, header, core, interactive, documentFit, p
     contrastChecked: contrast?.checked ?? null,
   };
 }
+
+/* ==================================================================================================
+ * STAGE A1 (2026-12-01): gates for the NEW SCENE, at /scene.
+ *
+ * The functions above judge the existing deck. These judge the scene that replaces it, and they are
+ * separate on purpose: the deck's gates must keep running unchanged until the cutover, or a scene that
+ * is still being built would be judged by measurements of the thing it is replacing.
+ *
+ * Every gate is a pure function over measured facts, for the same reason as above - a gate that can
+ * only be expressed by running a browser can only be checked when a browser is available, and the
+ * charter wants these to fail loudly in CI, every run.
+ * ================================================================================================ */
+
+/** A1.1/A1.2/A1.3: containment, overlap, card-freedom, and area ratio, as one verdict. */
+export function evaluateSceneCore({ box, viewport, points = [], ancestors = [], largestOther = null } = {}) {
+  const containment = evaluateCoreContainment({ box, viewport, points });
+  const cardFree = evaluateCoreCardFree({ ancestors });
+  const failures = [...containment.failures, ...cardFree.offenders];
+  let areaRatio = null;
+  if (largestOther && Number(largestOther.width) > 0 && Number(largestOther.height) > 0) {
+    const coreArea = Number(box?.width ?? 0) * Number(box?.height ?? 0);
+    const otherArea = Number(largestOther.width) * Number(largestOther.height);
+    areaRatio = otherArea > 0 ? Number((coreArea / otherArea).toFixed(3)) : null;
+    // A1.4: the Core must be the largest thing on the screen. The baseline ratios were 0.811 / 0.751 /
+    // 0.552 - the Core was smaller than a card. The threshold is 1.0 for that reason.
+    if (areaRatio !== null && areaRatio < 1) {
+      failures.push(`core area ratio ${areaRatio} < 1.0 against "${largestOther.label ?? 'another box'}"`);
+    }
+  } else {
+    failures.push('no comparison box was measured, so "the Core is the largest element" is unproven');
+  }
+  return {
+    ok: failures.length === 0,
+    areaRatio,
+    largestOther: largestOther ? { label: largestOther.label ?? null, width: Math.round(largestOther.width), height: Math.round(largestOther.height) } : null,
+    containment,
+    cardFree,
+    failures,
+  };
+}
+
+/**
+ * A1.6: no content is clipped, and no clamp is used to hide overflow.
+ *
+ * The second half is the one that matters. A page can be made to "fit" by setting `overflow:hidden` on
+ * `body`, which hides the overflow instead of fixing it; the gate therefore reads the computed
+ * overflow of html and body and FAILS if either is hidden. The baseline recorded `bodyClamped True`.
+ */
+export function evaluateSceneDocumentFit({ scrollHeight, innerHeight, bodyOverflowY = 'visible', htmlOverflowY = 'visible', clippedInside = 0 } = {}) {
+  const failures = [];
+  const fits = evaluateDocumentFit({ scrollHeight, innerHeight, clippedInside, bodyOverflowY });
+  failures.push(...fits.failures);
+  const hiddenOf = (value) => ['hidden', 'clip'].includes(String(value ?? '').trim().toLowerCase());
+  if (hiddenOf(bodyOverflowY)) failures.push(`body has overflow-y:${bodyOverflowY} - overflow is being hidden, not fixed`);
+  if (hiddenOf(htmlOverflowY)) failures.push(`html has overflow-y:${htmlOverflowY} - overflow is being hidden, not fixed`);
+  return { ok: failures.length === 0, scrollHeight: Math.round(Number(scrollHeight ?? 0)), innerHeight: Math.round(Number(innerHeight ?? 0)), bodyOverflowY, htmlOverflowY, clippedInside, failures };
+}
+
+/**
+ * A1.7: at most 15 interactive elements, nav rail excluded and capped at 12.
+ *
+ * "Excluded" needs to be visible, not silent: the measurement file lists the selectors that were
+ * counted and the selectors that were excluded, so a count that passes because it stopped counting
+ * something is a number a reader can check. The nav-rail cap is separate from the total cap because a
+ * rail is the one place a long list of controls is expected, and it must not be allowed to absorb the
+ * whole budget.
+ */
+export function evaluateSceneInteractive(nodes, { max = T46_TARGETS.interactiveMax, railMax = 12, rail = [] } = {}) {
+  const base = evaluateInteractiveCount(nodes, { max });
+  const railCount = evaluateInteractiveCount(rail, { max: railMax });
+  const failures = [];
+  if (!base.ok) failures.push(`${base.count} interactive elements exceed ${max} (${base.over} over)`);
+  if (!railCount.ok) failures.push(`the nav rail has ${railCount.count} interactive elements, over its cap of ${railMax}`);
+  return {
+    ok: failures.length === 0,
+    count: base.count,
+    max,
+    railCount: railCount.count,
+    railMax,
+    counted: base.counted,
+    countedInRail: railCount.counted,
+    failures,
+  };
+}
+
+/**
+ * A1.8: the Core's own frame budget, measured rather than asserted.
+ *
+ * `fps` is what the page's single rAF loop reported. Returning `ok: null` when it is unmeasured is
+ * deliberate: an unmeasured fps is not a pass, and the charter's verdicts are pass / fail / NOT
+ * DELIVERED - a gate that quietly passes on no data is how the fabricated numbers happened before.
+ */
+export function evaluateSceneAnimation({ ringLayers = 0, ticks = 0, blocks = 0, fps = null, minFps = 40 } = {}) {
+  const failures = [];
+  if (ringLayers < 5) failures.push(`${ringLayers} independent ring layers, need 5`);
+  if (ticks < 60) failures.push(`${ticks} visible ticks, need 60`);
+  if (blocks < PROGRESS_BLOCKS_MIN) failures.push(`${blocks} progress blocks, need ${PROGRESS_BLOCKS_MIN}`);
+  if (fps === null) failures.push('fps was not measured');
+  else if (fps < minFps) failures.push(`fps ${fps} is under the ${minFps} floor`);
+  return { ok: failures.length === 0, ringLayers, ticks, blocks, fps, minFps, failures };
+}
+
+export const PROGRESS_BLOCKS_MIN = 20;
+
+/** The list of gate names the scene walk must judge, in order. A gate missing from a run is NOT DELIVERED. */
+export const SCENE_GATES = Object.freeze([
+  'core-containment',
+  'core-overlap-9',
+  'core-card-free',
+  'core-area-ratio',
+  'header-height',
+  'document-fit',
+  'interactive-count',
+  'panel-reachability',
+  'horizontal-overflow',
+  'scene-animation',
+  'state-word',
+]);

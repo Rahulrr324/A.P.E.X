@@ -1157,12 +1157,140 @@ jobs:
           print(f'::error title=t41-raw::{text[:20000]}')
           RAWPY
 
+      # STAGE A1 (2026-12-01): the scene walk. The new scene at /scene is measured against every A1 gate
+      # by its own suite (tests/e2e/t47-scene.spec.mjs), which reuses the same system-browser resolution as
+      # the other suites. It runs as its own step so a red scene is distinguishable at a glance from a red
+      # deck: the deck and the scene are judged separately until the cutover, and a single step for both
+      # would make "the scene is red" look like "the product is red".
+      - name: Scene walk (Stage A, /scene)
+        if: ${{ !cancelled() }}
+        id: scene
+        working-directory: apex_app
+        run: |
+          set -o pipefail
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/scene-walk.json" \
+            node node_modules/playwright/cli.js test tests/e2e/t47-scene.spec.mjs --reporter=list,json \
+            2>&1 | tee "$RUNNER_TEMP/scene-walk.log"
+          exit "${PIPESTATUS[0]}"
+
+      # The Stage A review set: the JPEGs the scene walk took, a manifest, and ONE contact sheet. The
+      # charter requires a separate artifact (not the t31-t32 bundle) of at most 2.5 MB. The contact sheet
+      # is a single HTML page with every viewport stacked, because a montage image on this runner would
+      # mean installing an image library to do something a browser already did.
+      - name: Build the Stage A review set
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'REVIEWPY'
+          import json, os, pathlib, html, datetime
+          root = pathlib.Path('apex_app/reports')
+          shots = root / 'screens' / 'stage-a-scene'
+          out = pathlib.Path('apex_app/artifacts') / 'stage-a-review'
+          out.mkdir(parents=True, exist_ok=True)
+          images = sorted(shots.glob('*.jpg')) if shots.exists() else []
+          entries = []
+          total = 0
+          for image in images:
+              size = image.stat().st_size
+              total += size
+              entries.append({'file': image.name, 'bytes': size, 'viewport': image.stem})
+          walk = {}
+          walk_path = root / 'scene-walk.json'
+          if walk_path.exists():
+              try:
+                  walk = json.load(open(walk_path, encoding='utf-8'))
+              except Exception as error:
+                  walk = {'parse_error': str(error)}
+          manifest = {
+              'schema': 'apex.stage-a-review/1',
+              'generated_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              'head': os.environ.get('GITHUB_SHA', 'unknown'),
+              'run_id': os.environ.get('GITHUB_RUN_ID', 'local'),
+              'note': 'The images were NOT VIEWED by the agent that produced them. They are evidence that a '
+                      'browser painted the page at these viewports, not a claim about how the page looks.',
+              'images': entries,
+              'total_bytes': total,
+              'walk': walk,
+          }
+          (out / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+          rows = []
+          for entry in entries:
+              rows.append(
+                  '<figure><figcaption>' + html.escape(entry['viewport']) + ' — '
+                  + html.escape(entry['file']) + ' — ' + str(entry['bytes']) + ' bytes</figcaption>'
+                  + '<img src="' + html.escape(entry['file']) + '" alt="' + html.escape(entry['viewport']) + '"></figure>'
+              )
+          sheet = ('<!doctype html><meta charset="utf-8"><title>Stage A review</title>'
+                   '<style>body{background:#04070d;color:#e8eef7;font:13px system-ui;margin:0;padding:12px}'
+                   'figure{margin:0 0 18px}figcaption{color:#9fb0c6;margin-bottom:4px}'
+                   'img{max-width:100%;border:1px solid rgba(120,170,220,.25)}</style>'
+                   '<h1 style="font-size:15px">Stage A — scene review (' + str(len(entries)) + ' viewports, '
+                   + str(total) + ' bytes)</h1>'
+                   '<p style="color:#9fb0c6">NOT VIEWED: these images were produced by an automated walk and '
+                   'were not looked at.</p>' + ''.join(rows))
+          (out / 'contact-sheet.html').write_text(sheet, encoding='utf-8')
+          for image in images:
+              (out / image.name).write_bytes(image.read_bytes())
+          print(f'::notice title=stage-a-review::{len(images)} viewport images, {total} bytes, manifest + one contact sheet')
+          if total > 2_500_000:
+              print('::warning title=stage-a-review::the review set exceeds 2.5 MB')
+          REVIEWPY
+
+      - name: Publish the scene walk result
+        if: always()
+        shell: bash
+        run: |
+          python3 - "${{ steps.scene.outcome }}" <<'SCENEPY'
+          import json, os, sys
+          outcome = sys.argv[1] if len(sys.argv) > 1 else 'unknown'
+          report = os.path.join('apex_app', 'reports', 'scene-walk.json')
+          if not os.path.exists(report):
+              print(f'::notice title=scene-walk::no summary was written (browser step: {outcome})')
+              sys.exit(0)
+          run = json.load(open(report, encoding='utf-8'))
+          rows = run.get('viewports') or []
+          parts = []
+          for row in rows:
+              name = (row.get('viewport') or {}).get('name', '?')
+              core = row.get('coreVerdict') or {}
+              inter = row.get('interactiveVerdict') or {}
+              head = row.get('headerVerdict') or {}
+              anim = row.get('sceneAnimation') or {}
+              parts.append(
+                  f"{name}: core {core.get('diameter','?')}px ratio {core.get('areaRatio','?')} "
+                  f"| hdr {head.get('height','?')} | int {inter.get('count','?')}/{inter.get('max','?')} "
+                  f"| fps {anim.get('fps','?')} | state {row.get('sceneStateWord','?')}")
+          failures = run.get('failures') or []
+          if run.get('measurementsError'):
+              parts.append(f"measurements: {run['measurementsError']}")
+          if failures:
+              text = ' ~ '.join([str(f) for f in failures[:8]] + parts).replace('%', '%25').replace('\n', ' ')
+              print(f'::error title=scene-walk::{text[:20000]}')
+          else:
+              text = ' | '.join(parts).replace('%', '%25').replace('\n', ' ')
+              print(f'::notice title=scene-walk::{text[:20000]}')
+          SCENEPY
+
+      # The REVIEW SET, as its own artifact: separate from the t31-t32 bundle, at most 2.5 MB, holding the
+      # JPEGs, the manifest and the single contact sheet.
+      - name: Keep the Stage A review set
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage-a-review
+          path: apex_app/artifacts/stage-a-review
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Keep the browser evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: t31-t32-real-browser
           path: |
+            apex_app/reports/scene-walk.json
+            apex_app/reports/stage-a-measurements.txt
+            apex_app/reports/screens/stage-a-scene
             apex_app/reports/screenshots
             apex_app/test-results/playwright
             apex_app/reports/screenshots/t32

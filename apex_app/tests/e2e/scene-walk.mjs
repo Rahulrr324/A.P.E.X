@@ -1,0 +1,355 @@
+// STAGE A1 (2026-12-01): the scene walk. Measures the NEW scene at /scene against every A1 gate, in a
+// real browser, and FAILS the run if any gate does not pass.
+//
+// This is a separate walk from t46-experience.spec.mjs on purpose. t46 judges the old deck and must keep
+// judging it unchanged until the cutover; if the deck's walk also judged the scene, then the day the
+// scene fails, the deck's own verdict would be contaminated by a page the deck does not contain.
+//
+// WHAT IT MEASURES, and how the numbers are produced
+//
+//   Every value below is read out of the live DOM with getBoundingClientRect, getComputedStyle,
+//   document.elementFromPoint and the page's own rAF counter. None of it is inferred from the source.
+//   The output file is written by writeMeasurements(), so it carries the head hash, the CI run id and a
+//   timestamp, and a gate the walk did not reach is written as FAIL rather than omitted.
+//
+// PAINT-SETTLE. Two full requestAnimationFrame ticks are awaited before measuring. Without it the first
+// measurement can run against a stylesheet that has parsed but not applied, which yields a plausible and
+// completely wrong layout - the failure mode that produces "it measured fine locally".
+import { chromium } from 'playwright';
+import { resolveBrowser, noBrowserDiagnostic } from '../../src/ui/browser-binary.js';
+import { writeMeasurements } from './measurements.mjs';
+import {
+  evaluateSceneCore,
+  evaluateSceneDocumentFit,
+  evaluateSceneInteractive,
+  evaluateSceneAnimation,
+  evaluateHeader,
+  evaluateHorizontalOverflow,
+  evaluatePanels,
+  CORE_SAFE_MARGIN_PX,
+  CORE_OVERLAP_POINTS,
+} from '../../src/ui/layout-gates.js';
+
+export const VIEWPORTS = Object.freeze([
+  { name: 'desktop', width: 1600, height: 900 },
+  { name: 'laptop', width: 1280, height: 720 },
+  { name: 'phone', width: 390, height: 844 },
+]);
+
+/** The 9 sample points across the Core's box: 3x3 grid at 0%, 50%, 100% of width and height. */
+export const OVERLAP_POINT_FRACTIONS = Object.freeze(
+  [0, 0.5, 1].flatMap((fy) => [0, 0.5, 1].map((fx) => ({ fx, fy }))),
+);
+
+/**
+ * Everything measured in one page, in one evaluate() call, so the DOM cannot change between the
+ * measurements that are compared with each other.
+ */
+async function measureScene(page) {
+  return page.evaluate(({ margin, fractions }) => {
+    const rectOf = (element) => {
+      if (!element) return null;
+      const box = element.getBoundingClientRect();
+      return { x: box.x, y: box.y, width: box.width, height: box.height };
+    };
+    const styleOf = (element) => {
+      const style = window.getComputedStyle(element);
+      return {
+        borderWidthPx: parseFloat(style.borderTopWidth) || 0,
+        boxShadow: style.boxShadow,
+        backgroundColor: style.backgroundColor,
+      };
+    };
+
+    const core = document.getElementById('core-stage');
+    const coreBox = rectOf(core);
+
+    // A1.2: the 9 overlap points. A point "hits" when elementFromPoint returns the Core or a descendant
+    // of it - that is the charter's test, and it catches an invisible overlay as surely as a visible one.
+    const points = fractions.map(({ fx, fy }) => {
+      if (!coreBox) return false;
+      // A point exactly on the edge can hit the neighbour because of a sub-pixel rounding; the midpoints
+      // and the interior are the honest samples. Clamp to stay 1px inside the box.
+      const x = Math.min(Math.max(coreBox.x + coreBox.width * fx, coreBox.x + 1), coreBox.x + coreBox.width - 1);
+      const y = Math.min(Math.max(coreBox.y + coreBox.height * fy, coreBox.y + 1), coreBox.y + coreBox.height - 1);
+      const hit = document.elementFromPoint(x, y);
+      return !!(hit && (hit === core || core.contains(hit)));
+    });
+
+    // A1.3: the ancestor chain up to the scene root, with the three properties that make a card.
+    const ancestors = [];
+    for (let node = core ? core.parentElement : null; node; node = node.parentElement) {
+      ancestors.push({ tag: node.tagName.toLowerCase(), id: node.id || null, ...styleOf(node) });
+      if (node === document.body) break;
+    }
+
+    // A1.4: the largest other painted box, comparing every element that carries real content.
+    let largestOther = null;
+    for (const node of document.querySelectorAll('main *')) {
+      if (!node || (core && (node === core || core.contains(node) || node.contains(core)))) continue;
+      const box = node.getBoundingClientRect();
+      if (box.width < 8 || box.height < 8) continue;
+      const area = box.width * box.height;
+      if (!largestOther || area > largestOther.area) {
+        largestOther = {
+          area,
+          label: node.id ? `#${node.id}` : `<${node.tagName.toLowerCase()}>`,
+          width: box.width,
+          height: box.height,
+        };
+      }
+    }
+
+    const headerEl = document.getElementById('scene-header');
+    const headerBox = rectOf(headerEl);
+    const headerRows = headerEl
+      ? new Set(Array.from(headerEl.children).map((child) => Math.round(child.getBoundingClientRect().top))).size
+      : 0;
+
+    const bodyStyle = window.getComputedStyle(document.body);
+    const htmlStyle = window.getComputedStyle(document.documentElement);
+
+    // A1.6: content clipped inside a box that is not the document - the panels and modules.
+    let clippedInside = 0;
+    const clippedSelectors = [];
+    for (const node of document.querySelectorAll('.module-body, .module, .scene-rail')) {
+      const style = window.getComputedStyle(node);
+      const clips = ['hidden', 'clip'].includes(style.overflowY);
+      if (node.scrollHeight > node.clientHeight + 1) {
+        if (clips) { clippedInside += 1; clippedSelectors.push(node.id || node.className); }
+      }
+    }
+
+    // A1.7: interactive elements, with the rail identified so it can be capped separately.
+    const interactiveSelector = 'button, select, input, textarea, a[href], summary, details';
+    const describe = (node) => {
+      const style = window.getComputedStyle(node);
+      const box = node.getBoundingClientRect();
+      return {
+        tag: node.tagName.toLowerCase(),
+        id: node.id || null,
+        className: node.className || null,
+        width: box.width,
+        height: box.height,
+        display: style.display,
+        visibility: style.visibility,
+        pointerEvents: style.pointerEvents,
+        opacity: style.opacity,
+        ariaHidden: node.getAttribute('aria-hidden') ?? 'false',
+        reachedByScroller: false,
+        inRail: !!node.closest('.scene-rail'),
+      };
+    };
+    const allInteractive = Array.from(document.querySelectorAll(interactiveSelector)).map(describe);
+    const railInteractive = allInteractive.filter((node) => node.inRail);
+    const countInteractive = (nodes) => nodes.filter((node) => {
+      if (node.display === 'none' || node.visibility === 'hidden') return false;
+      if (node.ariaHidden === 'true') return false;
+      if (node.pointerEvents === 'none') return false;
+      if (Number(node.opacity) === 0) return false;
+      return node.width > 0 && node.height > 0;
+    });
+
+    // A1.8: panels scroll internally and reach their last child.
+    const panels = [];
+    for (const node of document.querySelectorAll('.module-body')) {
+      const style = window.getComputedStyle(node);
+      const last = node.lastElementChild;
+      let lastVisible = null;
+      let lastScrolledIntoView = null;
+      const before = node.scrollTop;
+      if (last) {
+        last.scrollIntoView({ block: 'nearest' });
+        const box = last.getBoundingClientRect();
+        const parent = node.getBoundingClientRect();
+        lastVisible = box.height > 0 && box.width > 0;
+        lastScrolledIntoView = box.bottom <= parent.bottom + 1 && box.top >= parent.top - 1;
+      }
+      node.scrollTop = before;
+      panels.push({
+        label: node.id || node.parentElement?.id || 'module-body',
+        clientHeight: node.clientHeight,
+        scrollHeight: node.scrollHeight,
+        overflowY: style.overflowY,
+        clippedContent: Math.max(0, node.scrollHeight - node.clientHeight),
+        lastChildVisible: lastVisible,
+        lastChildScrolledIntoView: lastScrolledIntoView,
+        scrollingAncestor: false,
+      });
+    }
+
+    // A1.9: horizontal overflow, per element.
+    const overflowing = [];
+    for (const node of document.querySelectorAll('body *')) {
+      const box = node.getBoundingClientRect();
+      if (box.width > 0 && (box.right > document.documentElement.clientWidth + 1 || box.left < -1)) {
+        overflowing.push({ tag: node.tagName.toLowerCase(), id: node.id || null });
+        if (overflowing.length >= 8) break;
+      }
+    }
+
+    // A2: what the scene's own loop reports about itself.
+    const scene = window.__apexScene ?? null;
+    const anim = scene ? {
+      ringLayers: scene.ringCount(),
+      ticks: scene.tickCount(),
+      blocks: scene.blockCount(),
+      fps: scene.readFps(),
+      stage: scene.stage(),
+      reducedMotion: scene.reducedMotion,
+    } : null;
+
+    return {
+      coreBox,
+      points,
+      ancestors,
+      largestOther,
+      header: { height: headerBox?.height ?? 0, rows: headerRows },
+      document: {
+        scrollHeight: document.documentElement.scrollHeight,
+        innerHeight: window.innerHeight,
+        bodyOverflowY: bodyStyle.overflowY,
+        htmlOverflowY: htmlStyle.overflowY,
+        clippedInside,
+        clippedSelectors,
+      },
+      interactive: { all: allInteractive, rail: railInteractive, count: countInteractive(allInteractive).length, counted: countInteractive(allInteractive) },
+      panels,
+      horizontalOverflow: { scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth, overflowing },
+      anim,
+      stateWord: document.getElementById('core-word')?.textContent ?? null,
+      stateAttr: document.body.getAttribute('data-core-state'),
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+    };
+  }, { margin: CORE_SAFE_MARGIN_PX, fractions: OVERLAP_POINT_FRACTIONS });
+}
+
+/** Judge one viewport's measurements. Returns the verdicts, in gate order. */
+export function judgeScene(measured) {
+  const core = evaluateSceneCore({
+    box: measured.coreBox,
+    viewport: measured.viewport,
+    points: measured.points,
+    ancestors: measured.ancestors,
+    largestOther: measured.largestOther,
+  });
+  const header = evaluateHeader({ height: measured.header.height, rows: measured.header.rows, viewport: measured.viewport });
+  const fit = evaluateSceneDocumentFit(measured.document);
+  const interactive = evaluateSceneInteractive(measured.interactive.all, { rail: measured.interactive.rail });
+  const panels = evaluatePanels(measured.panels);
+  const horizontal = evaluateHorizontalOverflow(measured.horizontalOverflow);
+  const animation = evaluateSceneAnimation(measured.anim ?? {});
+  return { core, header, fit, interactive, panels, horizontal, animation };
+}
+
+/** The rows the measurement writer needs, in the shape it already understands. */
+function toMeasurementRow(viewport, verdicts, measured) {
+  return {
+    viewport: { name: viewport.name, width: viewport.width, height: viewport.height },
+    mode: 'scene',
+    coreVerdict: {
+      diameter: Math.round(verdicts.core.containment ? (measured.coreBox?.width ?? 0) : 0),
+      expected: Math.round(Math.min(viewport.height * 0.6, viewport.width * 0.42)),
+      ok: verdicts.core.ok,
+      areaRatio: verdicts.core.areaRatio,
+      diameterRatio: null,
+      largestOther: verdicts.core.largestOther,
+    },
+    interactiveVerdict: verdicts.interactive,
+    headerVerdict: verdicts.header,
+    documentVerdict: verdicts.fit,
+    // The remaining gates are carried on the row so a reader of the JSON has the whole picture, even
+    // though the text writer only has a column for some of them.
+    scenePanels: verdicts.panels,
+    sceneHorizontal: verdicts.horizontal,
+    sceneAnimation: verdicts.animation,
+    sceneStateWord: measured.stateWord,
+  };
+}
+
+/**
+ * Run the walk. Returns `{ ok, rows, failures }` and writes the measurements file.
+ *
+ * The browser is launched once and one page is reused per viewport, because launching Chromium per
+ * viewport triples the start-up cost of a walk that is already the slowest thing in CI.
+ */
+export async function walkScene({
+  baseUrl,
+  token,
+  head = 'unknown',
+  runId = 'local',
+  timestamp = new Date().toISOString(),
+  outputPath = 'reports/stage-a-measurements.txt',
+  fs = null,
+  screenshotDir = 'reports/screens/stage-a-scene',
+  screenshots = true,
+} = {}) {
+  if (!baseUrl) throw new Error('walkScene needs a baseUrl');
+  const failures = [];
+  const rows = [];
+  // The SAME resolution the other browser suites use. CI runs a system Edge/Chromium rather than a
+  // downloaded Playwright build, so `chromium.launch()` with no executable finds nothing there; and when
+  // no browser exists at all, the run must say so in the charter's words rather than crash with a path.
+  let playwrightPath = null;
+  try { playwrightPath = chromium.executablePath(); } catch { playwrightPath = null; }
+  const resolution = resolveBrowser({ platform: process.platform, env: process.env, playwrightPath });
+  if (!resolution || !resolution.executable) {
+    throw new Error(`NO BROWSER: ${noBrowserDiagnostic(resolution)}`);
+  }
+  const browser = await chromium.launch({ executablePath: resolution.executable, headless: true });
+  try {
+    for (const viewport of VIEWPORTS) {
+      const context = await browser.newContext({
+        viewport: { width: viewport.width, height: viewport.height },
+        deviceScaleFactor: 1,
+        reducedMotion: 'no-preference',
+      });
+      const page = await context.newPage();
+      const url = `${baseUrl}/scene?token=${encodeURIComponent(token)}`;
+      await page.goto(url, { waitUntil: 'load' });
+      // Two settled frames before any measurement: a stylesheet that has parsed but not applied
+      // produces a plausible and completely wrong layout.
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      // The rAF counter fills in after a second. Wait for it rather than reading `null` and calling it a
+      // measurement; fps is a gate, and a gate with no value is a FAIL.
+      await page.waitForFunction(() => window.__apexFps !== undefined && window.__apexFps !== null, null, { timeout: 10_000 })
+        .catch(() => { /* the judge below turns a missing fps into an explicit FAIL */ });
+
+      const measured = await measureScene(page);
+      const verdicts = judgeScene(measured);
+      rows.push(toMeasurementRow(viewport, verdicts, measured));
+
+      for (const [name, verdict] of Object.entries(verdicts)) {
+        if (!verdict.ok) {
+          const detail = (verdict.failures ?? verdict.offenders ?? []).join('; ') || 'gate did not pass';
+          failures.push(`${viewport.name}: ${name} FAILED - ${detail}`);
+        }
+      }
+      // A2's state word must be one of the seven, and the attribute must agree with the text.
+      const expectedAttr = String(measured.stateWord ?? '').toLowerCase().replace(/ /g, '-');
+      if (!measured.stateWord) failures.push(`${viewport.name}: the Core has no state word`);
+      if (measured.stateAttr !== expectedAttr) {
+        failures.push(`${viewport.name}: state text "${measured.stateWord}" but attribute "${measured.stateAttr}"`);
+      }
+
+      if (screenshots && fs) {
+        fs.mkdirSync(screenshotDir, { recursive: true });
+        await page.screenshot({
+          path: `${screenshotDir}/${viewport.name}.jpg`,
+          type: 'jpeg',
+          quality: 70,
+          fullPage: false,
+        }).catch((error) => failures.push(`${viewport.name}: screenshot failed - ${error.message}`));
+      }
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+
+  const run = { viewports: rows, failures };
+  if (fs) {
+    writeMeasurements(fs, outputPath, run, { head, runId, timestamp, stage: 'A (scene)' });
+  }
+  return { ok: failures.length === 0, rows, failures, run };
+}

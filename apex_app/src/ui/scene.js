@@ -1,0 +1,508 @@
+// STAGE A1/A2/A3 (2026-12-01): the new scene.
+//
+// STAGED REPLACEMENT, as the charter requires. This module is served ONLY when the page is requested as
+// `?scene=new`; the existing deck keeps its route, its markup and its gates untouched. Nothing here
+// replaces anything until the new scene passes every enforced gate, and the cutover (removing the old
+// deck) is a separate, ledgable commit.
+//
+// WHY A SEPARATE MODULE RATHER THAN AN EDIT TO assets.js
+//
+// `assets.js` is a 9,000-line template literal holding both the page and the client. Editing inside it
+// means every change is a change to the string that the whole UI parses, and a mistake there is a blank
+// screen rather than a test failure. A separate module means the new scene can be broken, fixed and
+// re-broken without touching anything the old deck depends on.
+//
+// WHAT IS BUILT HERE, and what is deliberately not
+//
+//   BUILT      the scene shell, the SVG Core with 5 ring layers / 72 ticks / label ring / 20-block
+//              progress arc, one requestAnimationFrame loop with fps measurement and 5-stage step-down,
+//              reduced-motion handling, the state word, and the top strip.
+//   NOT BUILT  boot (A3), identities (A4), the phone layout (A5), goldens (A6). Each is its own commit.
+//              Anything not built is absent rather than stubbed: the charter's definition of done says do
+//              not show a control that does not work, so a control that would not work is not rendered.
+
+export const SCENE_SCHEMA = 'apex.scene/1';
+
+/**
+ * The seven state words, and the only mapping from machine state to displayed text.
+ *
+ * The charter names them exactly: IDLE, THINKING, EXECUTING, AWAITING APPROVAL, DEGRADED, LOCKDOWN,
+ * INITIALIZING. `source` is the authoritative field each word is read from, so the mapping is a claim
+ * about data, not a decision the renderer makes. An unknown state is DEGRADED with the reason shown -
+ * never a guess, never blank.
+ */
+export const STATE_WORDS = Object.freeze([
+  { word: 'INITIALIZING', read: (s) => s.boot === true },
+  { word: 'LOCKDOWN', read: (s) => s.lockdown === true },
+  { word: 'DEGRADED', read: (s) => s.degraded === true },
+  { word: 'EXECUTING', read: (s) => s.executing === true },
+  { word: 'THINKING', read: (s) => s.thinking === true },
+  { word: 'AWAITING APPROVAL', read: (s) => s.awaiting > 0 },
+  { word: 'IDLE', read: (s) => true },
+]);
+
+export function stateWordFor(state = {}) {
+  for (const entry of STATE_WORDS) {
+    if (entry.read(state)) return entry.word;
+  }
+  return 'DEGRADED';
+}
+
+/** The five ring layers. Speed is degrees per second; the sign is direction, so one must counter-rotate. */
+export const RING_LAYERS = Object.freeze([
+  { id: 'outer', r: 46, speed: 4.5, dash: '2 6' },
+  { id: 'mid-outer', r: 40, speed: -3.2, dash: null },
+  { id: 'mid', r: 33, speed: 7.5, dash: '1 4' },
+  { id: 'mid-inner', r: 26, speed: -11, dash: null },
+  { id: 'inner', r: 19, speed: 16, dash: '3 3' },
+]);
+
+export const TICK_COUNT = 72;
+export const PROGRESS_BLOCKS = 20;
+
+/** 72 ticks at distinct angles around the band, drawn as SVG lines. */
+function ticksSvg() {
+  const lines = [];
+  for (let index = 0; index < TICK_COUNT; index += 1) {
+    const angle = (index / TICK_COUNT) * Math.PI * 2;
+    const isMajor = index % 6 === 0;
+    const inner = isMajor ? 43 : 44.5;
+    const outer = 47.5;
+    const x1 = (50 + Math.cos(angle) * inner).toFixed(3);
+    const y1 = (50 + Math.sin(angle) * inner).toFixed(3);
+    const x2 = (50 + Math.cos(angle) * outer).toFixed(3);
+    const y2 = (50 + Math.sin(angle) * outer).toFixed(3);
+    lines.push(`<line class="tick${isMajor ? ' major' : ''}" data-tick="${index}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`);
+  }
+  return lines.join('\n        ');
+}
+
+/** The 20-block segmented arc, one path per block, each addressable by `data-block`. */
+function progressBlocksSvg() {
+  const blocks = [];
+  const radius = 51.5;
+  const gapDeg = 2.2;
+  const span = 360 / PROGRESS_BLOCKS - gapDeg;
+  for (let index = 0; index < PROGRESS_BLOCKS; index += 1) {
+    const start = -90 + (index * 360) / PROGRESS_BLOCKS;
+    const end = start + span;
+    const toPoint = (deg) => {
+      const rad = (deg * Math.PI) / 180;
+      return [50 + Math.cos(rad) * radius, 50 + Math.sin(rad) * radius];
+    };
+    const [x1, y1] = toPoint(start);
+    const [x2, y2] = toPoint(end);
+    const large = span > 180 ? 1 : 0;
+    blocks.push(`<path class="pblock" data-block="${index}" d="M${x1.toFixed(3)} ${y1.toFixed(3)} A${radius} ${radius} 0 ${large} 1 ${x2.toFixed(3)} ${y2.toFixed(3)}"/>`);
+  }
+  return blocks.join('\n        ');
+}
+
+/** A ring of tiny label glyphs, one every 30 degrees. */
+function labelsSvg() {
+  const labels = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW', 'NNW', 'NNE', 'ESE', 'SSE'];
+  return labels.map((text, index) => {
+    const angle = (-90 + index * 30) * (Math.PI / 180);
+    const radius = 40;
+    const x = (50 + Math.cos(angle) * radius).toFixed(3);
+    const y = (50 + Math.sin(angle) * radius).toFixed(3);
+    return `<text class="ring-label" data-label="${index}" x="${x}" y="${y}">${text}</text>`;
+  }).join('\n        ');
+}
+
+const CORE_SVG = `
+      <svg id="core-svg" class="core-svg" viewBox="0 0 100 100" role="img" aria-labelledby="core-svg-title">
+        <title id="core-svg-title">Core: concentric ring layers around the current state word</title>
+        <!-- Five independent ring layers, each its own transform, each its own angular speed. -->
+${RING_LAYERS.map((layer) => `        <g class="ring-layer" data-layer="${layer.id}" data-speed="${layer.speed}" style="--dash:${layer.dash ?? 'none'}">
+          <circle class="core-ring ${layer.id}" cx="50" cy="50" r="${layer.r}" stroke-dasharray="${layer.dash ?? 'none'}"/>
+        </g>`).join('\n')}
+        <!-- 72 ticks at distinct angles, drawn once and never re-laid-out. -->
+        <g class="tick-band" aria-hidden="true">
+        ${ticksSvg()}
+        </g>
+        <!-- The label ring. -->
+        <g class="label-ring" aria-hidden="true">
+        ${labelsSvg()}
+        </g>
+        <!-- The 20-block progress arc. -->
+        <g class="progress-arc" aria-hidden="true">
+        ${progressBlocksSvg()}
+        </g>
+        <!-- The centre glyph: a geometric mark, original, drawn from primitives. -->
+        <g class="core-glyph" aria-hidden="true">
+          <path d="M50 38 L60 50 L50 62 L40 50 Z"/>
+          <circle cx="50" cy="50" r="3.2"/>
+        </g>
+      </svg>`;
+
+export const SCENE_PAGE = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APEX</title>
+<link rel="stylesheet" href="/scene.css">
+</head>
+<body data-scene="new" data-core-state="initializing" data-mode="jarvis">
+<a class="skip-link" href="#main-content">Skip to content</a>
+<header class="scene-header" id="scene-header">
+  <span class="badge" id="owner-badge">owner</span>
+  <span class="clock" id="scene-clock" role="status" aria-live="off">--:--:--</span>
+  <span class="badge" id="scene-mode">JARVIS</span>
+  <span class="badge" id="scene-latch" data-latch="clear">LATCH: CLEAR</span>
+  <span class="badge" id="scene-daemon" data-daemon="stopped">daemon: not running</span>
+  <span class="badge" id="scene-status">status: reading</span>
+</header>
+<main id="main-content" class="scene-main">
+  <aside class="scene-rail left" aria-label="Missions">
+    <section class="module" id="module-missions">
+      <h2>Missions</h2>
+      <ul id="scene-missions" class="module-body"></ul>
+      <p class="module-empty" id="scene-missions-empty" hidden></p>
+    </section>
+    <section class="module" id="module-git">
+      <h2>Workspace</h2>
+      <ul id="scene-git" class="module-body"></ul>
+      <p class="module-empty" id="scene-git-empty" hidden></p>
+    </section>
+  </aside>
+  <section class="scene-core-region" id="core-region" aria-label="Core">
+    <div class="core-stage" id="core-stage">
+${CORE_SVG}
+    </div>
+    <p class="core-word" id="core-word" role="status" aria-live="polite">INITIALIZING</p>
+    <p class="core-sub" id="core-sub">reading the machine</p>
+  </section>
+  <aside class="scene-rail right" aria-label="Attention">
+    <section class="module" id="module-attention">
+      <h2>Attention</h2>
+      <ul id="scene-attention" class="module-body"></ul>
+      <p class="module-empty" id="scene-attention-empty" hidden></p>
+    </section>
+    <section class="module" id="module-sensors">
+      <h2>Sensors</h2>
+      <ul id="scene-sensors" class="module-body"></ul>
+      <p class="module-empty" id="scene-sensors-empty" hidden></p>
+    </section>
+  </aside>
+</main>
+<form class="scene-command" id="scene-command" autocomplete="off">
+  <label class="visually-hidden" for="scene-input">Command</label>
+  <input id="scene-input" name="command" type="text" placeholder="What do you need?" aria-describedby="scene-reply">
+  <button type="submit" id="scene-send">Send</button>
+  <p class="scene-reply" id="scene-reply" role="status" aria-live="polite"></p>
+</form>
+<script src="/scene.js" defer></script>
+</body>
+</html>
+`;
+
+export const SCENE_CSS = `/* STAGE A1 (2026-12-01): the new scene's stylesheet.
+   Geometry is stated in numbers because the gates measure numbers: a 48px header, a Core that is
+   min(60vh,42vw), and a main band with min-height:0 so its children can scroll inside it instead of
+   pushing the page taller. There is NO overflow:hidden on html or body - the page not scrolling is a
+   property to be measured, not a clamp applied to hide the measurement. */
+:root {
+  --ink: #e8eef7; --muted: #9fb0c6; --line: rgba(120, 170, 220, 0.22);
+  --cyan: #35d0ff; --amber: #ffb000; --red: #ff5a4d;
+  --bg: #04070d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); }
+body {
+  font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* The grid the charter asks for: faint blueprint lines behind everything, drawn with gradients so it
+     costs no elements and no image. */
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 64px 64px, 64px 64px;
+  background-position: -1px -1px, -1px -1px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.skip-link { position: absolute; left: -9999px; }
+.skip-link:focus { left: 8px; top: 8px; z-index: 99; background: var(--bg); padding: 4px 8px; }
+
+/* A1: one compact header row, 48px, must not wrap. */
+.scene-header {
+  display: flex; align-items: center; gap: .5rem; flex-wrap: nowrap;
+  height: 48px; min-height: 48px; max-height: 48px;
+  padding: 0 .75rem; border-bottom: 1px solid var(--line);
+  font-size: .72rem; overflow: hidden;
+}
+.scene-header .badge {
+  border: 1px solid var(--line); border-radius: 2px; padding: .1rem .45rem;
+  white-space: nowrap; color: var(--muted); letter-spacing: .06em;
+}
+#scene-clock { font-variant-numeric: tabular-nums; color: var(--ink); letter-spacing: .08em; }
+#owner-badge { color: var(--cyan); border-color: rgba(53, 208, 255, .4); }
+
+/* A1: the main band. min-height:0 is what lets the rails scroll inside themselves instead of making the
+   page taller - the single most important layout rule in this file. */
+.scene-main {
+  flex: 1 1 auto; min-height: 0;
+  display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr) minmax(180px, 1fr);
+  gap: .75rem; padding: .75rem; align-items: start;
+}
+
+/* A1: modules are borderless line-art, not cards. No border, no shadow, no background. This is exactly
+   what the "no card box around the Core" gate measures, applied to the neighbours as well. */
+.module { border: 0; background: transparent; box-shadow: none; min-height: 0; display: flex; flex-direction: column; max-height: 100%; }
+.module h2 {
+  margin: 0 0 .35rem; font-size: .68rem; letter-spacing: .18em; text-transform: uppercase;
+  color: var(--muted); font-weight: 600;
+}
+/* A1: panels scroll INSIDE. The A1 gate requires every overflow panel to declare a scroller and reach
+   its last child; this is that declaration. */
+.module-body { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; max-height: 46vh; }
+.module-body li { padding: .18rem 0; border-bottom: 1px solid rgba(120,170,220,.08); color: var(--muted); }
+.module-empty { margin: 0; color: var(--muted); font-style: italic; font-size: .72rem; }
+
+/* A1/A2: the Core region. No border, no shadow, no background - the containment and card-free gates
+   read this box and its ancestors. */
+.scene-core-region {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: 0; background: transparent; box-shadow: none;
+  min-width: 0; min-height: 0;
+}
+.core-stage {
+  width: min(60vh, 42vw); height: min(60vh, 42vw);
+  border: 0; background: transparent; box-shadow: none;
+  display: flex; align-items: center; justify-content: center;
+}
+.core-svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.core-ring { fill: none; stroke: var(--cyan); stroke-width: .45; opacity: .75; }
+.core-ring.outer { stroke-width: .7; opacity: .9; stroke-dasharray: var(--dash); }
+.core-ring.inner { opacity: .55; }
+.tick { stroke: rgba(150, 200, 240, .55); stroke-width: .28; }
+.tick.major { stroke: rgba(180, 225, 255, .9); stroke-width: .5; }
+.ring-label { fill: rgba(150, 190, 225, .6); font-size: 3px; text-anchor: middle; dominant-baseline: middle; letter-spacing: .1em; }
+.pblock { fill: none; stroke: rgba(120, 180, 225, .22); stroke-width: 1.1; }
+.pblock.on { stroke: var(--cyan); filter: drop-shadow(0 0 1.2px rgba(53,208,255,.8)); }
+.core-glyph path { fill: none; stroke: var(--cyan); stroke-width: .7; }
+.core-glyph circle { fill: var(--cyan); }
+.core-word {
+  margin: .5rem 0 0; font-size: 1.05rem; letter-spacing: .3em; text-transform: uppercase;
+  color: var(--ink); text-align: center;
+}
+.core-sub { margin: .1rem 0 0; color: var(--muted); font-size: .74rem; text-align: center; }
+body[data-core-state="degraded"] .core-word { color: var(--amber); }
+body[data-core-state="lockdown"] .core-word { color: var(--red); }
+
+/* A1: the docked command line. Docked at the bottom of the viewport, never scrolling away. */
+.scene-command {
+  flex: 0 0 auto; display: flex; gap: .5rem; align-items: center;
+  padding: .5rem .75rem; border-top: 1px solid var(--line); background: rgba(4, 7, 13, .92);
+}
+#scene-input {
+  flex: 1 1 auto; min-width: 0; background: rgba(10, 18, 30, .9); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 2px; padding: .42rem .6rem; font: inherit;
+}
+#scene-input::placeholder { color: var(--muted); }
+#scene-send {
+  background: transparent; color: var(--cyan); border: 1px solid rgba(53,208,255,.45);
+  border-radius: 2px; padding: .42rem .8rem; font: inherit; letter-spacing: .08em; cursor: pointer;
+}
+.scene-reply { flex: 0 1 auto; max-width: 40%; margin: 0; color: var(--muted); font-size: .74rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ring-layer { animation: none !important; }
+}
+`;
+
+export const SCENE_CLIENT = `'use strict';
+/* STAGE A1/A2 (2026-12-01): the new scene's client.
+   One requestAnimationFrame loop drives every ring. Nothing here rotates a ring with a CSS keyframe, so
+   the rotation is measurable by sampling transforms - which is what the acceptance walk does. */
+(function () {
+  var SCHEMA = '${SCENE_SCHEMA}';
+  var layers = Array.prototype.slice.call(document.querySelectorAll('.ring-layer'));
+  var blocks = Array.prototype.slice.call(document.querySelectorAll('.pblock'));
+  var wordEl = document.getElementById('core-word');
+  var subEl = document.getElementById('core-sub');
+  var body = document.body;
+
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // --- one rAF loop -------------------------------------------------------------------------------
+  var frames = 0;
+  var windowStart = 0;
+  var fps = null;
+  var stage = 0;              // 0 = full, 1..5 = step-down ladder
+  var lowFpsSince = 0;
+  var running = true;
+  var rafId = null;
+  var angles = layers.map(function () { return 0; });
+
+  // How much of the detail each stage keeps. Stage 5 is static: angle stops advancing.
+  var STAGE_FACTOR = [1, 0.85, 0.6, 0.35, 0.15, 0];
+
+  function frame(now) {
+    if (!running) { rafId = null; return; }
+    if (!windowStart) windowStart = now;
+    frames += 1;
+    var elapsed = now - windowStart;
+    if (elapsed >= 1000) {
+      fps = Math.round((frames * 1000) / elapsed);
+      window.__apexFps = fps;
+      frames = 0;
+      windowStart = now;
+      // 5-stage step-down: fps under 30 sustained for 2 s drops one stage.
+      if (fps < 30) {
+        if (!lowFpsSince) lowFpsSince = now;
+        else if (now - lowFpsSince > 2000 && stage < 5) {
+          stage += 1;
+          lowFpsSince = 0;
+          document.documentElement.setAttribute('data-core-stage', String(stage));
+        }
+      } else {
+        lowFpsSince = 0;
+      }
+    }
+    if (!reduced) {
+      var dt = elapsed > 0 ? 1 / Math.max(fps || 60, 1) : 0;
+      for (var i = 0; i < layers.length; i += 1) {
+        var speed = parseFloat(layers[i].getAttribute('data-speed')) || 0;
+        angles[i] += speed * dt * STAGE_FACTOR[stage];
+        layers[i].setAttribute('transform', 'rotate(' + angles[i].toFixed(2) + ' 50 50)');
+      }
+    }
+    schedule();
+  }
+
+  // Pause when the tab is hidden: a background tab must not burn a frame budget it cannot show.
+  // ONE scheduler, one loop. There is exactly one place that arms the callback, so a second chain
+  // cannot start even if start() is called twice - the guard is structural, not conditional.
+  function schedule() { rafId = window.requestAnimationFrame(frame); }
+  function start() { if (running) return; running = true; windowStart = 0; frames = 0; schedule(); }
+  function stop() { running = false; if (rafId !== null) { window.cancelAnimationFrame(rafId); rafId = null; } }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) stop(); else start();
+  });
+  schedule();
+
+  // Expose the loop's own numbers so the walk can read them rather than infer them.
+  window.__apexScene = {
+    schema: SCHEMA,
+    readFps: function () { return fps; },
+    ringCount: function () { return layers.length; },
+    tickCount: function () { return document.querySelectorAll('.tick').length; },
+    blockCount: function () { return blocks.length; },
+    stage: function () { return stage; },
+    angles: function () { return angles.slice(); },
+    reducedMotion: reduced,
+  };
+
+  // --- progress -------------------------------------------------------------------------------
+  // Bound to a real value or absent. "n/a" is rendered as an empty arc plus a stated reason, never as a
+  // plausible-looking number.
+  function setProgress(value) {
+    var filled = value === null || value === undefined ? 0 : Math.round(value * blocks.length);
+    for (var i = 0; i < blocks.length; i += 1) {
+      if (i < filled) blocks[i].classList.add('on'); else blocks[i].classList.remove('on');
+    }
+    document.documentElement.setAttribute('data-progress',
+      value === null || value === undefined ? 'n/a' : String(value));
+    return filled;
+  }
+  window.__apexScene.setProgress = setProgress;
+  setProgress(null);
+
+  // --- the state word -------------------------------------------------------------------------
+  var ORDER = ['INITIALIZING', 'LOCKDOWN', 'DEGRADED', 'EXECUTING', 'THINKING', 'AWAITING APPROVAL', 'IDLE'];
+  function setState(word, reason) {
+    var next = ORDER.indexOf(word) >= 0 ? word : 'DEGRADED';
+    wordEl.textContent = next;
+    subEl.textContent = reason || '';
+    body.setAttribute('data-core-state', next.toLowerCase().replace(/ /g, '-'));
+    return next;
+  }
+  window.__apexScene.setState = setState;
+
+  // --- the clock ------------------------------------------------------------------------------
+  var clockEl = document.getElementById('scene-clock');
+  function tickClock() {
+    var now = new Date();
+    clockEl.textContent = now.toLocaleTimeString([], { hour12: false });
+  }
+  tickClock();
+  window.setInterval(tickClock, 1000);
+
+  // --- modules --------------------------------------------------------------------------------
+  // Every module is bound to a real read. A module with no data collapses to one muted line that NAMES
+  // its source, so an empty area is never a blank box pretending to be a gauge.
+  function fillList(listId, emptyId, sourceName, items) {
+    var list = document.getElementById(listId);
+    var empty = document.getElementById(emptyId);
+    if (!list || !empty) return 0;
+    while (list.firstChild) list.removeChild(list.firstChild);
+    if (!items || items.length === 0) {
+      list.hidden = true;
+      empty.hidden = false;
+      empty.textContent = 'no data — ' + sourceName;
+      return 0;
+    }
+    list.hidden = false;
+    empty.hidden = true;
+    items.forEach(function (item) {
+      var li = document.createElement('li');
+      // Set as text, never parsed as markup: a read value is data, not HTML.
+      li.textContent = item;
+      list.appendChild(li);
+    });
+    return items.length;
+  }
+  window.__apexScene.fillList = fillList;
+
+  // --- the command line -------------------------------------------------------------------------
+  var form = document.getElementById('scene-command');
+  var input = document.getElementById('scene-input');
+  var reply = document.getElementById('scene-reply');
+  var typing = null;
+
+  // Typewriter effect. Completes INSTANTLY on Enter or click, and instantly under reduced motion - a
+  // reply must never be withheld by an animation when the owner asked for it.
+  function typeReply(text) {
+    if (typing) { window.clearInterval(typing); typing = null; }
+    if (reduced) { reply.textContent = text; return; }
+    var index = 0;
+    reply.textContent = '';
+    typing = window.setInterval(function () {
+      index += 1;
+      reply.textContent = text.slice(0, index);
+      if (index >= text.length) { window.clearInterval(typing); typing = null; }
+    }, 18);
+  }
+  function finishReply() {
+    if (typing) { window.clearInterval(typing); typing = null; }
+  }
+  window.__apexScene.typeReply = typeReply;
+  window.__apexScene.finishReply = finishReply;
+
+  if (form) {
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var value = (input.value || '').trim();
+      if (!value) return;
+      finishReply();
+      typeReply('not dispatched: Stage A does not route commands yet');
+      input.value = '';
+    });
+  }
+
+  // --- initial paint ---------------------------------------------------------------------------
+  setState('INITIALIZING', 'reading the machine');
+  fillList('scene-missions', 'scene-missions-empty', '/api/missions', []);
+  fillList('scene-git', 'scene-git-empty', '/api/git/status', []);
+  fillList('scene-attention', 'scene-attention-empty', '/api/briefing', []);
+  fillList('scene-sensors', 'scene-sensors-empty', '/api/state', []);
+})();
+`;
