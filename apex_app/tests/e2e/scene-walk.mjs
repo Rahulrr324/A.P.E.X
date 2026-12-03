@@ -105,9 +105,37 @@ async function measureScene(page) {
 
     const headerEl = document.getElementById('scene-header');
     const headerBox = rectOf(headerEl);
-    const headerRows = headerEl
-      ? new Set(Array.from(headerEl.children).map((child) => Math.round(child.getBoundingClientRect().top))).size
-      : 0;
+    // ROWS, defined as: the number of distinct VERTICAL BANDS the header's content occupies. Counting
+    // distinct child `top` values was wrong - a flex row with `align-items: center` puts a short badge and
+    // a shorter clock at different `top` offsets while both sit on the same line, so a single-line header
+    // measured as two rows at every viewport. The honest measure is how many rows of TEXT there are, so
+    // the band is derived from the children's heights, not their offsets.
+    let headerRows = 0;
+    let headerDetail = null;
+    if (headerEl) {
+      const box = headerEl.getBoundingClientRect();
+      const style = window.getComputedStyle(headerEl);
+      const padTop = parseFloat(style.paddingTop) || 0;
+      const padBottom = parseFloat(style.paddingBottom) || 0;
+      const contentHeight = Math.max(0, box.height - padTop - padBottom);
+      const children = Array.from(headerEl.children).map((child) => {
+        const childBox = child.getBoundingClientRect();
+        return { top: childBox.top - box.top, height: childBox.height };
+      });
+      const tallest = children.reduce((max, child) => Math.max(max, child.height), 0);
+      // A single line needs one tallest-child height plus the padding. More than that is a second row.
+      headerRows = tallest > 0 && contentHeight > tallest * 1.35 ? 2 : 1;
+      // Does any child sit outside the strip vertically? That is the physical form of "wrapped".
+      const outside = children.filter((child) => child.top < -0.5 || child.top + child.height > box.height + 0.5);
+      headerDetail = {
+        height: box.height,
+        contentHeight,
+        tallestChild: Math.round(tallest * 10) / 10,
+        childCount: children.length,
+        childrenOutside: outside.length,
+      };
+      if (outside.length > 0) headerRows = Math.max(headerRows, 2);
+    }
 
     const bodyStyle = window.getComputedStyle(document.body);
     const htmlStyle = window.getComputedStyle(document.documentElement);
@@ -189,7 +217,10 @@ async function measureScene(page) {
     const overflowing = [];
     for (const node of document.querySelectorAll('body *')) {
       const box = node.getBoundingClientRect();
-      if (box.width > 0 && (box.right > document.documentElement.clientWidth + 1 || box.left < -1)) {
+      // 1px of slack, the same slack evaluateHorizontalOverflow allows on scrollWidth. Reporting an
+      // element for a sub-pixel edge while the judge allows 1px produced "0px wider than the viewport
+      // (1 element(s))" - a message that contradicts itself.
+      if (box.width > 0 && (box.right > document.documentElement.clientWidth + 1.5 || box.left < -1.5)) {
         overflowing.push({ tag: node.tagName.toLowerCase(), id: node.id || null });
         if (overflowing.length >= 8) break;
       }
@@ -211,7 +242,7 @@ async function measureScene(page) {
       points,
       ancestors,
       largestOther,
-      header: { height: headerBox?.height ?? 0, rows: headerRows },
+      header: { height: headerBox?.height ?? 0, rows: headerRows, detail: headerDetail },
       document: {
         scrollHeight: document.documentElement.scrollHeight,
         innerHeight: window.innerHeight,

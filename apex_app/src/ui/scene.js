@@ -227,8 +227,20 @@ body {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
 }
-.skip-link { position: absolute; left: -9999px; }
-.skip-link:focus { left: 8px; top: 8px; z-index: 99; background: var(--bg); padding: 4px 8px; }
+.skip-link {
+  /* Visually hidden IN PLACE, not parked off-screen. A negative left offset of 9999px puts a real
+     element 9,999px to the left of the page, which is horizontal overflow - the walk measured exactly
+     that, and it is the most common way a page that looks fine still has a scrollbar. */
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.skip-link:focus {
+  position: fixed; left: 8px; top: 8px; z-index: 99;
+  width: auto; height: auto; margin: 0; padding: 4px 8px;
+  clip-path: none; overflow: visible;
+  background: var(--bg); color: var(--ink);
+  border: 1px solid rgba(53, 208, 255, .6);
+}
 
 /* A1: one compact header row, 48px, must not wrap. */
 .scene-header {

@@ -17,6 +17,11 @@
  * row from the t46 summary; returning `undefined` means "the walk did not measure this", which becomes a
  * FAIL with an explicit reason rather than a skip.
  */
+// `path` was never imported here. The shadowing parameter made it resolve to the caller's argument, so
+// the missing import was invisible until the parameter was renamed - and then the walk recorded the
+// failure as "path is not defined", a fact about the writer that looked like a fact about the run.
+import path from 'node:path';
+
 const ROWS = [
   {
     name: 'interactive_visible',

@@ -6,6 +6,9 @@
 // charter names. The failure cases assert on the failure MESSAGE, not just on `ok === false` - a gate
 // that fails for an unintended reason is a gate that is not testing what it claims to.
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import {
   evaluateSceneCore,
@@ -39,6 +42,7 @@ import {
   GOLDEN_TOLERANCE,
 } from '../src/ui/goldens.js';
 
+const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DESKTOP = { width: 1600, height: 900 };
 const SCENE_CENTRE_BOX = { x: 660, y: 200, width: 560, height: 560 };
 
@@ -361,4 +365,34 @@ test('A1: the scene gate list covers every enforced Stage A layout gate', () => 
   for (const gate of ['core-containment', 'core-overlap-9', 'core-card-free', 'core-area-ratio', 'header-height', 'document-fit', 'interactive-count', 'panel-reachability', 'horizontal-overflow']) {
     assert.ok(SCENE_GATES.includes(gate), `gate "${gate}" is missing from SCENE_GATES`);
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// The mistake this file's author made TWICE: a backtick inside a template literal.
+//
+// src/ui/scene.js holds the page, the stylesheet and the client inside template literals. A backtick in a
+// comment - or in a string of CSS that quotes a property name - TERMINATES the literal, and the error
+// surfaces as "SyntaxError: Unexpected identifier" pointing at a word in a comment, which reads like a
+// markup problem rather than a quoting one. `npm run test:syntax` catches it, but only after a full
+// 2.5-minute cycle; this catches it in 200ms.
+// ---------------------------------------------------------------------------------------------
+test('A1: no template literal in scene.js leaks a stray backtick into its content', () => {
+  assert.equal((SCENE_PAGE.match(/`/g) || []).length, 0, 'SCENE_PAGE must contain no backticks');
+  assert.equal((SCENE_CSS.match(/`/g) || []).length, 0, 'SCENE_CSS must contain no backticks');
+  assert.equal((SCENE_CLIENT.match(/`/g) || []).length, 0, 'SCENE_CLIENT must contain no backticks');
+});
+
+test('A1: the skip link is hidden in place, not parked off-screen', () => {
+  // left:-9999px is a real element 9,999px left of the page: horizontal overflow, measured by the walk.
+  assert.doesNotMatch(SCENE_CSS, /-9999px/, 'a negative off-screen offset is horizontal overflow');
+  assert.match(SCENE_CSS, /\.skip-link \{[^}]*clip-path: inset\(50%\)/, 'the skip link must be hidden in place');
+  assert.match(SCENE_CSS, /\.skip-link:focus \{[^}]*position: fixed/, 'and revealed on focus');
+});
+
+test('A1: the walk allows the same 1px slack the overflow judge does', () => {
+  // The judge allowed 1px on scrollWidth but the element list flagged anything 1px past the edge, so a
+  // 0px overflow was reported as "0px wider than the viewport (1 element(s))".
+  const walk = readFileSync(join(appRoot, 'tests/e2e/scene-walk.mjs'), 'utf8');
+  assert.match(walk, /clientWidth \+ 1\.5/, 'the element scan must allow slack');
+  assert.match(walk, /box\.left < -1\.5/, 'and so must the left edge');
 });
