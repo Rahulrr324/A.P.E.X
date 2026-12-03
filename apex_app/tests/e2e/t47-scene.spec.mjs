@@ -84,6 +84,7 @@ let walked = null;
 async function walk() {
   if (walked) return walked;
   const token = new URL(baseUrl).searchParams.get('token') ?? '';
+  try {
   walked = await walkScene({
     baseUrl: baseUrl.replace(/\?.*$/, ''),
     token,
@@ -96,6 +97,15 @@ async function walk() {
     fs: null,
     screenshots: false,
   });
+  } catch (error) {
+    // A walk that could not run is NOT DELIVERED, and it is recorded in those terms rather than thrown
+    // out of the first test and leaving the other eight with a secondary error that names the wrong thing.
+    run.walkError = String(error?.message ?? error);
+    run.failures = [`the scene walk could not run: ${run.walkError}`];
+    writeSummary();
+    walked = { ok: false, rows: [], failures: run.failures, run: { viewports: [], failures: run.failures } };
+    return walked;
+  }
   run.viewports = walked.rows;
   run.failures = walked.failures;
   try {
@@ -115,6 +125,7 @@ async function walk() {
 
 test('A1 scene: the gate list is complete and every gate is judged', async () => {
   const result = await walk();
+  expect(run.walkError ?? null, `the scene walk must actually run: ${run.walkError ?? ''}`).toBeNull();
   for (const gate of SCENE_GATES) {
     expect(SCENE_GATES.includes(gate), `gate ${gate} must be in the registry`).toBe(true);
   }
