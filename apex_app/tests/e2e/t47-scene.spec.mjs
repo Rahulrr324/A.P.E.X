@@ -243,31 +243,46 @@ test('A1 scene: the Core is painted, labelled with a state word, and its loop is
 
 test('A1/A6 scene: the walk produced a measurements file with provenance', async () => {
   await walk();
-  // Read it back: a writer that throws internally and is never read is a writer that does not work.
-  expect(run.measurementsError, `the measurements file could not be written: ${run.measurementsError}`).toBeNull();
-  expect(run.measurementsBytes ?? 0, 'the file must have content').toBeGreaterThan(0);
-  // The header must describe THIS run. The committed Stage 0 copy began "# STAGE A - ..." with head
-  // 9333307, and a previous version of this test passed against it because the walk never overwrote it.
-  expect(run.measurementsFirstLine, `the file begins: ${run.measurementsFirstLine}`)
-    .toMatch(/^# STAGE A \(scene\)/);
-  expect(run.measurementsHead, 'the header must name the head this run measured').toBeTruthy();
-  expect(run.measurementsRunId, 'the header must name the CI run').toBeTruthy();
-  // And it must not be the stale file: the head in the header must be this run's head, or "unknown" on a
-  // local run where no head was supplied.
+  // EVERY check is collected and reported together. The previous version of this test asserted them one
+  // at a time and failed in 7ms with a message that identified none of them; the fix for that is not a
+  // better guess, it is a test that prints its own working.
+  const checks = [];
+  const check = (name, ok, detail) => checks.push({ name, ok: ok === true, detail: String(detail) });
+
+  check('the walk ran', !run.walkError, run.walkError ?? 'no error');
+  check('no write error', !run.measurementsError, run.measurementsError ?? 'none');
+  check('the file has content', (run.measurementsBytes ?? 0) > 0, `${run.measurementsBytes ?? 0} bytes`);
+  check('the file begins with the scene header', /^# STAGE A \(scene\)/.test(String(run.measurementsFirstLine ?? '')),
+    String(run.measurementsFirstLine ?? '(missing)'));
+  check('the header names the head', !!run.measurementsHead, String(run.measurementsHead ?? '(missing)'));
+  check('the header names the run', !!run.measurementsRunId, String(run.measurementsRunId ?? '(missing)'));
   if (run.head !== 'unknown') {
-    expect(run.measurementsHead).toBe(run.head);
+    check('the head in the header is this run\'s head', run.measurementsHead === run.head,
+      `header ${run.measurementsHead} vs run ${run.head}`);
   }
-  // Every scene gate must appear, with a verdict - a gate row that is absent is NOT DELIVERED.
-  const text = readFileSyncSync(measurementsPath, 'utf8');
-  for (const name of [
+
+  // Every scene gate must appear with a verdict. A row that is absent is NOT DELIVERED.
+  let text = '';
+  try {
+    text = readFileSyncSync(measurementsPath, 'utf8');
+  } catch (error) {
+    check('the file is readable', false, error.message);
+  }
+  const GATES = [
     'scene_core_inside_8px', 'scene_core_overlap_points', 'scene_core_card_free', 'scene_core_area_ratio',
     'scene_header_height_px', 'scene_document_clamp', 'scene_interactive_visible',
     'scene_panel_reachability', 'scene_horizontal_overflow_px', 'scene_ring_layers', 'scene_ticks',
     'scene_progress_blocks', 'scene_fps', 'scene_state_word',
-  ]) {
-    expect(text, `gate row ${name} must be in the measurements file`).toMatch(new RegExp(`^${name} \\|`, 'm'));
-  }
-  // And no row may say "not measured": for the scene every gate above is measured by construction.
+  ];
+  const missing = GATES.filter((name) => !new RegExp(`^${name} \\|`, 'm').test(text));
+  check('every scene gate row is present', missing.length === 0, missing.join(', ') || 'all 14 present');
   const notMeasured = text.split('\n').filter((line) => /^scene_/.test(line) && /\| not measured \|/.test(line));
-  expect(notMeasured, `these scene gates were not measured: ${notMeasured.join(' ; ')}`).toEqual([]);
+  check('no scene gate reads "not measured"', notMeasured.length === 0, notMeasured.join(' ; ') || 'none');
+
+  const failed = checks.filter((entry) => !entry.ok);
+  // One assertion, carrying every check. A red run names the thing that is wrong.
+  expect(
+    failed,
+    `measurements provenance: ${checks.map((entry) => `${entry.ok ? 'ok' : 'FAIL'} ${entry.name} (${entry.detail})`).join(' ~ ')}`,
+  ).toEqual([]);
 });

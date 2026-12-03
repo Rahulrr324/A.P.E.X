@@ -1,66 +1,31 @@
-# STAGE A — MEASUREMENTS (generated from the run, never hand-typed)
-# head 9333307
-# ci_run 47027423311
-# timestamp 2026-12-03T04:11:24.615Z
+# STAGE A (scene) — MEASUREMENTS (generated from the run, never hand-typed)
+# head localhead
+# ci_run local
+# timestamp 2026-12-03T10:57:42.232Z
 # generator src: tests/e2e/measurements.mjs — any hand edit to this file is a violation
 # format: name | viewport | mode | value | threshold | PASS/FAIL | selector
 # a missing measurement is a FAIL, not a skip
 
-interactive_visible | desktop | classic | 22 (over by 7) | <=15 | FAIL | button,select,input,textarea,a,summary,details (visible per F-03)
-interactive_visible | laptop | classic | 21 (over by 6) | <=15 | FAIL | button,select,input,textarea,a,summary,details (visible per F-03)
-interactive_visible | phone | classic | 21 (over by 6) | <=15 | FAIL | button,select,input,textarea,a,summary,details (visible per F-03)
-core_diameter_px | desktop | classic | 544 (expected 468) | min(52vh,38vw) +-12% | PASS | #core-reticle
-core_diameter_px | laptop | classic | 425 (expected 374) | min(52vh,38vw) +-12% | PASS | #core-reticle
-core_diameter_px | phone | classic | 351 (expected 148) | min(52vh,38vw) +-12% | PASS | #core-reticle
-core_diameter_ratio | desktop | classic | 1.162 (ratio of painted diameter to min(52vh,38vw)) | recorded | PASS | #core-reticle
-core_diameter_ratio | laptop | classic | 1.135 (ratio of painted diameter to min(52vh,38vw)) | recorded | PASS | #core-reticle
-core_diameter_ratio | phone | classic | 2.368 (ratio of painted diameter to min(52vh,38vw)) | recorded | PASS | #core-reticle
-core_area_ratio | desktop | classic | 0.811 (vs a panel) | >=1.0 | FAIL | #core-reticle vs largest other
-core_area_ratio | laptop | classic | 0.751 (vs a panel) | >=1.0 | FAIL | #core-reticle vs largest other
-core_area_ratio | phone | classic | 0.552 (vs a panel) | >=1.0 | FAIL | #core-reticle vs largest other
-core_containment_8px | desktop | classic | not measured | inside viewport - 8px | FAIL | #core-reticle box
-core_containment_8px | laptop | classic | not measured | inside viewport - 8px | FAIL | #core-reticle box
-core_containment_8px | phone | classic | not measured | inside viewport - 8px | FAIL | #core-reticle box
-core_overlap_points | desktop | classic | not measured | 9/9 hit the Core | FAIL | elementFromPoint 3x3
-core_overlap_points | laptop | classic | not measured | 9/9 hit the Core | FAIL | elementFromPoint 3x3
-core_overlap_points | phone | classic | not measured | 9/9 hit the Core | FAIL | elementFromPoint 3x3
-core_card_free | desktop | classic | not measured | no border/shadow/background ancestor | FAIL | ancestor chain to scene root
-core_card_free | laptop | classic | not measured | no border/shadow/background ancestor | FAIL | ancestor chain to scene root
-core_card_free | phone | classic | not measured | no border/shadow/background ancestor | FAIL | ancestor chain to scene root
-header_height_px | desktop | classic | 64 (rows 1) | <=48 desktop / <=44 phone | FAIL | .topbar
-header_height_px | laptop | classic | 64 (rows 1) | <=48 desktop / <=44 phone | FAIL | .topbar
-header_height_px | phone | classic | 56 (rows 1) | <=48 desktop / <=44 phone | FAIL | .topbar
-clipped_visible_elements | desktop | classic | 80 (80 visible element(s) painted outside a box that cannot scroll to them) | 0 | FAIL | .deck .panel *
-clipped_visible_elements | laptop | classic | 96 (96 clipped) | 0 | FAIL | .deck .panel *
-clipped_visible_elements | phone | classic | 16 (16 clipped) | 0 | FAIL | .deck .panel *
-body_clamped | desktop | classic | true (overflow:hidden on body hides overflow) | false | FAIL | body
-body_clamped | laptop | classic | true (overflow:hidden on body hides overflow) | false | FAIL | body
-body_clamped | phone | classic | true (overflow:hidden on body hides overflow) | false | FAIL | body
-document_scrolls | desktop | classic | false | false | PASS | documentElement
-document_scrolls | laptop | classic | false | false | PASS | documentElement
-document_scrolls | phone | classic | false | false | PASS | documentElement
-horizontal_overflow_px | desktop | classic | 0 | 0 | PASS | documentElement
-horizontal_overflow_px | laptop | classic | 0 | 0 | PASS | documentElement
-horizontal_overflow_px | phone | classic | 0 | 0 | PASS | documentElement
-contrast_minimum | desktop | classic | 6.77 (at #briefing-status) | >=4.5 | PASS | worst sampled run
-contrast_minimum | laptop | classic | 6.77 (at #briefing-status) | >=4.5 | PASS | worst sampled run
-contrast_minimum | phone | classic | 6.77 (at #briefing-status) | >=4.5 | PASS | worst sampled run
-panel_reachability_failures | desktop | classic | 5 | 0 | FAIL | .deck .panel, .deck .rail
-panel_reachability_failures | laptop | classic | 7 | 0 | FAIL | .deck .panel, .deck .rail
-panel_reachability_failures | phone | classic | 1 | 0 | FAIL | .deck .panel, .deck .rail
-console_errors | all | all | 0 | 0 | PASS | page console
-page_errors | all | all | 0 | 0 | PASS | pageerror
-failed_requests | all | all | 0 | 0 | PASS | requestfailed
-gates_passed | all | all | 1/1 | all judged gates | PASS | summary.gatesJudged
+scene_core_inside_8px | desktop | scene | inside (box 540px) | inside viewport with an 8px margin | PASS | #core-stage box
+scene_core_overlap_points | desktop | scene | 9/9 | 9/9 points hit the Core | PASS | document.elementFromPoint 3x3
+scene_core_card_free | desktop | scene | 4 | no border, shadow or fill on any ancestor below body | PASS | #core-stage ancestor chain
+scene_core_area_ratio | desktop | scene | 12.346 (vs x) | >=1.0 against the largest other box | PASS | #core-stage vs largest other
+scene_header_height_px | desktop | scene | 48 (max 48px, 1 row(s)) | <=48 desktop / <=44 phone | PASS | #scene-header
+scene_document_clamp | desktop | scene | body=visible html=visible | body and html overflow-y must not be hidden or clip | PASS | body, documentElement
+scene_document_fit | desktop | scene | 0 (clipped element count) | does not scroll, nothing clipped | PASS | documentElement
+scene_interactive_visible | desktop | scene | 3 total / 1 rail (caps 15 / 12) | <=15 total, <=12 in the nav rail | PASS | button,select,input,textarea,a[href],summary,details (visible per F-03)
+scene_panel_reachability | desktop | scene | 2 | every overflowing panel has its own working scroller | PASS | .module-body
+scene_horizontal_overflow_px | desktop | scene | 0 | 0 | PASS | documentElement
+scene_ring_layers | desktop | scene | 5 | >=5 | PASS | .ring-layer
+scene_ticks | desktop | scene | 72 | >=60 at distinct angles | PASS | .tick
+scene_progress_blocks | desktop | scene | 20 | >=20 | PASS | .pblock
+scene_fps | desktop | scene | 62 | >=40 (measured by the page's own loop) | PASS | window.__apexFps
+scene_state_word | desktop | scene | INITIALIZING | one of the seven | PASS | #core-word
 
 ## Provenance
-head 9333307
-ci_run 47027423311
-timestamp 2026-12-03T04:11:24.615Z
-viewports_measured 3
-screenshots 11
-last_phase complete
-
-## DEMONSTRATION (not a gate, not a failure)
-dirty_workspace_budget_old | all | all | used=1 remaining=2 | remaining===3 (the OLD assertion) | DEMONSTRATION: reproduces CI 46606215186 | npm test
-dirty_workspace_budget_new | all | all | remaining+used===limit | identity | PASS | tests/stage0-hermetic-workspace.test.js
+head localhead
+ci_run local
+timestamp 2026-12-03T10:57:42.232Z
+viewports_measured 1
+screenshots 0
+last_phase unknown
