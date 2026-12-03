@@ -14,6 +14,9 @@ import assert from 'node:assert/strict';
 
 import {
   T46_TARGETS,
+  CORE_SAFE_MARGIN_PX,
+  evaluateCoreContainment,
+  evaluateCoreCardFree,
   expectedCoreDiameter,
   evaluateCoreSize,
   evaluateInteractiveCount,
@@ -88,27 +91,32 @@ test('a panel that fits PASSES even with no scroller', () => {
   assert.equal(verdict.reason, 'fits');
 });
 
-test('painted overflow with NO reachable scroller FAILS', () => {
-  // Content is painted past the box (overflow-y:visible) and nothing can scroll to it - it is painted
-  // over whatever is underneath. This is unreachable.
+test('painted overflow with NO scroller on the panel FAILS', () => {
+  // Stage 0 / F-02: the charter's rule is that a panel's own overflow is reachable ONLY through its own
+  // declared scroller. Painted overflow is therefore a failure even when something above it scrolls.
   const verdict = evaluatePanelReachability({
     label: 'attention', clientHeight: 120, scrollHeight: 300, overflowY: 'visible',
-    scrollingAncestor: false,
   });
   assert.equal(verdict.ok, false);
-  assert.match(verdict.reason, /nothing can scroll to it/);
+  assert.match(verdict.reason, /which cannot scroll/);
 });
 
-test("painted overflow inside a scrolling ancestor PASSES — the real deck's rail-and-panel shape", () => {
-  // Measured on the real deck at 1600x900: the rail scrolls as a column and its panels are plain blocks
-  // inside it (Sentinel 718px, Briefings 818px in a 170px box). Calling that unreachable was the rule
-  // being wrong, not the layout. This test pins the distinction so it cannot silently invert again.
+test('the rail-and-panel shape now FAILS — the "|| scrollingAncestor" rescue is deleted', () => {
+  // This test asserted the OPPOSITE before Stage 0, and the reversal is deliberate and ledged.
+  //
+  // The deck's real shape at 1600x900: the rail scrolls as a column, and its panels are plain blocks
+  // inside it (measured: Briefings 818px in a 170px box). My earlier rule passed that on the theory
+  // that the rail reaches it. The charter's rule requires the PANEL to prove reachability of its own
+  // overflow, and `scrollingAncestor` is retained only as a reported fact, never as an excuse.
+  //
+  // The consequence is the intended one: Stage A's panel layout must move to per-panel scrollers.
   const verdict = evaluatePanelReachability({
     label: 'Briefings', clientHeight: 170, scrollHeight: 818, overflowY: 'visible',
     scrollingAncestor: true,
   });
-  assert.equal(verdict.ok, true);
-  assert.match(verdict.reason, /scrolling ancestor reaches it/);
+  assert.equal(verdict.ok, false, 'a scrolling ancestor no longer rescues a panel that cannot scroll itself');
+  assert.equal(verdict.scrollingAncestor, true, 'the fact is still reported');
+  assert.match(verdict.reason, /which cannot scroll/);
 });
 
 test('a CLIPPING box is never rescued by a scrolling ancestor — the F-02 defect', () => {
@@ -154,22 +162,28 @@ test('15 visible controls pass; 16 do not — the boundary is exact', () => {
   assert.equal(T46_TARGETS.interactiveMax, 15, 'the ceiling is the addendum item 4 figure');
 });
 
-test('controls that are not really on screen are not counted — and hiding them is not how the gate passes', () => {
-  // The distinction matters: the gate counts what is PAINTED. A zero-size, display-none, hidden or
-  // disabled control is not something the owner can click, so it does not count. A control that is
-  // merely small still counts.
+test('the charter visibility predicate excludes all five hidden shapes and counts what is reachable', () => {
+  // "visible = non-zero box, in viewport or inside a working scroller, not display:none/visibility:hidden/
+  //  aria-hidden/pointer-events:none"
   const nodes = [
-    { tag: 'button', id: 'painted', visible: true, width: 40, height: 20 },
-    { tag: 'button', id: 'zero', visible: true, width: 0, height: 0 },
-    { tag: 'button', id: 'display-none', visible: false, width: 40, height: 20 },
-    { tag: 'button', id: 'disabled', visible: true, width: 40, height: 20, disabled: true },
-    { tag: 'a', id: 'no-href', visible: true, width: 40, height: 20, href: false },
-    { tag: 'a', id: 'has-href', visible: true, width: 40, height: 20, href: true },
-    { tag: 'select', id: 'a-select', visible: true, width: 40, height: 20 },
-    { tag: 'div', id: 'not-a-control', visible: true, width: 900, height: 400 },
+    { tag: 'button', id: 'painted', width: 40, height: 20, inViewport: true },
+    { tag: 'button', id: 'zero', width: 0, height: 0, inViewport: true },
+    { tag: 'button', id: 'display-none', width: 40, height: 20, displayNone: true, inViewport: true },
+    { tag: 'button', id: 'visibility-hidden', width: 40, height: 20, visibilityHidden: true, inViewport: true },
+    { tag: 'button', id: 'aria-hidden', width: 40, height: 20, ariaHidden: true, inViewport: true },
+    { tag: 'button', id: 'no-pointer', width: 40, height: 20, pointerEventsNone: true, inViewport: true },
+    { tag: 'button', id: 'scrolled-away', width: 40, height: 20, inViewport: false },
+    { tag: 'button', id: 'in-scroller', width: 40, height: 20, inViewport: false, reachedByScroller: true },
+    { tag: 'button', id: 'disabled', width: 40, height: 20, disabled: true, inViewport: true },
+    { tag: 'a', id: 'no-href', width: 40, height: 20, href: false, inViewport: true },
+    { tag: 'a', id: 'has-href', width: 40, height: 20, href: true, inViewport: true },
+    { tag: 'select', id: 'a-select', width: 40, height: 20, inViewport: true },
+    { tag: 'div', id: 'not-a-control', width: 900, height: 400, inViewport: true },
   ];
   const counted = countVisibleInteractive(nodes).counted.map((node) => node.id);
-  assert.deepEqual(counted, ['painted', 'has-href', 'a-select']);
+  // 4 countable: painted, in-scroller (reachable via a working scroller), has-href, a-select.
+  // Every hidden shape is excluded, and so is a control scrolled away with no scroller to return it.
+  assert.deepEqual(counted, ['painted', 'in-scroller', 'has-href', 'a-select']);
 });
 
 test('the gate names the controls when it fails, so the report can say which', () => {
@@ -370,4 +384,110 @@ test('summaryFor carries Core diameter, area ratio, interactive count, clamp sta
   assert.equal(summary.contrastSelector, '#briefing-status');
   assert.equal(summary.coreDiameter, 240);
   assert.equal(summary.coreDiameterRatio, Number((240 / 468).toFixed(3)));
+});
+
+// ---------------------------------------------------------------------------------------------------
+// STAGE 0 item 0.5 — the two broken fixtures the charter names for F-04 that had no proof:
+// a Core OVERLAPPED by a card, and a Core whose ancestor is a card.
+// ---------------------------------------------------------------------------------------------------
+
+test('FIXTURE: a Core overlapped by a card FAILS the 9-point elementFromPoint test', () => {
+  // Nine points sampled across the Core's box; a card covers three of them. The Core is fully inside the
+  // viewport, so containment passes and ONLY the overlap is wrong - which is what makes this a precise
+  // fixture rather than a general one.
+  const points = [true, true, true, false, false, false, true, true, true];
+  const verdict = evaluateCoreContainment({
+    box: { x: 700, y: 250, width: 400, height: 400 },
+    viewport: { width: 1600, height: 900 },
+    points,
+  });
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.inside, true, 'the box IS inside the viewport; the failure must be the overlap');
+  assert.equal(verdict.pointsHit, 6);
+  assert.ok(verdict.failures.some((line) => /3 of 9 points across the Core are covered/.test(line)));
+});
+
+test('the overlap test requires all 9 points to be sampled, not fewer', () => {
+  const verdict = evaluateCoreContainment({
+    box: { x: 700, y: 250, width: 400, height: 400 },
+    viewport: { width: 1600, height: 900 },
+    points: [true, true, true],
+  });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.failures.some((line) => /must sample exactly 9 points/.test(line)));
+});
+
+test('FIXTURE: a Core clipped at the top FAILS the 8px margin test', () => {
+  // This is the finding the charter names: "Core clipped at top". A box whose y is -24 starts above the
+  // viewport, so 24px of it is not visible no matter how large it is.
+  const verdict = evaluateCoreContainment({
+    box: { x: 700, y: -24, width: 400, height: 400 },
+    viewport: { width: 1600, height: 900 },
+    points: new Array(9).fill(true),
+  });
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.inside, false);
+  assert.equal(verdict.pointsHit, 9, 'every point can hit the Core while the Core is still clipped');
+  assert.ok(verdict.failures.some((line) => /8px margin/.test(line)));
+});
+
+test('the 8px margin is enforced at the boundary, not approximately', () => {
+  const good = { x: CORE_SAFE_MARGIN_PX, y: CORE_SAFE_MARGIN_PX, width: 400, height: 400 };
+  assert.equal(evaluateCoreContainment({
+    box: good, viewport: { width: 1600, height: 900 }, points: new Array(9).fill(true),
+  }).ok, true);
+  const aHairTooHigh = { ...good, y: CORE_SAFE_MARGIN_PX - 1 };
+  assert.equal(evaluateCoreContainment({
+    box: aHairTooHigh, viewport: { width: 1600, height: 900 }, points: new Array(9).fill(true),
+  }).ok, false);
+  assert.equal(CORE_SAFE_MARGIN_PX, 8, 'the margin is the 8px the acceptance criterion names');
+});
+
+test('FIXTURE: a Core inside an ancestor with a border FAILS the no-card-box test', () => {
+  const verdict = evaluateCoreCardFree({
+    ancestors: [
+      { tag: 'div', id: 'core-region', borderWidthPx: 0, boxShadow: 'none', backgroundColor: 'transparent' },
+      { tag: 'section', id: 'stage', borderWidthPx: 1, boxShadow: 'none', backgroundColor: 'rgba(0,0,0,0)' },
+      { tag: 'main', id: 'scene', borderWidthPx: 0, boxShadow: 'none', backgroundColor: 'transparent' },
+    ],
+  });
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.offenders.length, 1);
+  assert.match(verdict.offenders[0], /#stage has a 1px border/);
+});
+
+test('FIXTURE: a Core inside an ancestor with a box-shadow or a background FAILS the same test', () => {
+  const shadowed = evaluateCoreCardFree({
+    ancestors: [{ tag: 'div', id: 'the-card', borderWidthPx: 0, boxShadow: '0 8px 30px rgba(0,0,0,.6)', backgroundColor: 'transparent' }],
+  });
+  assert.equal(shadowed.ok, false);
+  assert.match(shadowed.offenders[0], /#the-card has a box-shadow/);
+
+  const filled = evaluateCoreCardFree({
+    ancestors: [{ tag: 'div', id: 'panel', borderWidthPx: 0, boxShadow: 'none', backgroundColor: 'rgba(10, 16, 24, 0.92)' }],
+  });
+  assert.equal(filled.ok, false);
+  assert.match(filled.offenders[0], /#panel has a background/);
+});
+
+test('a transparent ancestor chain PASSES, including the rgba and hex-alpha notations', () => {
+  const verdict = evaluateCoreCardFree({
+    ancestors: [
+      { tag: 'div', borderWidthPx: 0, boxShadow: 'none', backgroundColor: 'transparent' },
+      { tag: 'section', borderWidthPx: 0, boxShadow: 'none', backgroundColor: 'rgba(0,0,0,0)' },
+      { tag: 'main', borderWidthPx: 0, boxShadow: 'none', backgroundColor: '#00000000' },
+      { tag: 'body', borderWidthPx: 0, boxShadow: '', backgroundColor: 'rgb(4, 8, 14)' },
+    ],
+  });
+  // The last ancestor has a real background and MUST fail: the scene background is not a card, but this
+  // function cannot tell them apart, so the walk stops the chain at the scene root. That is why the
+  // caller passes the chain "up to the scene root" and not "up to body".
+  assert.equal(verdict.ok, false);
+  assert.match(verdict.offenders[0], /has a background of rgb\(4, 8, 14\)/);
+});
+
+test('an empty ancestor chain passes but reports zero checked, so "nothing checked" is visible', () => {
+  const verdict = evaluateCoreCardFree({ ancestors: [] });
+  assert.equal(verdict.ok, true);
+  assert.equal(verdict.checked, 0);
 });

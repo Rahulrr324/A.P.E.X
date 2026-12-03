@@ -103,6 +103,49 @@ case. `clippedContent` is computed and reported but does not gate.
 
 ---
 
+## §0a · STAGE 0 classification — the 21 required surfaces
+
+One measured fact each, taken from the real app at head `1a047e0` **before** any Stage A change. Every
+row cites something I ran or read in the shipped source, never a test's name.
+
+| Surface | Class | One measured fact |
+| --- | --- | --- |
+| **ECP** | **KEEP** | Sole authorization authority; `403 STANDING_ORDER_CAPABILITY_FORBIDDEN` observed in t44 at this head. No change needed. |
+| **Audit** | **KEEP** | `operations.jsonl` appended by every act; t45 `trace complete=True namesEveryOperation=True`. |
+| **Kill switch** | **KEEP** | `POST /api/safety/lockdown` at `server.js:2834`; t31 asserts `data-mode="lockdown"` then release. |
+| **Event stream** | **KEEP** | SSE at `server.js:1695` (`text/event-stream`); t31 degrades the Core within 2 s when the stream stops. |
+| **Sensors** | **KEEP** | `app.perception.sense()` returns a real reading: `{available:true, branch:"main", head:"848f837", dirtyFiles:0, untrackedFiles:1}` on a deliberately dirty fixture. |
+| **Push governor** | **KEEP** | `budget {limit:3, used:0, remaining:3, windowMs:3600000}` measured on `/api/briefing`; the accounting identity `remaining+used===limit` holds on a dirty tree. |
+| **Watchpoints** | **ADAPT** | Mechanism proven (`t45:430` waits for `data-wp-state="breached"` on a real reading) but cannot fire unprompted — see C-05. |
+| **Standing orders** | **ADAPT** | `403` refusal proven at `t44:374`; evaluation reachable only from click handlers at `assets.js:9362/9380/9384`. |
+| **Playbooks** | **KEEP** | `t45:316` lists 3 templates; `t45:359` asserts all three steps `verified`. |
+| **Git executive** | **KEEP** | Reads a real repo; t43 green at this head. |
+| **Checkpoints** | **KEEP** | Restore asserted by t43; checkpoints land in the data dir, not the workspace. |
+| **Process/port inspector** | **KEEP** | t37 walks `system.inspect_ports` / `system.inspect_processes`. |
+| **Router** | **REBUILD** | `command-router.js:11` states in its own words: *"no fuzzy score and no 'best match'"*. 0 conversation-state hits in `src/runtime/`. |
+| **Workshop** | **ADAPT** | Real map view (`nodes 3 links 2`, zoom, pan) but composition input is a text form. |
+| **Header** | **ADAPT** | **64 px** at 1600×900 and 1280×720; 56 px at 390×844. `height:56px` is declared **only** under `body[data-layout="mobile"]` (`assets.js:1514`), so desktop has **no height rule at all** — 64 px is the natural content height. |
+| **Core** | **REBUILD** | Diameter 544/425/351 px vs `min(52vh,38vw)` = 468/374/148; **area ratio 0.811/0.751/0.552** — it is NOT the largest element by area at any viewport. Plain SVG rings: **3 `@keyframes` total** (`spin`, `breathe`, `particle-drift`), **0 `<canvas>`, 0 `requestAnimationFrame`** in UI_CLIENT. |
+| **Modes** | **ADAPT** | All six mode blocks are custom-property declarations. `--ui-density` **is** consumed by 3 layout rules (`assets.js:1296,1298,1300`), so spacing changes; but **no mode rule changes structure**. `radial ticks`/`beam lines` do not exist in any mode. |
+| **Boot** | **KEEP** | Boot sequence walk green (t36), 6 boot rows all `ok`, lands on a real machine. |
+| **Overlay** | **KEEP** | Tactical strip exists; `t45` toggles it and the contrast sample covers it. |
+| **Desktop command** | **KEEP** | `node bin/apex.js desktop` with `--dry-run`, `--print-launch-spec`; launcher only, not an authority. |
+
+**Exit count: KEEP 14, ADAPT 6, REBUILD 2, RETIRE 0.** No Phase 2 capability is retired (addendum item 2).
+
+### The one overlap finding, measured
+
+The charter names "Core … overlapped by the Executive comms card". The overlap measurement
+(`evaluateCoreContainment`, 9 `elementFromPoint` samples) and the card-box chain
+(`evaluateCoreCardFree`) are now taken on the real deck every run and published as
+`core-anatomy-<viewport>` checkpoints. At head `1a047e0` the Core's own box was measured at
+`y=298` centre with the deck 752 px tall; whether a card covers it is now a number in
+`artifacts/t46/evidence.txt` rather than an impression.
+
+**The t46 open defect remains OPEN.** Runs `46681508988` and `46695136556` failed t46 with no usable
+annotation. §6/D-01 records it. Cause still unexplained; the annotation-truncation defect that made it
+*invisible* is fixed (ledger L-17) and proved on a fixture.
+
 ## §1a · Safety invariants (Stage A audit, 2026-12-01)
 
 The Master Charter makes these binding. Each was checked, not assumed.

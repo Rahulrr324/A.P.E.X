@@ -53,6 +53,7 @@ import { startT46Ui, T46_SCHEMA, T46_GATES, T46_VIEWPORTS } from './t46-fixtures
 import {
   evaluatePanelReachability, evaluateDocumentFit, evaluateInteractiveCount,
   evaluateCoreSize, evaluateHorizontalOverflow,
+  evaluateCoreContainment, evaluateCoreCardFree, CORE_OVERLAP_POINTS,
 } from '../../src/ui/layout-gates.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -460,17 +461,39 @@ async function measureFirstScreenInventory(page) {
     for (const node of document.querySelectorAll('body *')) {
       const tag = node.tagName.toLowerCase();
       if (!['button', 'select', 'input', 'textarea', 'a', 'summary', 'details'].includes(tag)) continue;
-      const box = painted(node);
-      if (!box) continue;
+      const raw = node.getBoundingClientRect();
+      if (raw.width <= 0 || raw.height <= 0) continue;
+      const style = getComputedStyle(node);
+      // STAGE 0 / F-03: the charter's predicate, measured rather than approximated. Each hidden shape is
+      // detected from the style and from the aria attribute, and "reachable" means on screen now OR
+      // inside an ancestor that actually scrolls (which is how a control in a panel counts).
+      let scroller = node.parentElement;
+      let reachedByScroller = false;
+      while (scroller && scroller !== document.body) {
+        const s = getComputedStyle(scroller);
+        if (s.overflowY === 'auto' || s.overflowY === 'scroll') {
+          const scrollsToIt = scroller.scrollHeight > scroller.clientHeight;
+          const boxOfScroller = scroller.getBoundingClientRect();
+          const verticallyReachable = raw.bottom >= boxOfScroller.top - 1 && raw.top <= boxOfScroller.bottom + 1;
+          reachedByScroller = scrollsToIt && verticallyReachable;
+          break;
+        }
+        scroller = scroller.parentElement;
+      }
+      const inViewport = raw.bottom > 0 && raw.top < vh && raw.right > 0 && raw.left < vw;
       interactive.push({
         tag,
         id: node.id || null,
-        width: Math.round(box.width),
-        height: Math.round(box.height),
-        visible: true,
+        width: Math.round(raw.width),
+        height: Math.round(raw.height),
+        displayNone: style.display === 'none',
+        visibilityHidden: style.visibility === 'hidden',
+        ariaHidden: node.getAttribute('aria-hidden') === 'true',
+        pointerEventsNone: style.pointerEvents === 'none',
         disabled: node.disabled === true,
-        // An <a> with no href is not operable.
         href: tag === 'a' ? Boolean(node.getAttribute('href')) : true,
+        inViewport,
+        reachedByScroller,
       });
     }
 
@@ -494,6 +517,66 @@ async function measureFirstScreenInventory(page) {
 
     return { interactive, largestOther, viewport: { width: vw, height: vh } };
   });
+}
+
+// STAGE 0 / F-04 (2026-12-01): the six Core measurements, taken on the real deck.
+//
+// 1 bounding box, 2 diameter, 3 centre, 4 fully inside the viewport with 8px of margin,
+// 5 area against the largest other visible element, 6 elementFromPoint overlap at 9 points plus the
+// "no card box around the Core" ancestor chain.
+//
+// The overlap test samples a 3x3 grid across the Core's box and asks what is actually painted at each
+// point. A card overlapping the Core makes some of those points return the card, which is the finding
+// the charter names - and it cannot be satisfied by CSS that merely looks right, because
+// elementFromPoint answers with the topmost painted element.
+async function measureCoreAnatomy(page) {
+  return page.evaluate((points) => {
+    const SCENE = document.querySelector('.scene, .stage, main .deck') ?? document.body;
+    // The Core is the reticle's containing element; the SVG is what is painted.
+    const svg = document.getElementById('core-reticle');
+    if (!svg) return { present: false };
+    const box = svg.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    // 9 points: a 3x3 grid inset from the box edges so a border cannot decide the answer.
+    const inset = 0.2;
+    const xs = [0, 1, 2].map((i) => box.left + box.width * (inset + (1 - 2 * inset) * (i / 2)));
+    const ys = [0, 1, 2].map((i) => box.top + box.height * (inset + (1 - 2 * inset) * (i / 2)));
+    const hitPoints = [];
+    for (const y of ys) {
+      for (const x of xs) {
+        const hit = document.elementFromPoint(x, y);
+        hitPoints.push(hit !== null && (hit === svg || svg.contains(hit)));
+      }
+    }
+
+    // The ancestor chain, up to the scene root. A card is a border, a shadow, or a background.
+    const ancestors = [];
+    let node = svg.parentElement;
+    while (node && node !== SCENE && node !== document.body) {
+      const style = getComputedStyle(node);
+      ancestors.push({
+        tag: node.tagName.toLowerCase(),
+        id: node.id || null,
+        borderWidthPx: parseFloat(style.borderTopWidth) || 0,
+        boxShadow: style.boxShadow,
+        backgroundColor: style.backgroundColor,
+      });
+      node = node.parentElement;
+    }
+
+    return {
+      present: true,
+      box: { x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) },
+      diameter: Math.round(Math.min(box.width, box.height)),
+      centre: { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) },
+      viewport: { width: vw, height: vh },
+      points: hitPoints,
+      pointsExpected: points,
+      ancestors,
+    };
+  }, CORE_OVERLAP_POINTS);
 }
 
 // The document's own scroll geometry, the deck's height, and an inventory of every element painted
@@ -789,6 +872,7 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       // T-46 STEP A item 4 (2026-12-01): the two measurements the brief asks for and the walk did not
       // take - the visible-interactive counter (hard gate 15) and the largest non-Core element by area.
       const inventory = await measureFirstScreenInventory(page);
+      const coreAnatomy = await measureCoreAnatomy(page);
       const mobile = viewport.mobile ? await measureMobile(page) : null;
       const contrast = await measureContrast(page, [
         '#core-caption', '#core-state', '.deck .panel h2', '#chat-text', '#connectivity',
@@ -812,7 +896,7 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         view: 'full-deck',
       });
       run.viewports.push({
-        viewport, header, core, document: document_, commandBar, interiors, mobile, inventory,
+        viewport, header, core, document: document_, commandBar, interiors, mobile, inventory, coreAnatomy,
         contrast: {
           minimum,
           samples: contrast.samples.length,
@@ -980,6 +1064,26 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         ok: docVerdict.ok, scrolls: docVerdict.scrolls, bodyClamped: docVerdict.bodyClamped,
         clippedInside: docVerdict.clippedInside, failures: docVerdict.failures,
       });
+
+      // STAGE 0 / F-04: containment, overlap and the card-box chain, recorded for Stage A's acceptance
+      // list. Same scope rule as the four above: measured now, enforced when the Core is rebuilt.
+      if (row.coreAnatomy?.present) {
+        const containment = evaluateCoreContainment({
+          box: row.coreAnatomy.box, viewport: row.coreAnatomy.viewport, points: row.coreAnatomy.points,
+        });
+        const cardFree = evaluateCoreCardFree({ ancestors: row.coreAnatomy.ancestors });
+        checkpoint(`core-anatomy-${where}`, {
+          diameter: row.coreAnatomy.diameter,
+          centre: row.coreAnatomy.centre,
+          box: row.coreAnatomy.box,
+          containmentOk: containment.ok,
+          pointsHit: containment.pointsHit,
+          pointsExpected: containment.pointsExpected,
+          containmentFailures: containment.failures,
+          cardFreeOk: cardFree.ok,
+          cardOffenders: cardFree.offenders,
+        });
+      }
 
       // MEASURED for Step B: the numbers exist, are published, and are compared with the targets.
       const interactive = evaluateInteractiveCount(row.inventory?.interactive ?? []);

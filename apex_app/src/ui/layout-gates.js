@@ -86,25 +86,125 @@ export function evaluateCoreSize({ box, viewport, largestOther = null, centre = 
 }
 
 /**
- * The visible-interactive counter (F-03).
+ * F-04 — the Core, measured properly.
  *
- * `nodes` is a list of measured candidates: `{ tag, id, visible, interactive, width, height }`. A
- * control counts when it is painted, at least 1x1, not `visibility:hidden`, and is one of the tags the
- * owner can actually operate. Deliberately takes measured facts rather than the DOM so the count is
- * testable against a fixture of 20 buttons.
+ * The charter names six measurements. All six live here so the browser walk and the fixture suite judge
+ * with one implementation:
+ *
+ *   1. bounding box
+ *   2. diameter
+ *   3. centre
+ *   4. fully inside the viewport with an 8 px margin
+ *   5. Core area vs the largest other visible element
+ *   6. `elementFromPoint` overlap at 9 points, and "no card box around the Core"
+ *
+ * The 8 px margin is a constant, not a literal buried in a test, because the acceptance criterion in
+ * Stage A names it: "fully inside viewport with 8 px margin".
+ */
+export const CORE_SAFE_MARGIN_PX = 8;
+export const CORE_OVERLAP_POINTS = 9;
+
+/**
+ * `points` is the measured result of `document.elementFromPoint` at the 9 sample points across the
+ * Core's box: an array of booleans, true when the hit element is the Core or a descendant of it.
+ * Passing the RESULTS rather than a predicate keeps this function pure and testable against a fixture
+ * that simply says "these three points hit a card".
+ */
+export function evaluateCoreContainment({ box, viewport, points = [], margin = CORE_SAFE_MARGIN_PX }) {
+  const failures = [];
+  if (!box || !(box.width > 0) || !(box.height > 0)) {
+    return { ok: false, failures: ['the Core has no painted box'], inside: false, pointsHit: 0 };
+  }
+  const left = box.x ?? 0;
+  const top = box.y ?? 0;
+  const right = left + box.width;
+  const bottom = top + box.height;
+  const inside = left >= margin
+    && top >= margin
+    && right <= viewport.width - margin
+    && bottom <= viewport.height - margin;
+  if (!inside) {
+    failures.push(
+      `the Core box (${Math.round(left)},${Math.round(top)}) ${Math.round(box.width)}x${Math.round(box.height)} `
+      + `is not inside the viewport ${viewport.width}x${viewport.height} with a ${margin}px margin`,
+    );
+  }
+  const hits = (Array.isArray(points) ? points : []).filter((hit) => hit === true).length;
+  const expected = CORE_OVERLAP_POINTS;
+  if (points.length !== expected) {
+    failures.push(`the overlap test must sample exactly ${expected} points, got ${points.length}`);
+  } else if (hits !== expected) {
+    failures.push(`${expected - hits} of ${expected} points across the Core are covered by another element`);
+  }
+  return { ok: failures.length === 0, inside, pointsHit: hits, pointsExpected: expected, margin, failures };
+}
+
+/**
+ * "No card box around the Core": no ancestor up to the scene root may have a border, a box-shadow, or a
+ * non-transparent background.
+ *
+ * `ancestors` is the measured chain from the Core's parent up to the scene root:
+ *   [{ tag, id, borderWidthPx, boxShadow, backgroundColor }]
+ * A fully transparent background of any notation (`transparent`, `rgba(0,0,0,0)`, `#00000000`) is not a
+ * card. A shadow of `none` is not a shadow.
+ */
+export function evaluateCoreCardFree({ ancestors = [] } = {}) {
+  const offenders = [];
+  const transparent = (colour) => {
+    const value = String(colour ?? '').trim().toLowerCase();
+    if (value === '' || value === 'transparent') return true;
+    if (/^rgba\(/.test(value)) {
+      const parts = value.slice(5, -1).split(',').map((part) => part.trim());
+      return parts.length === 4 && Number(parts[3]) === 0;
+    }
+    if (/^#([0-9a-f]{4}|[0-9a-f]{8})$/.test(value)) {
+      return value.slice(-2) === '00' || (value.length === 5 && value.endsWith('0'));
+    }
+    return false;
+  };
+  for (const node of Array.isArray(ancestors) ? ancestors : []) {
+    const label = node.id ? `#${node.id}` : String(node.tag ?? 'ancestor');
+    if (Number(node.borderWidthPx ?? 0) > 0) offenders.push(`${label} has a ${node.borderWidthPx}px border`);
+    const shadow = String(node.boxShadow ?? 'none').trim().toLowerCase();
+    if (shadow !== '' && shadow !== 'none') offenders.push(`${label} has a box-shadow`);
+    if (!transparent(node.backgroundColor)) offenders.push(`${label} has a background of ${node.backgroundColor}`);
+  }
+  return { ok: offenders.length === 0, offenders, checked: (ancestors ?? []).length };
+}
+
+/**
+ * The visible-interactive counter (F-03) — the charter's predicate, exactly.
+ *
+ * "visible = non-zero box, in viewport or inside a working scroller, not display:none/visibility:hidden/
+ *  aria-hidden/pointer-events:none"
+ *
+ * Every one of those five exclusions is honoured here, and the difference matters: the earlier version
+ * counted anything with a painted box, so a control inside a scroll container counted even when it was
+ * scrolled out of sight, and an `aria-hidden` control counted because it still had a box. Both inflate
+ * the number; neither is something the owner can press.
+ *
+ * `reachedByScroller` is supplied by the measuring code, which knows which ancestor scrolls; this
+ * function does not guess it.
  */
 const INTERACTIVE_TAGS = new Set(['button', 'select', 'input', 'textarea', 'a', 'summary', 'details']);
 
 export function isCountableInteractive(node) {
   if (!node) return false;
-  if (node.visible === false) return false;
   if (!INTERACTIVE_TAGS.has(String(node.tag ?? '').toLowerCase())) return false;
-  if (node.disabled === true) return false;
+  // 1. a non-zero box
   const width = Number(node.width ?? 0);
   const height = Number(node.height ?? 0);
-  if (!(width > 1) || !(height > 1)) return false;
-  // An <a> with no href is not a control the owner can operate.
+  if (!(width > 0) || !(height > 0)) return false;
+  // 2. the four display/visibility exclusions
+  if (node.displayNone === true) return false;
+  if (node.visibilityHidden === true) return false;
+  if (node.ariaHidden === true) return false;
+  if (node.pointerEventsNone === true) return false;
+  // 3. operable at all
+  if (node.disabled === true) return false;
   if (String(node.tag).toLowerCase() === 'a' && node.href === false) return false;
+  // 4. actually reachable: on screen now, or inside a scroller that can bring it on screen
+  if (node.inViewport === false && node.reachedByScroller !== true) return false;
   return true;
 }
 
@@ -120,26 +220,35 @@ export function evaluateInteractiveCount(nodes, { max = T46_TARGETS.interactiveM
     count,
     max,
     over: Math.max(0, count - max),
-    // Named, not just numbered: a failure has to say WHICH controls are on the first screen.
     counted: counted.map((node) => ({ tag: node.tag, id: node.id ?? null })),
   };
 }
 
 /**
- * Panel reachability (F-02), rewritten so that clipping without a working scroller FAILS.
+ * Panel reachability (F-02) — the charter's rule, exactly.
  *
- * The old rule was `clippedContent === 0 || scrollable || (!clipping && scrollingAncestor) ||
- * scrollingAncestor`; the last term made a clipping panel "reachable" whenever any ancestor scrolled,
- * which is the opposite of what the gate was for.
+ * "every panel with overflow content must be reachable: scrollHeight > clientHeight AND overflow-y
+ *  auto/scroll AND last child scrolled into view and visible; a panel that clips without a working
+ *  scroller FAILS; delete the '|| scrollingAncestor' disjunct."
  *
- * The new rule, in one sentence: content that overflows must be provably reachable by *scrolling the
- * box that clips it*, and the proof is that the box declares `overflow-y: auto|scroll` and that its
- * last child was scrolled into view and was visible when it got there. Nothing about an ancestor
- * rescues a box that cuts its own content off.
+ * HISTORY, because it is the reason this is written the way it is. The original rule was
+ *
+ *     clippedContent === 0 || scrollable || (!clipping && scrollingAncestor) || scrollingAncestor
+ *
+ * whose trailing disjunct made a clipping panel "reachable" whenever any ancestor scrolled. My own
+ * correction then went the other way and PASSED content merely painted past a box inside a scrolling
+ * rail, on the theory that the rail scrolls to it. Both rules shared a defect: neither required the
+ * panel to prove reachability of ITS OWN overflow. The charter's rule removes the ambiguity — overflow
+ * is reachable only if THIS box declares a scroller and its last child can be brought into view. A
+ * `scrollingAncestor` fact is still reported, and it no longer excuses anything.
+ *
+ * The consequence is deliberate and is recorded in the ledger: the rail-and-panel shape now FAILS this
+ * gate, so Stage A's panel layout has to change to per-panel scrollers. That is a layout correction the
+ * charter asked for, not a regression.
  *
  * `row` carries measured facts:
  *   { label, clientHeight, scrollHeight, overflowY, overflow, clippedContent,
- *     lastChildScrolledIntoView, lastChildVisible }
+ *     lastChildScrolledIntoView, lastChildVisible, scrollingAncestor }
  */
 export function evaluatePanelReachability(row = {}) {
   const label = row.label ?? null;
@@ -152,51 +261,38 @@ export function evaluatePanelReachability(row = {}) {
   const scrollHeight = Number(row.scrollHeight ?? 0);
   const hasOverflow = scrollHeight > clientHeight + 1;
   const clippedContent = Number(row.clippedContent ?? 0);
+  // Reported, never used to excuse anything. Kept as a field so a report can show that a panel with
+  // painted overflow sits inside a scrolling rail - useful context, no authority.
+  const scrollingAncestor = row.scrollingAncestor === true;
 
   if (!hasOverflow && clippedContent === 0) {
-    return { label, ok: true, reason: 'fits', scrollable, clipsVertically, hasOverflow };
+    return { label, ok: true, reason: 'fits', scrollable, clipsVertically, hasOverflow, scrollingAncestor };
   }
-  // There is more content than the box shows. The ONLY proof of reachability is a working scroller
-  // whose last child can be brought into view.
-  // T-46 STEP A (2026-12-01): a DISTINCTION the first version of this rule collapsed.
-  //
-  //   `clipsVertically` - overflow-y/overflow is hidden or clip. The box CUTS its content off, and no
-  //     ancestor scrollbar can bring it back, because it is not painted. This is a defect, always.
-  //
-  //   `visible` overflow with a taller scrollHeight - the content is PAINTED, extending past its own
-  //     box, and it is reachable exactly when an ancestor scroll container can be scrolled to it. The
-  //     real deck does this by design: a rail is the scroll column and its panels are plain blocks
-  //     inside it (measured: Sentinel 718px in 718px, Briefings 818px in 170px inside a scrolling
-  //     rail). Reporting that as unreachable was my rule being wrong, not the layout - the same class
-  //     of mistake the original `|| scrollingAncestor` term was added to work around.
+  // There is more content than the box shows. Reachability has exactly one proof: a working scroller on
+  // this box whose last child can be scrolled into view and is visible when it arrives.
   if (!scrollable) {
-    if (!clipsVertically) {
-      // Painted overflow: reachable iff an ancestor scroll container exists.
-      return {
-        label, ok: row.scrollingAncestor === true, scrollable, clipsVertically, hasOverflow,
-        reason: row.scrollingAncestor === true
-          ? `content is painted past its box (${scrollHeight}px in ${clientHeight}px) and a scrolling ancestor reaches it`
-          : `content is painted past its box (${scrollHeight}px in ${clientHeight}px) and nothing can scroll to it`,
-      };
-    }
     return {
-      label, ok: false, scrollable, clipsVertically, hasOverflow,
-      reason: `clips ${Math.max(clippedContent, 1)} child element(s) with overflow-y:${overflowY} and no scroller`,
+      label, ok: false, scrollable, clipsVertically, hasOverflow, scrollingAncestor,
+      reason: clipsVertically
+        ? `clips ${Math.max(clippedContent, 1)} child element(s) with overflow-y:${overflowY} and no scroller`
+        : `content overflows (${scrollHeight}px in ${clientHeight}px) with overflow-y:${overflowY}, which cannot scroll`,
     };
   }
   if (row.lastChildScrolledIntoView !== true) {
     return {
-      label, ok: false, scrollable, clipsVertically, hasOverflow,
+      label, ok: false, scrollable, clipsVertically, hasOverflow, scrollingAncestor,
       reason: 'declares a scroller but the last child could not be scrolled into view',
     };
   }
   if (row.lastChildVisible !== true) {
     return {
-      label, ok: false, scrollable, clipsVertically, hasOverflow,
+      label, ok: false, scrollable, clipsVertically, hasOverflow, scrollingAncestor,
       reason: 'the last child scrolled into view but was not visible',
     };
   }
-  return { label, ok: true, reason: 'scrolls to its last child', scrollable, clipsVertically, hasOverflow };
+  return {
+    label, ok: true, reason: 'scrolls to its last child', scrollable, clipsVertically, hasOverflow, scrollingAncestor,
+  };
 }
 
 export function evaluatePanels(rows) {

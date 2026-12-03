@@ -1,4 +1,5 @@
-# STAGE A — MEASUREMENTS
+# STAGE 0 — MEASUREMENTS (conformance + trustworthy gates)
+# supersedes the earlier heading "STAGE A". Annotated, not deleted, per the additive rule.
 # head at the time of writing: see git log; CI run 46832144050 (success) is the browser source
 # One measurement per line: name | viewport | mode | value | threshold | PASS/FAIL | selector
 # A missing measurement is a FAIL, not a skip. "n/a" is used only where a measurement does not apply.
@@ -67,11 +68,11 @@ runtime_dependencies | n/a | all | 0 | 0 | PASS | package.json
 
 ## Test and gate counts
 
-npm_test_tests | n/a | n/a | 4510 | (informational) | n/a | npm test
-npm_test_pass | n/a | n/a | 4508 | (informational) | n/a | npm test
+npm_test_tests | n/a | n/a | 4524 | (informational) | n/a | npm test
+npm_test_pass | n/a | n/a | 4522 | (informational) | n/a | npm test
 npm_test_fail | n/a | n/a | 0 | 0 | PASS | npm test
 npm_test_skipped | n/a | n/a | 2 | (informational) | n/a | npm test
-gate_integrity_fixtures | n/a | n/a | 30 | >=30 | PASS | tests/t46-gate-integrity.test.js
+gate_integrity_fixtures | n/a | n/a | 38 | >=38 | PASS | tests/t46-gate-integrity.test.js
 browser_gates_passed | all | all | 138 | 138 | PASS | t46 walk
 screenshots_saved | all | all | 11 | >=11 | PASS | artifacts/t46
 
@@ -90,3 +91,30 @@ body_clamped true with 80/96/16 clipped elements, header 64/64/56 against 48/44.
 These are measured, published and NOT enforced in Stage A, because enforcing Step B's
 targets against Step A's deck would turn CI red for a layout nobody has built.
 Every one is recorded in reports/TEST_CHANGE_LEDGER.md as "recorded, not enforced".
+
+## STAGE 0 additions
+
+spec_guard_files_parsed | n/a | all | 31 | >=28 | PASS | specs + fixtures + playwright.config
+spec_guard_parsers | n/a | all | 2 | 2 | PASS | vm.SourceTextModule + Function body
+spec_guard_broken_fixture | n/a | all | 3 tests fail | must fail | PASS | t45-fixtures.mjs + `const broken = ;`
+spec_guard_broken_config | n/a | all | 2 tests fail | must fail | PASS | playwright.config.mjs + syntax error
+import_time_throw_guard | n/a | all | 0 modules throw | 0 | PASS | all specs + fixtures
+dirty_workspace_budget_old_assert | n/a | n/a | used=1 remaining=2 | remaining===3 | FAIL (reproduced) | CI 46606215186 signature
+dirty_workspace_budget_new_assert | n/a | n/a | remaining+used===limit | identity holds | PASS | tests/stage0-hermetic-workspace.test.js
+dirty_fixture_observed_dirty | n/a | n/a | untrackedFiles=1 | >0 | PASS | app.perception.sense()
+clean_fixture_observed_clean | n/a | n/a | dirtyFiles+untrackedFiles=0 | 0 | PASS | app.perception.sense()
+core_containment_margin_px | n/a | all | 8 | 8 | PASS | CORE_SAFE_MARGIN_PX
+core_overlap_points | n/a | all | 9 | 9 | PASS | elementFromPoint 3x3 grid
+panel_reachability_scrollingAncestor | n/a | all | deleted | deleted | PASS | no rescue by ancestor
+interactive_visibility_exclusions | n/a | all | 5 | 5 | PASS | display/visibility/aria/pointer/scroller
+
+## The Stage 0 scope note, restated because it is the thing most likely to be misread
+
+The four layout FAIL groups above (interactive 22/21/21 vs 15, areaRatio < 1.0, bodyClamped with
+80/96/16 clipped elements, header 64/64/56 vs 48/44) are MEASURED AND PUBLISHED, and NOT ENFORCED.
+Enforcing them now would turn CI red for a layout Stage A has not built. Every ledger row says
+"recorded, not enforced" and names the stage that owes the conversion.
+
+One exception, and it is the charter's own instruction: the panel-reachability rule WAS strengthened,
+and it now FAILS the rail-and-panel shape. That is a deliberate layout correction, not a regression,
+and it is L-23.
