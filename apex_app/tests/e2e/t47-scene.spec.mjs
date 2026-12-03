@@ -13,7 +13,7 @@
 // no fixture page and no simulator: the page measured here is the page `/scene` serves.
 import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync as readFileSyncSync } from 'node:fs';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -109,17 +109,27 @@ async function walk() {
   }
   run.viewports = walked.rows;
   run.failures = walked.failures;
+  // The walk writes the file itself. It is handed the real fs and an ABSOLUTE path, because the walk's
+  // outputPath is resolved against whatever the process's cwd happens to be - and under Playwright that
+  // is not the app root. The first version left the write to the caller, and the committed Stage 0 copy
+  // of reports/stage-a-measurements.txt was never overwritten: it still began "# STAGE A - ..." while
+  // every assertion that read it passed against the OLD file. A measurements file that is not the
+  // current run's is worse than a missing one, because it looks like evidence.
   try {
-    // A REAL fs. The previous version handed over a hand-built object with a `dirname` method bolted on,
-    // which is exactly what hid a shadowing bug in the writer: `writeMeasurements(fs, path, ...)` shadowed
-    // the `path` module, so `path.dirname(path)` was calling a string. Passing the real module is how that
-    // class of bug stays visible.
     writeMeasurements(
       fs,
       measurementsPath,
       walked.run,
       { head: run.head, runId: run.runId, timestamp: new Date().toISOString(), stage: 'A (scene)' },
     );
+    const written = readFileSyncSync(measurementsPath, 'utf8');
+    run.measurementsBytes = Buffer.byteLength(written);
+    run.measurementsFirstLine = written.split('\n')[0];
+    run.measurementsHead = (written.match(/^# head (.*)$/m) ?? [])[1] ?? null;
+    run.measurementsRunId = (written.match(/^# ci_run (.*)$/m) ?? [])[1] ?? null;
+    if (!written.startsWith('# STAGE A (scene)')) {
+      run.measurementsError = `the file was written but does not begin with the scene header: ${run.measurementsFirstLine}`;
+    }
   } catch (error) {
     // Recorded, not swallowed: a measurements file that could not be written is a fact about the run.
     run.measurementsError = error.message;
@@ -234,12 +244,30 @@ test('A1 scene: the Core is painted, labelled with a state word, and its loop is
 test('A1/A6 scene: the walk produced a measurements file with provenance', async () => {
   await walk();
   // Read it back: a writer that throws internally and is never read is a writer that does not work.
-  const { readFileSync, existsSync } = await import('node:fs');
   expect(run.measurementsError, `the measurements file could not be written: ${run.measurementsError}`).toBeNull();
-  expect(existsSync(measurementsPath), `${measurementsPath} must exist after the walk`).toBe(true);
-  const text = readFileSync(measurementsPath, 'utf8');
-  expect(text).toMatch(/^# STAGE A \(scene\)/);
-  expect(text).toMatch(/^# head /);
-  expect(text).toMatch(/^# ci_run /);
-  expect(text).toMatch(/^# timestamp /);
+  expect(run.measurementsBytes ?? 0, 'the file must have content').toBeGreaterThan(0);
+  // The header must describe THIS run. The committed Stage 0 copy began "# STAGE A - ..." with head
+  // 9333307, and a previous version of this test passed against it because the walk never overwrote it.
+  expect(run.measurementsFirstLine, `the file begins: ${run.measurementsFirstLine}`)
+    .toMatch(/^# STAGE A \(scene\)/);
+  expect(run.measurementsHead, 'the header must name the head this run measured').toBeTruthy();
+  expect(run.measurementsRunId, 'the header must name the CI run').toBeTruthy();
+  // And it must not be the stale file: the head in the header must be this run's head, or "unknown" on a
+  // local run where no head was supplied.
+  if (run.head !== 'unknown') {
+    expect(run.measurementsHead).toBe(run.head);
+  }
+  // Every scene gate must appear, with a verdict - a gate row that is absent is NOT DELIVERED.
+  const text = readFileSyncSync(measurementsPath, 'utf8');
+  for (const name of [
+    'scene_core_inside_8px', 'scene_core_overlap_points', 'scene_core_card_free', 'scene_core_area_ratio',
+    'scene_header_height_px', 'scene_document_clamp', 'scene_interactive_visible',
+    'scene_panel_reachability', 'scene_horizontal_overflow_px', 'scene_ring_layers', 'scene_ticks',
+    'scene_progress_blocks', 'scene_fps', 'scene_state_word',
+  ]) {
+    expect(text, `gate row ${name} must be in the measurements file`).toMatch(new RegExp(`^${name} \\|`, 'm'));
+  }
+  // And no row may say "not measured": for the scene every gate above is measured by construction.
+  const notMeasured = text.split('\n').filter((line) => /^scene_/.test(line) && /\| not measured \|/.test(line));
+  expect(notMeasured, `these scene gates were not measured: ${notMeasured.join(' ; ')}`).toEqual([]);
 });

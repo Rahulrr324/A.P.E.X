@@ -314,12 +314,18 @@ function toMeasurementRow(viewport, verdicts, measured) {
     viewport: { name: viewport.name, width: viewport.width, height: viewport.height },
     mode: 'scene',
     coreVerdict: {
-      diameter: Math.round(verdicts.core.containment ? (measured.coreBox?.width ?? 0) : 0),
+      diameter: Math.round(measured.coreBox?.width ?? 0),
       expected: Math.round(Math.min(viewport.height * 0.6, viewport.width * 0.42)),
       ok: verdicts.core.ok,
       areaRatio: verdicts.core.areaRatio,
       diameterRatio: null,
       largestOther: verdicts.core.largestOther,
+      // The sub-verdicts travel with the row. The spec's assertions read containment.pointsHit and
+      // cardFree.checked, and this row builder used to drop both - so the Core test failed in 2ms on
+      // `Cannot read properties of undefined`, which looks like a product failure and is a plumbing one.
+      containment: verdicts.core.containment,
+      cardFree: verdicts.core.cardFree,
+      failures: verdicts.core.failures,
     },
     interactiveVerdict: verdicts.interactive,
     headerVerdict: verdicts.header,
