@@ -168,3 +168,29 @@ test('A1: the stylesheet agrees with the header gate at the phone boundary', () 
   assert.match(scene, /height: 44px; min-height: 44px; max-height: 44px/, 'the phone header must be 44px');
   assert.match(scene, /\.scene-header > \* \{ white-space: nowrap/, 'header children must not wrap inside the strip');
 });
+
+test('A1: the header row counter ignores elements that are not painted', () => {
+  // The exact number sequence that failed on CI run 47075920156: four badges on one line plus two hidden
+  // at phone width, which measured 0x0 at top 0. Their centre of 0 invented a second line -
+  // "lineCentres": [21.5, 0] - and the gate reported a wrap that had not happened.
+  const measured = [
+    { top: 13.6, height: 15.8 }, { top: 16.2, height: 10.6 },
+    { top: 13.6, height: 15.8 }, { top: 13.6, height: 15.8 },
+    { top: 0, height: 0 }, { top: 0, height: 0 },
+  ];
+  const painted = measured
+    .filter((child) => child.height > 0)
+    .map((child) => ({ ...child, centre: child.top + child.height / 2 }));
+  const tallest = Math.max(...painted.map((child) => child.height));
+  const tolerance = Math.max(tallest / 2, 2);
+  const centres = [];
+  for (const child of painted) {
+    if (!centres.some((centre) => Math.abs(centre - child.centre) <= tolerance)) centres.push(child.centre);
+  }
+  assert.equal(centres.length, 1, `one line, got ${JSON.stringify(centres)}`);
+
+  // And the source must do that filtering: a zero-height child is not a line of text.
+  const walk = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walk, /child\.height > 0 && child\.style\.visibility !== 'hidden' && child\.style\.display !== 'none'/,
+    'the row counter must exclude unpainted children');
+});

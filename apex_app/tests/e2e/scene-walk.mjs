@@ -121,14 +121,21 @@ async function measureScene(page) {
     if (headerEl) {
       const box = headerEl.getBoundingClientRect();
       const style = window.getComputedStyle(headerEl);
-      const children = Array.from(headerEl.children).map((child) => {
-        const childBox = child.getBoundingClientRect();
-        return {
-          top: childBox.top - box.top,
-          height: childBox.height,
-          centre: childBox.top - box.top + childBox.height / 2,
-        };
-      });
+      const children = Array.from(headerEl.children)
+        .map((child) => {
+          const childBox = child.getBoundingClientRect();
+          return {
+            top: childBox.top - box.top,
+            height: childBox.height,
+            centre: childBox.top - box.top + childBox.height / 2,
+            style: window.getComputedStyle(child),
+          };
+        })
+        // A child that is not painted has no line box. The two badges hidden at phone width measured
+        // 0x0 at top 0, and their centre of 0 invented a second line - "lineCentres": [21.5, 0]. Counting
+        // a hidden element as a wrapped row is the same class of error as the previous three: measuring
+        // something that is not the thing the gate is about.
+        .filter((child) => child.height > 0 && child.style.visibility !== 'hidden' && child.style.display !== 'none');
       const tallest = children.reduce((max, child) => Math.max(max, child.height), 0);
       const tolerance = Math.max(tallest / 2, 2);
       const centres = [];
