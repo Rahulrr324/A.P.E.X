@@ -119,7 +119,11 @@ const SCENE_ROWS = [
     read: (row) => {
       const v = row.scenePanels;
       if (!v) return undefined;
-      return { value: (v.panels ?? []).length, ok: v.ok, detail: (v.failures ?? []).join('; ') };
+      // `evaluatePanels` returns { ok, panels: <count>, failed: [...], verdicts: [...] } - `panels` is a
+      // NUMBER, not the list, and there is no `failures` key. Reading `v.panels.length` gave `undefined`,
+      // which the writer renders as "not measured" - the one thing a gate row must never say when the
+      // gate did in fact run. Checked against the real return shape rather than assumed.
+      return { value: v.panels, ok: v.ok, detail: (v.failed ?? []).join('; ') };
     },
   },
   {

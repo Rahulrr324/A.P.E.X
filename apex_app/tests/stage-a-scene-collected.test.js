@@ -194,3 +194,44 @@ test('A1: the header row counter ignores elements that are not painted', () => {
   assert.match(walk, /child\.height > 0 && child\.style\.visibility !== 'hidden' && child\.style\.display !== 'none'/,
     'the row counter must exclude unpainted children');
 });
+
+test('A1: every scene measurement row reads a field its judge actually returns', async () => {
+  // THE BUG THIS CATCHES: `scene_panel_reachability` read `v.panels.length` and `v.failures`, but
+  // `evaluatePanels` returns `{ ok, panels: <count>, failed: [...], verdicts: [...] }`. `panels` is a
+  // NUMBER and there is no `failures` key, so the row produced `undefined` and the writer rendered
+  // **"not measured"** for a gate that had run and passed. The only symptom was a red provenance test
+  // that named the row - after three CI cycles of guessing at the propagation.
+  //
+  // So each row is exercised against a realistic judge output and must produce a VALUE, not undefined.
+  const { evaluatePanels } = await import('../src/ui/layout-gates.js');
+  const { renderMeasurements } = await import('./e2e/measurements.mjs');
+  const panels = evaluatePanels([
+    { label: 'm', clientHeight: 100, scrollHeight: 300, overflowY: 'auto', clippedContent: 200, lastChildVisible: true, lastChildScrolledIntoView: true },
+  ]);
+  const row = {
+    viewport: { name: 'desktop' }, mode: 'scene',
+    coreVerdict: {
+      diameter: 540, areaRatio: 12.3, ok: true,
+      containment: { ok: true, inside: true, pointsHit: 9, pointsExpected: 9 },
+      cardFree: { ok: true, checked: 4, offenders: [] },
+      largestOther: { label: 'x', width: 100, height: 100 },
+    },
+    headerVerdict: { height: 48, ok: true, max: 48, rows: 1 },
+    documentVerdict: { ok: true, bodyOverflowY: 'visible', htmlOverflowY: 'visible', clippedInside: 0 },
+    interactiveVerdict: { count: 3, railCount: 1, ok: true, max: 15, railMax: 12 },
+    scenePanels: panels,
+    sceneHorizontal: { ok: true, overflowPx: 0, failing: [] },
+    sceneAnimation: { ringLayers: 5, ticks: 72, blocks: 20, fps: 61 },
+    sceneStateWord: 'INITIALIZING',
+  };
+  const text = renderMeasurements({ viewports: [row], failures: [] }, { head: 'h', runId: 'r', timestamp: 't', stage: 'A (scene)' });
+  const sceneRows = text.split('\n').filter((line) => /^scene_/.test(line));
+  assert.ok(sceneRows.length >= 14, `expected at least 14 scene rows, got ${sceneRows.length}`);
+  const notMeasured = sceneRows.filter((line) => /\| not measured \|/.test(line));
+  assert.deepEqual(notMeasured, [],
+    'no scene gate may read "not measured" when the judge returned a verdict - that means the row is '
+    + 'reading a field the judge does not produce');
+  // And the panel row specifically must carry the count, not an empty cell.
+  const panelRow = sceneRows.find((line) => line.startsWith('scene_panel_reachability'));
+  assert.match(panelRow, /\| 1 \|/, `the panel row must carry the panel count: ${panelRow}`);
+});
