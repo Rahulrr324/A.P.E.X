@@ -305,8 +305,27 @@ export async function walkScene({
         reducedMotion: 'no-preference',
       });
       const page = await context.newPage();
-      const url = `${baseUrl}/scene?token=${encodeURIComponent(token)}`;
-      await page.goto(url, { waitUntil: 'load' });
+      // Built with the URL parser, not by concatenation. `baseUrl.replace(/\?.*$/, '')` leaves the
+      // trailing slash, so `${base}/scene` became `//scene` - a different pathname, which the route does
+      // not match, which fell through to the deck. The walk then measured the OLD DECK and reported
+      // "the Core has no painted box", which was true of the wrong page. A string join that can silently
+      // change the URL is the whole bug; `new URL` cannot produce a double slash from a base origin.
+      const url = new URL('/scene', baseUrl);
+      url.searchParams.set('token', token);
+      await page.goto(url.href, { waitUntil: 'load' });
+      // Assert we are ON the scene before measuring it. Without this, the `//scene` bug above produced
+      // three viewports of confident, precise, entirely wrong measurements of a different page.
+      const sceneIdentity = await page.evaluate(() => ({
+        scene: document.body?.getAttribute('data-scene') ?? null,
+        hasCore: !!document.getElementById('core-stage'),
+        title: document.title,
+      }));
+      if (sceneIdentity.scene !== 'new' || !sceneIdentity.hasCore) {
+        throw new Error(
+          `${viewport.name}: the page at ${url.pathname} is not the new scene `
+          + `(data-scene=${sceneIdentity.scene}, core-stage=${sceneIdentity.hasCore}, title=${sceneIdentity.title})`,
+        );
+      }
       // Two settled frames before any measurement: a stylesheet that has parsed but not applied
       // produces a plausible and completely wrong layout.
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));

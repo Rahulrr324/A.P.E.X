@@ -102,3 +102,37 @@ test('A1: a measurements file written by the scene walk carries its provenance',
   assert.doesNotMatch(walk, /writeFileSync\([^)]*stage-a-measurements\.txt/, 'the walk may not hand-write the measurements file');
   assert.match(walk, /GITHUB_SHA|head,/, 'the walk must accept the head hash for the file header');
 });
+
+// ---------------------------------------------------------------------------------------------
+// The two ROUTING bugs from CI run 47047099035. Both were found by running the walk, not by reading
+// the diff, and both deserve a test that fails if they come back.
+// ---------------------------------------------------------------------------------------------
+
+test('A1: the walk builds the scene URL with the URL parser, not by concatenation', () => {
+  const walk = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  // `${baseUrl}/scene` where baseUrl already ends in '/' produces '//scene'. `new URL('//scene', base)`
+  // parses 'scene' as the HOST, the request arrives as pathname '/', and the server answers with the
+  // DECK. The walk then measured the old deck and reported "the Core has no painted box" - a precise
+  // and entirely wrong statement about a page the scene never was.
+  assert.doesNotMatch(walk, /\$\{baseUrl\}\/scene/, 'a string join can silently produce a double slash');
+  assert.match(walk, /new URL\('\/scene', baseUrl\)/, 'the scene URL must be built by the URL parser');
+});
+
+test('A1: the walk refuses to measure a page that is not the scene', () => {
+  const walk = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  // The identity check is what turns "the wrong page" from three viewports of confident nonsense into
+  // one named error.
+  assert.match(walk, /data-scene/, 'the walk must read the page identity');
+  assert.match(walk, /is not the new scene/, 'the walk must refuse to measure a page that is not the scene');
+});
+
+test('A1: the scene route normalises a trailing slash and refuses a protocol-relative target', () => {
+  const server = readFileSync(join(appRoot, 'src', 'ui', 'server.js'), 'utf8');
+  // `/scene/` used to serve the deck, because the '/' branch treats anything unmatched as the deck.
+  assert.match(server, /replace\(\/\\\/\{2,\}\/g, '\/'\)/, 'the route must collapse repeated slashes');
+  assert.match(server, /replace\(\/\\\/\$\/, ''\)/, 'the route must strip a trailing slash');
+  // `//scene` is parsed by `new URL` as host "scene", arriving as '/'. It cannot be redirected (no route
+  // reflects a pathname into a Location), but a target that means something other than it appears to be
+  // is refused rather than answered with a page the caller did not ask for.
+  assert.match(server, /Malformed request target/, 'a protocol-relative target must be refused');
+});
