@@ -128,11 +128,15 @@ async function measureScene(page) {
       // Does any child sit outside the strip vertically? That is the physical form of "wrapped".
       const outside = children.filter((child) => child.top < -0.5 || child.top + child.height > box.height + 0.5);
       headerDetail = {
-        height: box.height,
-        contentHeight,
+        height: Math.round(box.height * 10) / 10,
+        contentHeight: Math.round(contentHeight * 10) / 10,
         tallestChild: Math.round(tallest * 10) / 10,
-        childCount: children.length,
+        rowEstimate: contentHeight / (tallest || 1),
+        childTops: children.map((child) => Math.round(child.top * 10) / 10),
+        childHeights: children.map((child) => Math.round(child.height * 10) / 10),
         childrenOutside: outside.length,
+        flexWrap: style.flexWrap,
+        alignItems: style.alignItems,
       };
       if (outside.length > 0) headerRows = Math.max(headerRows, 2);
     }
@@ -272,6 +276,13 @@ export function judgeScene(measured) {
     largestOther: measured.largestOther,
   });
   const header = evaluateHeader({ height: measured.header.height, rows: measured.header.rows, viewport: measured.viewport });
+  // The measured detail travels with the verdict. Two rounds of this gate were spent guessing what the
+  // header was doing; a failure that does not print the numbers costs another round trip through CI.
+  if (!header.ok && measured.header.detail) {
+    header.failures = header.failures.map(
+      (line) => `${line} [detail ${JSON.stringify(measured.header.detail)}]`,
+    );
+  }
   const fit = evaluateSceneDocumentFit(measured.document);
   const interactive = evaluateSceneInteractive(measured.interactive.all, { rail: measured.interactive.rail });
   const panels = evaluatePanels(measured.panels);

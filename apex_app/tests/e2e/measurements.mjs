@@ -22,6 +22,172 @@
 // failure as "path is not defined", a fact about the writer that looked like a fact about the run.
 import path from 'node:path';
 
+/**
+ * The scene's own rows. Emitted when the run says it is a scene run, so the deck's rows are not asked to
+ * read fields the scene does not produce - which printed eleven "not measured / FAIL" lines for gates the
+ * scene had in fact measured. Each row names the field it reads and the selector it came from.
+ */
+const SCENE_ROWS = [
+  {
+    name: 'scene_core_inside_8px',
+    threshold: 'inside viewport with an 8px margin',
+    selector: '#core-stage box',
+    read: (row) => {
+      const v = row.coreVerdict;
+      if (!v) return undefined;
+      const c = v.containment;
+      if (!c) return undefined;
+      return { value: c.inside === true ? 'inside' : 'outside', ok: c.ok === true, detail: `box ${v.diameter}px` };
+    },
+  },
+  {
+    name: 'scene_core_overlap_points',
+    threshold: '9/9 points hit the Core',
+    selector: 'document.elementFromPoint 3x3',
+    read: (row) => {
+      const c = row.coreVerdict?.containment;
+      if (!c) return undefined;
+      return { value: `${c.pointsHit}/${c.pointsExpected}`, ok: c.pointsHit === c.pointsExpected };
+    },
+  },
+  {
+    name: 'scene_core_card_free',
+    threshold: 'no border, shadow or fill on any ancestor below body',
+    selector: '#core-stage ancestor chain',
+    read: (row) => {
+      const c = row.coreVerdict?.cardFree;
+      if (!c) return undefined;
+      return { value: c.checked, ok: c.ok, detail: (c.offenders ?? []).join('; ') };
+    },
+  },
+  {
+    name: 'scene_core_area_ratio',
+    threshold: '>=1.0 against the largest other box',
+    selector: '#core-stage vs largest other',
+    read: (row) => {
+      const v = row.coreVerdict;
+      if (!v || v.areaRatio === null || v.areaRatio === undefined) return undefined;
+      const ok = v.areaRatio >= 1;
+      return { value: v.areaRatio, ok, detail: `vs ${v.largestOther?.label ?? '?'}` };
+    },
+  },
+  {
+    name: 'scene_header_height_px',
+    threshold: '<=48 desktop / <=44 phone',
+    selector: '#scene-header',
+    read: (row) => {
+      const v = row.headerVerdict;
+      if (!v) return undefined;
+      return { value: v.height, ok: v.ok, detail: `max ${v.max}px, ${v.rows} row(s)` };
+    },
+  },
+  {
+    name: 'scene_document_clamp',
+    threshold: 'body and html overflow-y must not be hidden or clip',
+    selector: 'body, documentElement',
+    read: (row) => {
+      const v = row.documentVerdict;
+      if (!v) return undefined;
+      const hidden = ['hidden', 'clip'].includes(String(v.bodyOverflowY)) || ['hidden', 'clip'].includes(String(v.htmlOverflowY));
+      return { value: `body=${v.bodyOverflowY} html=${v.htmlOverflowY}`, ok: !hidden };
+    },
+  },
+  {
+    name: 'scene_document_fit',
+    threshold: 'does not scroll, nothing clipped',
+    selector: 'documentElement',
+    read: (row) => {
+      const v = row.documentVerdict;
+      if (!v) return undefined;
+      return { value: v.clippedInside, ok: v.ok, detail: 'clipped element count' };
+    },
+  },
+  {
+    name: 'scene_interactive_visible',
+    threshold: '<=15 total, <=12 in the nav rail',
+    selector: 'button,select,input,textarea,a[href],summary,details (visible per F-03)',
+    read: (row) => {
+      const v = row.interactiveVerdict;
+      if (!v) return undefined;
+      return { value: `${v.count} total / ${v.railCount} rail`, ok: v.ok, detail: `caps ${v.max} / ${v.railMax}` };
+    },
+  },
+  {
+    name: 'scene_panel_reachability',
+    threshold: 'every overflowing panel has its own working scroller',
+    selector: '.module-body',
+    read: (row) => {
+      const v = row.scenePanels;
+      if (!v) return undefined;
+      return { value: (v.panels ?? []).length, ok: v.ok, detail: (v.failures ?? []).join('; ') };
+    },
+  },
+  {
+    name: 'scene_horizontal_overflow_px',
+    threshold: '0',
+    selector: 'documentElement',
+    read: (row) => {
+      const v = row.sceneHorizontal;
+      if (!v) return undefined;
+      return { value: v.overflowPx, ok: v.ok, detail: (v.failing ?? []).map((n) => `${n.tag}${n.id ? '#' + n.id : ''}`).join(',') };
+    },
+  },
+  {
+    name: 'scene_ring_layers',
+    threshold: '>=5',
+    selector: '.ring-layer',
+    read: (row) => {
+      const v = row.sceneAnimation;
+      if (!v) return undefined;
+      return { value: v.ringLayers, ok: v.ringLayers >= 5 };
+    },
+  },
+  {
+    name: 'scene_ticks',
+    threshold: '>=60 at distinct angles',
+    selector: '.tick',
+    read: (row) => {
+      const v = row.sceneAnimation;
+      if (!v) return undefined;
+      return { value: v.ticks, ok: v.ticks >= 60 };
+    },
+  },
+  {
+    name: 'scene_progress_blocks',
+    threshold: '>=20',
+    selector: '.pblock',
+    read: (row) => {
+      const v = row.sceneAnimation;
+      if (!v) return undefined;
+      return { value: v.blocks, ok: v.blocks >= 20 };
+    },
+  },
+  {
+    name: 'scene_fps',
+    threshold: '>=40 (measured by the page\'s own loop)',
+    selector: 'window.__apexFps',
+    read: (row) => {
+      const v = row.sceneAnimation;
+      if (!v) return undefined;
+      // An unmeasured fps is a FAIL, not a skip: the charter's rule is that a gate with no value does not pass.
+      const fps = v.fps;
+      const measured = typeof fps === 'number' && Number.isFinite(fps);
+      return { value: measured ? fps : 'not measured', ok: measured && fps >= 40 };
+    },
+  },
+  {
+    name: 'scene_state_word',
+    threshold: 'one of the seven',
+    selector: '#core-word',
+    read: (row) => {
+      const word = row.sceneStateWord;
+      if (word === undefined) return undefined;
+      const SEVEN = ['INITIALIZING', 'LOCKDOWN', 'DEGRADED', 'EXECUTING', 'THINKING', 'AWAITING APPROVAL', 'IDLE'];
+      return { value: word, ok: SEVEN.includes(word) };
+    },
+  },
+];
+
 const ROWS = [
   {
     name: 'interactive_visible',
@@ -234,9 +400,12 @@ export function renderMeasurements(run, { head = 'unknown', runId = 'local', tim
   lines.push('');
 
   const viewports = run.viewports ?? [];
+  // The scene emits its own rows. Deciding by the STAGE marker rather than by a flag means the file
+  // always describes the walk that produced it, and a walk cannot forget to switch its own row set.
+  const rowSet = /scene/i.test(String(stage)) ? SCENE_ROWS : ROWS;
   const anyMeasured = viewports.length > 0;
 
-  for (const spec of ROWS) {
+  for (const spec of rowSet) {
     if (spec.all) {
       const read = spec.read(run);
       if (read === undefined) {
