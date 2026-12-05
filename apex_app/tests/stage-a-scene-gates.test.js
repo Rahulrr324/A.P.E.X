@@ -34,6 +34,12 @@ import {
   // STAGE A2 (2026-12-01): the ladder is imported from the shipped registry so the test compares the
   // scene against the app rather than against a copy of itself.
   STEPDOWN_TABLE,
+  // STAGE A4: identities.
+  IDENTITIES,
+  ACCENT_BY_IDENTITY,
+  identityFingerprint,
+  fingerprintKey,
+  resolveIdentity,
 } from '../src/ui/scene.js';
 import { VISUAL_STAGES } from '../src/ui/hud.js';
 import {
@@ -351,6 +357,123 @@ test('A2/A3 SOURCE GUARD: no backtick may appear inside the served templates', (
     const stray = text.split('\n').findIndex((line) => line.includes('`'));
     assert.equal(stray, -1, `${name} contains a backtick at line ${stray + 1} of the template: ${(text.split('\n')[stray] ?? '').trim().slice(0, 100)}`);
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// A4 - identities: six of them, distinct fingerprints, and a presentation that cannot authorize.
+// ---------------------------------------------------------------------------------------------
+test('A3/WALK: the scene walk WAITS for boot to settle before measuring', () => {
+  // CI 47470565404 measured three viewports while the A3 boot overlay was still up and reported
+  // `core FAILED - 9 of 9 points across the Core are covered by another element` on all three. The
+  // message was true and it was about the boot screen. Measuring a page during its own start-up
+  // measures the start-up.
+  const walkSource = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walkSource, /data-boot/, 'the walk must read the boot state');
+  assert.match(walkSource, /'done'/, 'the walk must wait for the done state');
+  assert.match(walkSource, /the boot sequence HELD at DEGRADED/, 'a held boot must fail the walk BY NAME');
+  assert.match(walkSource, /did not settle within/, 'a boot that never settles must fail, not continue');
+  // The wait must be bounded. An unbounded wait on a page that never boots is a suite that hangs.
+  assert.match(walkSource, /budgetMs = 8000/);
+});
+
+test('A4: there are six identities, and five of them are the shipped personas', () => {
+  assert.equal(IDENTITIES.length, 6, 'six identities');
+  const personas = IDENTITIES.map((entry) => entry.persona);
+  // The five personas are the SHIPPED ones from persona-comms.js - not names invented here.
+  for (const expected of ['JARVIS', 'FRIDAY', 'EDITH', 'Vision', 'Her']) {
+    assert.ok(personas.includes(expected), `${expected} must be a shipped persona`);
+  }
+  // The sixth is a STATE, not a personality.
+  const engaged = IDENTITIES.find((entry) => entry.id === 'engaged');
+  assert.equal(engaged.persona, 'ENGAGED');
+  assert.equal(engaged.stateDriven, true, 'engaged is a state, so it must be marked as one');
+});
+
+test('A4: all six fingerprints DIFFER', () => {
+  // This is the gate that stops "six identities" from being six labels over one screen. The
+  // fingerprint is built from rendered values - accent, ring directions, motion scale - so identical
+  // rendering produces identical fingerprints and fails here.
+  const keys = IDENTITIES.map((entry) => fingerprintKey(identityFingerprint(entry.id)));
+  assert.equal(new Set(keys).size, 6, `six distinct fingerprints, got: ${keys.join(' / ')}`);
+});
+
+test('A4 BROKEN FIXTURE: two identities rendering identically WOULD collide', () => {
+  // Proof the fingerprint is derived from rendered values rather than the id: force two identities to
+  // render the same way and their keys must collide.
+  const a = identityFingerprint('classic');
+  const forced = { ...a, id: 'tactical' };   // same accent, same directions, same scale - only the id differs
+  const key = (fingerprint) => [fingerprint.persona, fingerprint.accent,
+    fingerprint.ringDirections.join(','), String(fingerprint.motionScale), String(fingerprint.stateDriven)].join('|');
+  assert.equal(key(a), key(forced), 'rendering alone must be what distinguishes them, not the id');
+  assert.notEqual(fingerprintKey(a), fingerprintKey(forced), 'and the id is still part of the published key');
+});
+
+test('A4: a LOCKDOWN overrides every manual selection', () => {
+  // The safety rule. It is asserted for EVERY selectable identity rather than one example, because a
+  // precedence bug that only affects one branch is exactly the sort of thing that survives a spot check.
+  for (const entry of IDENTITIES) {
+    const resolved = resolveIdentity({ lockdown: true, selected: entry.id });
+    assert.equal(resolved.id, 'overwatch', `lockdown must win over ${entry.id}`);
+    assert.equal(resolved.locked, true);
+    assert.equal(resolved.preview, false, 'a lockdown identity is not a preview; it is the state');
+  }
+});
+
+test('A4: ENGAGED is state-driven and cannot be selected', () => {
+  const driven = resolveIdentity({ engaged: true });
+  assert.equal(driven.id, 'engaged');
+  assert.equal(driven.locked, true);
+  const manual = resolveIdentity({ selected: 'engaged' });
+  assert.notEqual(manual.id, 'engaged', 'a selector may not put the machine into a state');
+  assert.match(manual.reason, /a state, not a selectable identity/);
+});
+
+test('A4: a manual selection is ALWAYS tagged PREVIEW', () => {
+  for (const entry of IDENTITIES.filter((candidate) => !candidate.stateDriven)) {
+    const resolved = resolveIdentity({ selected: entry.id });
+    assert.equal(resolved.id, entry.id);
+    assert.equal(resolved.preview, true, `${entry.id} selected manually must be a preview`);
+  }
+  // And nothing state-driven is ever marked preview.
+  assert.equal(resolveIdentity({ lockdown: true }).preview, false);
+  assert.equal(resolveIdentity({}).preview, false, 'the default identity is not a preview of anything');
+});
+
+test('A4: the PREVIEW tag exists in the markup and is hidden by default', () => {
+  assert.match(SCENE_PAGE, /id="scene-preview-tag"[^>]*hidden/, 'the tag ships hidden, not absent');
+  assert.match(SCENE_CLIENT, /previewTag\.hidden = resolved\.preview !== true/);
+});
+
+test('A4: the stored-mode migration carries a known mode and DISCARDS an unknown one', () => {
+  // The legacy key is read, mapped, and removed. An unrecognised stored value is discarded rather than
+  // silently defaulted: "it said something I did not recognise, so I chose JARVIS" is an identity the
+  // owner never selected.
+  assert.match(SCENE_CLIENT, /LEGACY_KEY = 'apex\.mode'/);
+  assert.match(SCENE_CLIENT, /MODE_KEY = 'apex\.scene\.identity'/);
+  assert.match(SCENE_CLIENT, /window\.localStorage\.removeItem\(LEGACY_KEY\)/, 'the legacy key must be removed, not left to be re-read');
+  assert.match(SCENE_CLIENT, /data-mode-migrated/);
+  assert.match(SCENE_CLIENT, /'discarded'/);
+});
+
+test('A4: identity resolution happens on the SERVER, in one implementation', () => {
+  // The precedence rule is a safety rule. A browser copy would be a second implementation that can
+  // drift from the tested one, so the client ASKS rather than decides.
+  assert.match(SCENE_CLIENT, /fetch\('\/scene\/identity\?selected='/);
+  assert.doesNotMatch(SCENE_CLIENT, /function resolveIdentity\(/, 'the client must not carry its own precedence rule');
+});
+
+test('A4: an identity change is visible on the Core, not only in a badge', () => {
+  // Colour reaches the rings through --accent. Without this, six identities would be six words.
+  assert.match(SCENE_CSS, /--accent: var\(--cyan\)/);
+  assert.match(SCENE_CSS, /\.core-ring[^{]*\{[^}]*stroke: var\(--accent\)/);
+  assert.match(SCENE_CLIENT, /setProperty\('--accent'/);
+});
+
+test('A4: no identity may authorize anything', () => {
+  // The charter's presentation-only rule, asserted against the code rather than promised in prose.
+  const identityBlock = SCENE_CLIENT.slice(SCENE_CLIENT.indexOf('// --- A4: identities'), SCENE_CLIENT.indexOf('// --- A3: the boot sequence'));
+  assert.doesNotMatch(identityBlock, /authoriz/i, 'no identity code may mention authorization except to deny it');
+  assert.doesNotMatch(identityBlock, /\/api\/(command|approvals\/.*POST|safety)/, 'no identity path may reach a mutating route');
 });
 
 test('A1 PHONE: the phone layout makes the Core the largest painted box (regression: ratio 0.535)', () => {

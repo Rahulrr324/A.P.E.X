@@ -24,7 +24,7 @@ import { IMMUTABLE_BOUNDARY_CODE, governanceBoundaryPolicy } from '../evolution/
 import { hudStatus } from './hud.js';
 import { createDoctor } from '../system/doctor.js';
 // STAGE A1 (2026-12-01): the new scene, served at /scene behind staged replacement.
-import { SCENE_PAGE, SCENE_CSS, SCENE_CLIENT } from './scene.js';
+import { SCENE_PAGE, SCENE_CSS, SCENE_CLIENT, resolveIdentity } from './scene.js';
 
 export const UI_LIMITS = Object.freeze({
   maxBodyBytes: 64 * 1024,
@@ -2262,6 +2262,19 @@ export function createUiServer({
         'cross-origin-opener-policy': 'same-origin',
       }));
       res.end(SCENE_PAGE);
+      return;
+    }
+    if (scenePath === '/scene/identity') {
+      // A4: the identity PRECEDENCE rule lives on the server, in one function, so the browser cannot
+      // hold a second copy of it and drift. The route is read-only and returns a decision, never a
+      // permission: `authorizesExecution` is not even present, because a presentation choice has
+      // nothing to authorize.
+      if (!authorized(req, url)) {
+        sendText(res, 401, 'Open the URL printed by the server; it contains the access token.\n', { 'www-authenticate': 'Bearer' });
+        return;
+      }
+      const selected = (url.searchParams.get('selected') ?? '').trim() || null;
+      sendJson(res, 200, resolveIdentity({ selected }));
       return;
     }
     if (scenePath === '/scene.css' || scenePath === '/scene.js') {

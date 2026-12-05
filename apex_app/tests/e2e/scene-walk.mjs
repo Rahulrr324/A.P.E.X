@@ -398,6 +398,46 @@ export async function walkScene({
           + `(data-scene=${sceneIdentity.scene}, core-stage=${sceneIdentity.hasCore}, title=${sceneIdentity.title})`,
         );
       }
+      // STAGE A3 (2026-12-01): WAIT FOR THE BOOT SEQUENCE, and fail if it does not settle.
+      //
+      // A3 added a full-viewport boot overlay. The walk measured immediately after `load`, while the
+      // overlay was still up, and every viewport reported:
+      //   `core FAILED - 9 of 9 points across the Core are covered by another element`
+      // That message was TRUE and it was about the boot screen, not the Core. Measuring a page in the
+      // middle of its own start-up measures the start-up.
+      //
+      // The wait is bounded and the failure is a THROW rather than a silent continue: a boot that never
+      // settles must fail the walk by name, not produce three viewports of geometry for a page that
+      // never finished loading. A held boot (a failed readiness check) also throws here - the overlay is
+      // deliberately still up in that case, and reporting it as a layout failure would name the wrong
+      // thing.
+      const bootOutcome = await page.evaluate(async () => {
+        const budgetMs = 8000;
+        const started = Date.now();
+        while (Date.now() - started < budgetMs) {
+          const state = document.documentElement.getAttribute('data-boot');
+          if (state === 'done') {
+            return { state, ms: Date.now() - started, held: false };
+          }
+          if (state === 'held') {
+            return { state, ms: Date.now() - started, held: true, status: document.getElementById('boot-status')?.textContent ?? null };
+          }
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        return { state: document.documentElement.getAttribute('data-boot'), ms: Date.now() - started, timedOut: true };
+      });
+      if (bootOutcome.held === true) {
+        throw new Error(
+          `${viewport.name}: the boot sequence HELD at DEGRADED and never finished `
+          + `(${bootOutcome.status ?? 'no status'}); the overlay is still up, so nothing below it can be measured`,
+        );
+      }
+      if (bootOutcome.state !== 'done') {
+        throw new Error(
+          `${viewport.name}: the boot sequence did not settle within 8000ms `
+          + `(data-boot=${bootOutcome.state ?? 'absent'}, waited ${bootOutcome.ms}ms)`,
+        );
+      }
       // Two settled frames before any measurement: a stylesheet that has parsed but not applied
       // produces a plausible and completely wrong layout.
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));

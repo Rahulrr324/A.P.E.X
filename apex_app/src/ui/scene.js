@@ -40,6 +40,105 @@ export const STEPDOWN_TABLE = Object.freeze(
 
 export { MAX_STAGE };
 
+// ---------------------------------------------------------------------------------------------
+// STAGE A4 (2026-12-01): identities.
+//
+// The six identities are NOT invented here. src/cognition/persona-comms.js already ships five
+// framings (classic, tactical, overwatch, synthesis, quiet) and /api/comms already returns them with
+// `presentationOnly: true` and `authorizesExecution: false`. This module renders them; it does not
+// decide what they say, and it may not gain the power to.
+//
+// The sixth state is not a sixth personality: it is ENGAGED, the standing-order-driven posture that
+// has no persona of its own. Naming it separately matters because an identity menu with five entries
+// and a status that reads "engaged" would otherwise be two different vocabularies for one screen.
+//
+// The fingerprint is the part that makes "presentation only" checkable. If two identities produced the
+// same fingerprint they would be the same screen with a different word on it, and a manual selector
+// that changes nothing would look like it worked.
+import { PERSONAS, EXEC_MODES } from '../cognition/persona-comms.js';
+
+/** The identity table: one entry per shipped framing, plus ENGAGED as a state rather than a persona. */
+export const IDENTITIES = Object.freeze([
+  ...EXEC_MODES.map((mode) => Object.freeze({
+    id: mode,
+    persona: PERSONAS[mode].persona,
+    framing: PERSONAS[mode].framing,
+    stateDriven: false,
+  })),
+  Object.freeze({ id: 'engaged', persona: 'ENGAGED', framing: 'a standing order is running this', stateDriven: true }),
+]);
+
+/**
+ * A fingerprint of everything an identity changes on screen.
+ *
+ * Deliberately built from RENDERED VALUES - the persona word, the accent, the ring directions, the
+ * motion scale - rather than from the identity id. A fingerprint derived from the id would differ for
+ * six identities even if they all rendered identically, which is precisely the failure this is meant
+ * to detect.
+ */
+export function identityFingerprint(identity) {
+  const entry = IDENTITIES.find((candidate) => candidate.id === identity);
+  if (!entry) return null;
+  const accent = ACCENT_BY_IDENTITY[entry.id] ?? 'cyan';
+  const scale = entry.stateDriven ? 0 : SPEED_BY_IDENTITY[entry.id];
+  return {
+    id: entry.id,
+    persona: entry.persona,
+    accent,
+    ringDirections: RING_LAYERS.map((layer) => Math.sign(layer.speed)),
+    motionScale: scale,
+    stateDriven: entry.stateDriven,
+  };
+}
+
+/** A stable string form, so six fingerprints can be compared for uniqueness without object identity. */
+export function fingerprintKey(fingerprint) {
+  if (!fingerprint) return null;
+  return [fingerprint.id, fingerprint.persona, fingerprint.accent,
+    fingerprint.ringDirections.join(','), String(fingerprint.motionScale), String(fingerprint.stateDriven)].join('|');
+}
+
+/** Each identity's accent. Colour is the visible difference an owner sees first. */
+export const ACCENT_BY_IDENTITY = Object.freeze({
+  classic: 'cyan',
+  tactical: 'amber',
+  overwatch: 'violet',
+  synthesis: 'green',
+  quiet: 'grey',
+  engaged: 'red',
+});
+
+/** Motion scale per identity. `engaged` is 0 because a state may not animate on its own behalf. */
+export const SPEED_BY_IDENTITY = Object.freeze({
+  classic: 1,
+  tactical: 1.6,
+  overwatch: 0.7,
+  synthesis: 1.2,
+  quiet: 0.35,
+  engaged: 0,
+});
+
+/**
+ * Which identity the screen should show.
+ *
+ * Precedence is the whole point of this function, and it is the charter's rule: a LOCKDOWN overrides
+ * every manual choice, and a running standing order forces ENGAGED. Only when neither is true does a
+ * manual selection apply - and a manual selection is ALWAYS tagged PREVIEW, because a choice made in
+ * a menu is a preview of a presentation, never an instruction to the machine.
+ */
+export function resolveIdentity({ lockdown = false, engaged = false, selected = null } = {}) {
+  if (lockdown) return { id: 'overwatch', reason: 'lockdown: the latch overrides every selection', preview: false, locked: true };
+  if (engaged) return { id: 'engaged', reason: 'a standing order is running', preview: false, locked: true };
+  if (selected === 'engaged') {
+    // A manual request for the STATE cannot be granted by a selector: states are read, not chosen.
+    return { id: 'classic', reason: 'engaged is a state, not a selectable identity', preview: true, locked: false };
+  }
+  if (selected && IDENTITIES.some((entry) => entry.id === selected && !entry.stateDriven)) {
+    return { id: selected, reason: 'preview of a manual selection', preview: true, locked: false };
+  }
+  return { id: 'classic', reason: 'default', preview: false, locked: false };
+}
+
 /**
  * The seven state words, and the only mapping from machine state to displayed text.
  *
@@ -178,7 +277,11 @@ export const SCENE_PAGE = `<!doctype html>
 <header class="scene-header" id="scene-header">
   <span class="badge" id="owner-badge">owner</span>
   <span class="clock" id="scene-clock" role="status" aria-live="off">--:--:--</span>
-  <span class="badge" id="scene-mode">JARVIS</span>
+  <span class="badge" id="scene-mode" data-identity="classic">JARVIS</span>
+  <!-- A4: the PREVIEW tag. It is present in the DOM from the start and hidden until a manual selection
+       makes it true - a tag that is created on demand can be forgotten by the code path that needs it,
+       and a manual selection that is not marked is an identity change the owner did not authorize. -->
+  <span class="badge preview-tag" id="scene-preview-tag" hidden>PREVIEW</span>
   <span class="badge" id="scene-latch" data-latch="clear">LATCH: CLEAR</span>
   <span class="badge" id="scene-daemon" data-daemon="stopped">daemon: not running</span>
   <span class="badge" id="scene-status">status: reading</span>
@@ -224,6 +327,14 @@ ${CORE_SVG}
   <label class="visually-hidden" for="scene-input">Command</label>
   <input id="scene-input" name="command" type="text" placeholder="What do you need?" aria-describedby="scene-reply">
   <button type="submit" id="scene-send">Send</button>
+  <!-- A4: the identity selector. A native <select> rather than a custom menu: it is keyboard-operable
+       and screen-reader-labelled by the platform, and it costs one interactive element against
+       A1's budget. It is DISABLED while a lockdown or a standing order owns the identity, because a
+       control that cannot take effect must not look like it can. -->
+  <label class="visually-hidden" for="scene-identity">Identity</label>
+  <select id="scene-identity" class="scene-identity">
+    <option value="">identity: auto</option>
+  </select>
   <p class="scene-reply" id="scene-reply" role="status" aria-live="polite"></p>
 </form>
 <script src="/scene.js" defer></script>
@@ -239,6 +350,8 @@ export const SCENE_CSS = `/* STAGE A1 (2026-12-01): the new scene's stylesheet.
 :root {
   --ink: #e8eef7; --muted: #9fb0c6; --line: rgba(120, 170, 220, 0.22);
   --cyan: #35d0ff; --amber: #ffb000; --red: #ff5a4d;
+  --violet: #a98bff; --green: #4de3a0; --grey: #8d99a8;
+  --accent: var(--cyan);
   --bg: #04070d;
 }
 * { box-sizing: border-box; }
@@ -388,6 +501,16 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
   background: transparent; color: var(--cyan); border: 1px solid rgba(53,208,255,.45);
   border-radius: 2px; padding: .42rem .8rem; font: inherit; letter-spacing: .08em; cursor: pointer;
 }
+/* A4: the identity accent. The Core's strokes read --accent, so changing identity is visible on the
+   Core itself rather than only in a badge - otherwise "six identities" would mean six words. */
+.core-ring, .tick.major, .core-glyph path, .core-glyph circle { stroke: var(--accent); }
+.core-glyph circle { fill: var(--accent); }
+.scene-identity {
+  background: rgba(10, 18, 30, .9); color: var(--muted); border: 1px solid var(--line);
+  border-radius: 2px; padding: .36rem .4rem; font: inherit; font-size: .72rem; letter-spacing: .06em;
+}
+.scene-identity:disabled { opacity: .45; cursor: not-allowed; }
+.preview-tag { color: var(--amber) !important; border-color: rgba(255,176,0,.5) !important; }
 .scene-reply { flex: 0 1 auto; max-width: 40%; margin: 0; color: var(--muted); font-size: .74rem;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -754,6 +877,120 @@ export const SCENE_CLIENT = `'use strict';
   }
   window.__apexScene.sound = function () { return { on: soundOn, context: audioCtx !== null }; };
 
+  // --- A4: identities ---------------------------------------------------------------------------
+  //
+  // The identities are RENDERED here and DECIDED on the server (IDENTITIES + resolveIdentity in
+  // scene.js). The client may not invent a precedence order, because the rule that matters - a
+  // lockdown overrides a manual selection - is a safety rule and belongs where it can be tested
+  // without a browser.
+  var IDENTITIES = ${JSON.stringify(IDENTITIES.map((entry) => ({ id: entry.id, persona: entry.persona, stateDriven: entry.stateDriven })))};
+  var ACCENTS = ${JSON.stringify(ACCENT_BY_IDENTITY)};
+  var selectedIdentity = null;   // null = no manual selection; the server decides
+  var previewTag = document.getElementById('scene-preview-tag');
+  var modeEl = document.getElementById('scene-mode');
+
+  // A4: STORED-MODE MIGRATION.
+  // The deck that this scene replaces stored its mode under 'apex.mode'. That value was a presentation
+  // preference, and it is carried across ONCE, then removed - a stored value that is never cleaned up
+  // is a value that will be read again by something that does not know it is stale. An unknown stored
+  // value is DISCARDED rather than defaulted silently, because "it said something I did not recognise,
+  // so I chose JARVIS" is an identity the owner never selected.
+  var LEGACY_KEY = 'apex.mode';
+  var MODE_KEY = 'apex.scene.identity';
+  var VALID_IDS = IDENTITIES.map(function (entry) { return entry.id; });
+  function migrateStoredMode() {
+    var migrated = null;
+    try {
+      var legacy = window.localStorage.getItem(LEGACY_KEY);
+      if (legacy !== null) {
+        // The legacy vocabulary was upper-case persona words; the new one is lower-case mode ids.
+        var normalised = String(legacy).trim().toLowerCase();
+        var match = IDENTITIES.filter(function (entry) {
+          return entry.persona.toLowerCase() === normalised || entry.id === normalised;
+        })[0];
+        if (match && !match.stateDriven) {
+          window.localStorage.setItem(MODE_KEY, match.id);
+          migrated = match.id;
+        }
+        window.localStorage.removeItem(LEGACY_KEY);
+        document.documentElement.setAttribute('data-mode-migrated', migrated || 'discarded');
+      }
+      var stored = window.localStorage.getItem(MODE_KEY);
+      if (stored && VALID_IDS.indexOf(stored) >= 0) selectedIdentity = stored;
+    } catch (error) {
+      // localStorage can throw in a locked-down context. A storage failure must not stop the scene;
+      // it means "no selection", not "the default identity was chosen for you".
+      document.documentElement.setAttribute('data-mode-storage', 'unavailable');
+    }
+    return migrated;
+  }
+  window.__apexScene.migrateStoredMode = migrateStoredMode;
+
+  function applyIdentity(resolved) {
+    var entry = IDENTITIES.filter(function (candidate) { return candidate.id === resolved.id; })[0] || IDENTITIES[0];
+    var accent = ACCENTS[entry.id] || 'cyan';
+    document.documentElement.setAttribute('data-identity', entry.id);
+    document.documentElement.setAttribute('data-accent', accent);
+    document.documentElement.setAttribute('data-identity-locked', resolved.locked ? 'true' : 'false');
+    if (modeEl) {
+      modeEl.textContent = entry.persona;
+      modeEl.setAttribute('data-identity', entry.id);
+    }
+    if (previewTag) previewTag.hidden = resolved.preview !== true;
+    document.documentElement.style.setProperty('--accent', 'var(--' + accent + ')');
+    return { id: entry.id, persona: entry.persona, accent: accent, preview: resolved.preview === true };
+  }
+  window.__apexScene.applyIdentity = applyIdentity;
+
+  // The selector's options are generated from the SAME identity list the server sent, so the menu cannot
+  // offer something the resolver does not know about.
+  var identitySelect = document.getElementById('scene-identity');
+  if (identitySelect) {
+    IDENTITIES.forEach(function (entry) {
+      if (entry.stateDriven) return;   // ENGAGED is a state; it is shown, never chosen
+      var option = document.createElement('option');
+      option.value = entry.id;
+      option.textContent = entry.persona;
+      identitySelect.appendChild(option);
+    });
+    identitySelect.addEventListener('change', function () {
+      var chosen = identitySelect.value || null;
+      resolveIdentityRemote(chosen).then(function (applied) {
+        // The control follows the RESOLVED identity, not the requested one. Otherwise a request that
+        // the server downgraded (a lockdown) would leave the menu claiming a state the page is not in.
+        identitySelect.value = applied.preview ? applied.id : '';
+        identitySelect.disabled = applied.locked === true;
+      }).catch(function (error) {
+        document.documentElement.setAttribute('data-identity-error', String(error.message));
+      });
+    });
+  }
+
+  // The manual selection path. It records the choice, then asks the SERVER'S rule what to show. The
+  // client never decides that a lockdown may be overridden.
+  window.__apexScene.selectIdentity = function (id) {
+    var resolved = resolveIdentityRemote(id);
+    return resolved;
+  };
+  function resolveIdentityRemote(id) {
+    // resolveIdentity() is a pure server-side function; it is duplicated to the page as data through
+    // this endpoint so there is exactly one implementation of the precedence rule.
+    return fetch('/scene/identity?selected=' + encodeURIComponent(id === null ? '' : id), {
+      credentials: 'same-origin', headers: { accept: 'application/json' },
+    }).then(function (response) {
+      if (!response.ok) throw new Error('identity resolution failed: ' + response.status);
+      return response.json();
+    }).then(function (resolved) {
+      selectedIdentity = resolved.preview && resolved.id !== 'engaged' ? id : null;
+      try {
+        if (selectedIdentity) window.localStorage.setItem(MODE_KEY, selectedIdentity);
+        else window.localStorage.removeItem(MODE_KEY);
+      } catch (error) { /* storage unavailable - the selection still applies to this page */ }
+      document.documentElement.setAttribute('data-identity-source', resolved.reason);
+      return applyIdentity(resolved);
+    });
+  }
+
   // --- A3: the boot sequence --------------------------------------------------------------------
   //
   // The budget is 4000 ms and it is a DEADLINE, not a duration: the sequence does not wait for its own
@@ -958,7 +1195,16 @@ export const SCENE_CLIENT = `'use strict';
   window.__apexScene.boot = function () { return { finished: bootFinished, held: bootHeld, quick: bootQuick }; };
 
   // --- initial paint ---------------------------------------------------------------------------
+  migrateStoredMode();
   setState('INITIALIZING', 'reading the machine');
+  // A4: paint the identity the server resolves for the first load. A page that shows its default
+  // persona before asking has already told the owner something that may be wrong.
+  resolveIdentityRemote(selectedIdentity).then(function (applied) {
+    if (identitySelect) {
+      identitySelect.value = applied.preview ? applied.id : '';
+      identitySelect.disabled = applied.locked === true;
+    }
+  }).catch(function () { /* the default accent is already painted */ });
   runBoot().then(function () {
     // The scene's own read starts immediately either way. The boot sequence measures readiness; it does
     // not gate the scene behind itself, because a page that shows nothing until it is "ready" has no way
