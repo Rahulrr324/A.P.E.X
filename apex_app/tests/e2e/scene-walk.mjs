@@ -24,6 +24,7 @@ import {
   evaluateSceneDocumentFit,
   evaluateSceneInteractive,
   evaluateSceneAnimation,
+  isVisuallyHidden,
   evaluateHeader,
   evaluateHorizontalOverflow,
   evaluatePanels,
@@ -196,8 +197,24 @@ async function measureScene(page) {
         visibility: style.visibility,
         pointerEvents: style.pointerEvents,
         opacity: style.opacity,
-        ariaHidden: node.getAttribute('aria-hidden') ?? 'false',
+        ariaHidden: node.getAttribute('aria-hidden') === 'true',
+        // The names the shared gate actually reads.
+        //
+        // FOUND BY ITEM 3, and it is older than this item: this object used `display` and `visibility`
+        // while isCountableInteractive() tested `displayNone` and `visibilityHidden`, so those two
+        // exclusions had NEVER fired in a browser run. A display:none control would have been counted
+        // and the count would have looked plausible. Both spellings are emitted rather than renaming
+        // one side, because the walk's own countInteractive() reads the short names.
+        displayNone: style.display === 'none',
+        visibilityHidden: style.visibility === 'hidden',
+        pointerEventsNone: style.pointerEvents === 'none',
+        disabled: node.disabled === true,
+        href: node.tagName.toLowerCase() === 'a' ? !!node.getAttribute('href') : undefined,
+        inViewport: true,
         clipPath: style.clipPath ?? 'none',
+        clip: style.clip ?? 'auto',
+        offsetLeft: box.left,
+        top: box.top,
         reachedByScroller: false,
         inRail: !!node.closest('.scene-rail'),
         // The selector that produced this count, so "3 interactive" is checkable instead of a number.
@@ -218,14 +235,14 @@ async function measureScene(page) {
     // 1px box AND clipped is not visually interactive. It is still focusable, still in the tab order,
     // and still good - it just does not occupy the screen, which is what this count is about. The
     // exclusion is NAMED rather than silently dropped, so the count stays auditable.
-    const visuallyHidden = (node) => {
-      const tiny = node.width <= 1 || node.height <= 1;
-      const clipped = node.clipPath && node.clipPath !== 'none' && /inset\(/.test(node.clipPath);
-      return tiny && clipped;
-    };
+    // The SAME predicate the shared gate uses. The first version of this item fixed only this local
+    // counter, CI still reported the skip link counted, and the reason was that judgeScene() scores
+    // through evaluateSceneInteractive() -> isCountableInteractive(), which had its own rule. Two
+    // counters, one corrected. This one now defers to the gate so they cannot disagree again.
+    const visuallyHidden = isVisuallyHidden;
     const countInteractive = (nodes) => nodes.filter((node) => {
       if (node.display === 'none' || node.visibility === 'hidden') return false;
-      if (node.ariaHidden === 'true') return false;
+      if (node.ariaHidden === true) return false;
       if (node.pointerEvents === 'none') return false;
       if (Number(node.opacity) === 0) return false;
       if (visuallyHidden(node)) return false;

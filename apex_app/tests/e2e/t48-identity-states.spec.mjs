@@ -26,19 +26,57 @@
 //
 // Everything below runs against `bin/apex-serve.js` with a temporary data directory. No mocks.
 import { test, expect } from '@playwright/test';
+import { chromium } from 'playwright';
 import { startT44Ui, T44_ORDER_TITLE } from './t44-fixtures.mjs';
+import { resolveBrowser, noBrowserDiagnostic, BROWSER_BINARY_SCHEMA } from '../../src/ui/browser-binary.js';
+
+// THE BROWSER IS THE SYSTEM'S, NOT PLAYWRIGHT'S.
+//
+// The first version of this file used the default Playwright fixture, and every one of its four tests
+// failed in 1-2 ms with `browserType.launch: Executable doesn't exist at .../chrome-headless-shell`.
+// That is the same one-line error I could reproduce locally, and it is why CI reported four failures
+// with no assertion text: the tests never reached an assertion. Every other browser spec in this repo
+// resolves a system Edge/Chrome through src/ui/browser-binary.js, because the runner has the browser
+// installed and the Playwright download is not available in this environment. This spec now does the
+// same, and states the binary it used.
+function playwrightChromiumPath() {
+  try {
+    return chromium.executablePath();
+  } catch {
+    return null;
+  }
+}
+
+const resolution = resolveBrowser({
+  platform: process.platform,
+  env: process.env,
+  playwrightPath: playwrightChromiumPath(),
+});
 
 let fixture = null;
 let baseUrl = null;
+let browser = null;
 
 test.beforeAll(async () => {
   fixture = await startT44Ui({ withRepo: true });
   baseUrl = fixture.base;
+  if (resolution.executable) {
+    browser = await chromium.launch({ executablePath: resolution.executable, headless: true });
+  }
 });
 
 test.afterAll(async () => {
+  if (browser) await browser.close();
   if (fixture) await fixture.stop();
 });
+
+/** One authorised page per test, on the shared system browser. */
+async function scenePage(testInfo) {
+  test.skip(!resolution.executable, noBrowserDiagnostic(resolution));
+  const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+  testInfo.attach('browser', { body: JSON.stringify({ binary: resolution.browser?.label ?? null, path: resolution.executable }), contentType: 'application/json' });
+  return { context, page: await context.newPage() };
+}
 
 /** Open the scene, authorised, with the boot sequence already settled. */
 async function openScene(page) {
@@ -52,7 +90,9 @@ async function openScene(page) {
   await page.waitForFunction(() => document.querySelector('#scene-mode')?.getAttribute('data-identity') !== null, null, { timeout: 10_000 });
 }
 
-test('A4/item 4: with no routine and no incident, neither ULTRON nor ENGAGED is on screen', async ({ page }) => {
+test('A4/item 4: with no routine and no incident, neither ULTRON nor ENGAGED is on screen', async ({}, testInfo) => {
+  const { context, page } = await scenePage(testInfo);
+  try {
   await openScene(page);
   const before = await page.evaluate(() => ({
     id: document.querySelector('#scene-mode')?.getAttribute('data-identity') ?? null,
@@ -70,9 +110,14 @@ test('A4/item 4: with no routine and no incident, neither ULTRON nor ENGAGED is 
     return response.ok ? (await response.json()).signals : { error: response.status };
   });
   expect(signals.standingOrderRunning, `no routine should be running yet: ${JSON.stringify(signals)}`).toBe(false);
+  } finally {
+    await context.close();
+  }
 });
 
-test('A4/item 4: ULTRON appears while a standing-order routine is running, and only then', async ({ page }) => {
+test('A4/item 4: ULTRON appears while a standing-order routine is running, and only then', async ({}, testInfo) => {
+  const { context, page } = await scenePage(testInfo);
+  try {
   await openScene(page);
 
   // Create a real order. `system.inspect_processes` is a read-only local capability the T-44 fixture
@@ -139,9 +184,14 @@ test('A4/item 4: ULTRON appears while a standing-order routine is running, and o
     const response = await fetch('/scene/identity');
     return (await response.json()).id;
   }), { timeout: 20_000 }).not.toBe('ultron');
+  } finally {
+    await context.close();
+  }
 });
 
-test('A4/item 4: ENGAGED is incident-driven, and the live reading decides', async ({ page }) => {
+test('A4/item 4: ENGAGED is incident-driven, and the live reading decides', async ({}, testInfo) => {
+  const { context, page } = await scenePage(testInfo);
+  try {
   await openScene(page);
 
   // Read the SAME signals the page reads. If the machine is not in a critical condition, this spec
@@ -173,9 +223,14 @@ test('A4/item 4: ENGAGED is incident-driven, and the live reading decides', asyn
         + 'against a live incident; only its precedence is asserted by the unit gate. This is reported, not hidden.',
     });
   }
+  } finally {
+    await context.close();
+  }
 });
 
-test('A4/item 4: a manual selection shows the PREVIEW tag, and a state cannot be selected', async ({ page }) => {
+test('A4/item 4: a manual selection shows the PREVIEW tag, and a state cannot be selected', async ({}, testInfo) => {
+  const { context, page } = await scenePage(testInfo);
+  try {
   await openScene(page);
 
   // The selector offers only selectable personas - never a state.
@@ -210,4 +265,7 @@ test('A4/item 4: a manual selection shows the PREVIEW tag, and a state cannot be
   });
   expect(smuggled.id).not.toBe('ultron');
   expect(smuggled.reason).toMatch(/a state, not a selectable identity/);
+  } finally {
+    await context.close();
+  }
 });

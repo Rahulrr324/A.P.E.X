@@ -205,7 +205,41 @@ export function isCountableInteractive(node) {
   if (String(node.tag).toLowerCase() === 'a' && node.href === false) return false;
   // 4. actually reachable: on screen now, or inside a scroller that can bring it on screen
   if (node.inViewport === false && node.reachedByScroller !== true) return false;
+  // 5. STAGE A TIGHTENING (item 3): a visually-hidden control is NOT a control on the first screen.
+  //
+  // The published selector list on desktop read `a, button, input, button, select`, and that leading `a`
+  // was the skip link: 1px x 1px, clipped, invisible until a keyboard user focuses it. It is correct
+  // accessibility - it must stay in the page and in the tab order - and it is not something a user sees
+  // or clicks on the first screen, so counting it inflates "5 interactive" with an element that is not
+  // there yet.
+  //
+  // This lives HERE, in the shared gate, and not in the browser walk. The first attempt fixed only the
+  // walk's own counter and CI still reported `a` counted, because judgeScene() calls this function: two
+  // counters existed and only one of them was corrected. There is one rule now.
+  if (isVisuallyHidden(node)) return false;
   return true;
+}
+
+/**
+ * A control that is in the DOM and in the tab order but does not occupy the screen.
+ *
+ * The classic pattern is the "skip to content" link: a 1px box, clipped, expanded by :focus. The test
+ * does not name that element - it names the PROPERTY, so any future visually-hidden control is treated
+ * the same way, and the exclusion is reported rather than silent.
+ */
+export function isVisuallyHidden(node) {
+  if (!node) return false;
+  const width = Number(node.width ?? 0);
+  const height = Number(node.height ?? 0);
+  if (!(width <= 1 || height <= 1)) return false;
+  // Chromium does not serialise `clip-path: inset(50%)` as `inset(...)` once the inset is large; it can
+  // come back as a matrix. So any clip form counts, as does the legacy `clip`, as does being parked far
+  // off-screen. The element must ALSO be a 1px box, which is what keeps a real clipped-but-large
+  // control from being excluded by accident.
+  const clipPath = node.clipPath != null && String(node.clipPath) !== 'none';
+  const clip = node.clip != null && String(node.clip) !== 'auto';
+  const offscreen = Number(node.offsetLeft ?? 0) <= -999 || Number(node.top ?? 0) <= -999;
+  return clipPath || clip || offscreen;
 }
 
 export function countVisibleInteractive(nodes) {
@@ -220,7 +254,26 @@ export function evaluateInteractiveCount(nodes, { max = T46_TARGETS.interactiveM
     count,
     max,
     over: Math.max(0, count - max),
-    counted: counted.map((node) => ({ tag: node.tag, id: node.id ?? null })),
+    // The whole identity of each counted control travels with it. The first version kept only tag and
+    // id, so the published list rendered as `a, button, input, button, select` - five entries, no
+    // names, and the owner's question ("is an expected control missing?") unanswerable. className and
+    // selector are carried so the list can be READ.
+    counted: counted.map((node) => ({
+      tag: node.tag,
+      id: node.id ?? null,
+      className: typeof node.className === 'string' ? node.className : null,
+      selector: node.selector ?? null,
+    })),
+    // Named, not silently dropped: what was focusable and left out, and why.
+    excluded: (Array.isArray(nodes) ? nodes : [])
+      .filter((node) => node && !isCountableInteractive(node))
+      .map((node) => ({
+        tag: node.tag,
+        id: node.id ?? null,
+        className: typeof node.className === 'string' ? node.className : null,
+        selector: node.selector ?? null,
+        reason: isVisuallyHidden(node) ? 'visually hidden (1px box, clipped or off-screen)' : 'not painted',
+      })),
   };
 }
 
@@ -486,6 +539,10 @@ export function evaluateSceneInteractive(nodes, { max = T46_TARGETS.interactiveM
     railMax,
     counted: base.counted,
     countedInRail: railCount.counted,
+    // Propagated for the same reason it exists: a count is auditable only if the exclusions beside it
+    // are readable. Leaving this behind in evaluateInteractiveCount is how the first fix reached the
+    // unit test but not the published annotation.
+    excluded: base.excluded ?? [],
     failures,
   };
 }

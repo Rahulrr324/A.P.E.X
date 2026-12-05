@@ -1274,6 +1274,12 @@ jobs:
                   out = tag + (f"#{eid}" if eid else '') + (f".{cls}" if cls else '')
                   return out
               sel_txt = ', '.join([_sel(e) for e in counted]) or 'none'
+              # The EXCLUSIONS travel beside the inclusions. A count is auditable only if the reader can
+              # see what was focusable and deliberately left out - the skip link is the case in point.
+              left_out = inter.get('excluded') or []
+              if left_out:
+                  sel_txt += ' | excluded: ' + ', '.join(
+                      f"{_sel(e)} ({e.get('reason','?')})" for e in left_out)
               parts.append(
                   f"{name}: core {core.get('diameter','?')}px ratio {core.get('areaRatio','?')} "
                   f"| hdr {head.get('height','?')} | int {inter.get('count','?')}/{inter.get('max','?')} "

@@ -535,19 +535,34 @@ test('ITEM 2: the area left for the modules is MEASURED, not asserted by asserti
 
 test('ITEM 3: a visually-hidden skip link is NOT counted as an interactive', () => {
   // Found by the selector list this item added. The desktop list came out as `a, button, input,
-  // button, select` and the `a` was the skip link: 1px x 1px with clip-path: inset(50%). It is correct
-  // accessibility and it does not occupy the screen, so it is not an interactive control on the first
-  // screen. The counter now excludes "1px AND clipped" rather than special-casing this element.
-  const walkSource = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
-  assert.match(walkSource, /const visuallyHidden = \(node\) => \{/, 'the rule must be a named predicate');
-  assert.match(walkSource, /node\.width <= 1 \|\| node\.height <= 1/, 'the tiny half of the rule');
-  assert.match(walkSource, /inset\(/, 'the clipped half of the rule');
-  assert.match(walkSource, /if \(visuallyHidden\(node\)\) return false;/, 'and it must be applied');
-  // The exclusion must be NAMED in the output, not silently dropped.
-  assert.match(walkSource, /excluded: allInteractive/, 'exclusions must be published');
-  assert.match(walkSource, /visually hidden \(1px \+ clipped\)/, 'with the reason');
-  // The skip link itself is still in the markup and still focusable: it is excluded from a COUNT, not
-  // removed from the page.
+  // button, select` and the `a` was the skip link: 1px x 1px, clipped, invisible until focused. It is
+  // correct accessibility and it does not occupy the screen, so it is not a control on the first screen.
+  //
+  // This is asserted on BEHAVIOUR, through the same gate the browser walk scores with, because the
+  // first version of this test read the walk's source for a regex and passed while CI still counted the
+  // skip link: the walk had two counters and only one was fixed. A source-shaped assertion cannot see
+  // that. This one cannot miss it.
+  const skipLink = {
+    tag: 'a', id: null, className: 'skip-link', selector: 'a.skip-link',
+    width: 1, height: 1, clipPath: 'inset(50%)', inViewport: true,
+  };
+  const sound = { tag: 'button', id: 'scene-sound', className: 'badge', selector: 'button#scene-sound.badge', width: 32, height: 32 };
+  const input = { tag: 'input', id: 'scene-input', className: null, selector: 'input#scene-input', width: 300, height: 32 };
+  const verdict = evaluateSceneInteractive([skipLink, sound, input], { rail: [] });
+  assert.equal(verdict.count, 2, 'the skip link must not be counted');
+  assert.deepEqual(verdict.counted.map((node) => node.selector), ['button#scene-sound.badge', 'input#scene-input']);
+  // Every counted entry carries its identity, so the published list is READABLE - the defect the owner
+  // actually hit was a list of five anonymous entries.
+  for (const entry of verdict.counted) assert.ok(entry.selector, 'each counted entry must name itself');
+  // The exclusion is NAMED rather than silently dropped, so the count stays auditable.
+  assert.equal(verdict.excluded.length, 1);
+  assert.equal(verdict.excluded[0].selector, 'a.skip-link');
+  assert.match(verdict.excluded[0].reason, /visually hidden/);
+  // A 1px box that is NOT clipped is still counted: the rule is tiny AND hidden, not tiny alone, so a
+  // genuinely small control is not swept up by accident.
+  const tinyButVisible = { tag: 'button', id: 'tiny', width: 1, height: 1, selector: 'button#tiny' };
+  assert.equal(evaluateSceneInteractive([tinyButVisible], { rail: [] }).count, 1);
+  // And the skip link is still in the page, still focusable: excluded from a COUNT, not removed.
   assert.match(SCENE_PAGE, /class="skip-link" href="#main-content"/);
 });
 

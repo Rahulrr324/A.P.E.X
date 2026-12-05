@@ -351,3 +351,33 @@ was a way of measuring that looked authoritative and was not.
 **Verification.** `stage-a-scene-gates` 84/84; the three suites 94/94; the full suite below. The corrected
 flow was driven end to end against the T-44 fixture: `classic` -> invoke -> `ultron`
 (`drivenBy: standing-order-running`) -> toggle -> `classic`.
+
+### L-71 - t48 never launched a browser, and the interactive gate had a dead branch
+
+**Reason.** CI `47510831238` (commit `db52683`) was red again, and the two causes were both mine, both
+invisible to a green local `npm test` because neither needs Chromium to show itself:
+
+1. **t48 used Playwright's own browser.** Every other spec in this tree resolves the SYSTEM browser
+   through `src/ui/browser-binary.js` and calls `chromium.launch({ executablePath })`, because the
+   runner has Edge installed and the Playwright download is not reachable. t48 used the default
+   `page` fixture, so all four tests died in 1-2 ms with
+   `browserType.launch: Executable doesn't exist at ...chrome-headless-shell` - before a single
+   assertion, which is why the CI annotation had four titles and no text. Reproduced locally in one
+   command. It now resolves the same way, attaches the binary it used, and SKIPS with the standard
+   diagnostic when no browser exists rather than failing as though the product were broken.
+2. **The interactive gate had a branch that could never fire.** The browser walk emitted nodes shaped
+   `{ display, visibility, pointerEvents, ariaHidden: 'false' }`, while `isCountableInteractive()`
+   tested `displayNone`, `visibilityHidden`, `pointerEventsNone`, `ariaHidden === true`. None of those
+   four exclusions had ever been true in a browser run, so a `display:none` control would have been
+   counted and the number would have looked entirely plausible. The walk now emits the names the gate
+   reads (and the boolean `ariaHidden`), and there is ONE visually-hidden rule shared by the walk and
+   the gate instead of two counters that disagree.
+
+**Also corrected here:** the ITEM 3 test asserted a regex against the walk's source, which is how
+problem 2 survived it. It now drives `evaluateSceneInteractive` with real node shapes, so a rule that
+does not fire is a failing assertion.
+
+**Verification.** `stage-a-scene-gates` 84/84; t48 under Playwright: 4 skipped with the no-browser
+diagnostic locally (it exercises the real path in CI). The identity flow itself was driven end to end
+against the T-44 fixture: `classic` -> invoke -> `ultron` (`drivenBy: standing-order-running`) -> toggle
+-> `classic`.
