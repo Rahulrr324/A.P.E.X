@@ -21,7 +21,24 @@
 //              Anything not built is absent rather than stubbed: the charter's definition of done says do
 //              not show a control that does not work, so a control that would not work is not rendered.
 
+// STAGE A2 (2026-12-01): the step-down ladder is NOT defined here.
+//
+// The first version of this file carried its own `STAGE_FACTOR = [1, 0.85, ...]` - a second, private
+// idea of what "five stages of degradation" means. The app already ships one at src/ui/hud.js:
+// VISUAL_STAGES, six entries from 0 to MAX_STAGE, each naming exactly which layers it drops, and
+// resolveStepDown() turning ResourceFabric telemetry into a stage. Two ladders would drift, and the
+// one on screen would be the one nobody tested. So the scene imports the shipped ladder and the
+// browser is told the stage by the server, not by its own frame counter.
+import { VISUAL_STAGES, MAX_STAGE, resolveStepDown } from './hud.js';
+
 export const SCENE_SCHEMA = 'apex.scene/1';
+
+/** The ladder as the page needs it: stage -> the layers that stage has dropped. */
+export const STEPDOWN_TABLE = Object.freeze(
+  VISUAL_STAGES.map((entry) => Object.freeze({ stage: entry.stage, name: entry.name, dropped: entry.dropped })),
+);
+
+export { MAX_STAGE };
 
 /**
  * The seven state words, and the only mapping from machine state to displayed text.
@@ -153,6 +170,9 @@ export const SCENE_PAGE = `<!doctype html>
   <span class="badge" id="scene-latch" data-latch="clear">LATCH: CLEAR</span>
   <span class="badge" id="scene-daemon" data-daemon="stopped">daemon: not running</span>
   <span class="badge" id="scene-status">status: reading</span>
+  <!-- A2: output-only sound, OFF by default. aria-pressed carries the state, and the button is the
+       only path to enabling it - there is no autoplay and no listening path anywhere in this page. -->
+  <button type="button" id="scene-sound" aria-pressed="false" class="badge sound">sound: off</button>
 </header>
 <main id="main-content" class="scene-main">
   <aside class="scene-rail left" aria-label="Missions">
@@ -173,6 +193,7 @@ ${CORE_SVG}
     </div>
     <p class="core-word" id="core-word" role="status" aria-live="polite">INITIALIZING</p>
     <p class="core-sub" id="core-sub">reading the machine</p>
+    <p class="core-progress-note" id="core-progress-note"></p>
   </section>
   <aside class="scene-rail right" aria-label="Attention">
     <section class="module" id="module-attention">
@@ -309,6 +330,12 @@ body {
   color: var(--ink); text-align: center;
 }
 .core-sub { margin: .1rem 0 0; color: var(--muted); font-size: .74rem; text-align: center; }
+.core-progress-note { margin: .15rem 0 0; color: var(--muted); font-size: .66rem; letter-spacing: .04em; text-align: center; }
+.scene-header #scene-sound {
+  background: transparent; font: inherit; cursor: pointer; color: var(--muted);
+  font-size: .72rem; letter-spacing: .06em;
+}
+.scene-header #scene-sound[aria-pressed="true"] { color: var(--cyan); border-color: rgba(53,208,255,.45); }
 body[data-core-state="degraded"] .core-word { color: var(--amber); }
 body[data-core-state="lockdown"] .core-word { color: var(--red); }
 
@@ -380,14 +407,16 @@ export const SCENE_CLIENT = `'use strict';
   var frames = 0;
   var windowStart = 0;
   var fps = null;
-  var stage = 0;              // 0 = full, 1..5 = step-down ladder
-  var lowFpsSince = 0;
+  // The ladder is READ, not invented. It is interpolated at serve time from
+  // src/ui/hud.js VISUAL_STAGES, so the page and the deck cannot disagree about what stage 3 drops.
+  var STEPDOWN = ${JSON.stringify(STEPDOWN_TABLE)};
+  var MAX_STAGE = ${MAX_STAGE};
+  var stage = 0;
+  var stageOverride = null;   // null = auto
   var running = true;
   var rafId = null;
   var angles = layers.map(function () { return 0; });
 
-  // How much of the detail each stage keeps. Stage 5 is static: angle stops advancing.
-  var STAGE_FACTOR = [1, 0.85, 0.6, 0.35, 0.15, 0];
 
   function frame(now) {
     if (!running) { rafId = null; return; }
@@ -399,23 +428,15 @@ export const SCENE_CLIENT = `'use strict';
       window.__apexFps = fps;
       frames = 0;
       windowStart = now;
-      // 5-stage step-down: fps under 30 sustained for 2 s drops one stage.
-      if (fps < 30) {
-        if (!lowFpsSince) lowFpsSince = now;
-        else if (now - lowFpsSince > 2000 && stage < 5) {
-          stage += 1;
-          lowFpsSince = 0;
-          document.documentElement.setAttribute('data-core-stage', String(stage));
-        }
-      } else {
-        lowFpsSince = 0;
-      }
     }
     if (!reduced) {
       var dt = elapsed > 0 ? 1 / Math.max(fps || 60, 1) : 0;
+      // Detail is scaled by what the CURRENT LADDER STAGE has not yet dropped. At the last stage the
+      // rings stop; the Core state word stays legible, which is the one thing the ladder may not drop.
+      var factor = stage >= MAX_STAGE ? 0 : 1 - stage / (MAX_STAGE + 1);
       for (var i = 0; i < layers.length; i += 1) {
         var speed = parseFloat(layers[i].getAttribute('data-speed')) || 0;
-        angles[i] += speed * dt * STAGE_FACTOR[stage];
+        angles[i] += speed * dt * factor;
         layers[i].setAttribute('transform', 'rotate(' + angles[i].toFixed(2) + ' 50 50)');
       }
     }
@@ -441,6 +462,15 @@ export const SCENE_CLIENT = `'use strict';
     tickCount: function () { return document.querySelectorAll('.tick').length; },
     blockCount: function () { return blocks.length; },
     stage: function () { return stage; },
+    maxStage: function () { return MAX_STAGE; },
+    stepdown: function () { return STEPDOWN; },
+    dropped: function () { return (STEPDOWN[stage] || { dropped: [] }).dropped.slice(); },
+    setStage: function (next) {
+      var value = Math.max(0, Math.min(MAX_STAGE, Math.round(Number(next) || 0)));
+      stage = value;
+      document.documentElement.setAttribute('data-core-stage', String(value));
+      return value;
+    },
     angles: function () { return angles.slice(); },
     reducedMotion: reduced,
   };
@@ -455,6 +485,14 @@ export const SCENE_CLIENT = `'use strict';
     }
     document.documentElement.setAttribute('data-progress',
       value === null || value === undefined ? 'n/a' : String(value));
+    // A2: the arc says which of the two it is. An empty arc with no explanation is indistinguishable
+    // from an arc that failed to bind, so the reason is written next to it.
+    var note = document.getElementById('core-progress-note');
+    if (note) {
+      note.textContent = value === null || value === undefined
+        ? 'progress n/a — no approvals observed yet'
+        : filled + '/' + blocks.length + ' blocks — ' + Math.round(value * 100) + '% of approvals closed';
+    }
     return filled;
   }
   window.__apexScene.setProgress = setProgress;
@@ -542,11 +580,136 @@ export const SCENE_CLIENT = `'use strict';
     });
   }
 
+  // --- the live read --------------------------------------------------------------------------
+  // The state word and the progress arc are BOUND TO REAL READS, and every word is derived from a field
+  // the server actually publishes. The previous version left them at INITIALIZING forever and reported
+  // "reading the machine" as though a read were happening; nothing was fetched. A reading that is never
+  // taken is a decoration with a status colour.
+  //
+  // Honesty rules encoded below:
+  //   * LOCKDOWN comes from killSwitch.active - the durable latch, not a screenshot of one.
+  //   * AWAITING APPROVAL comes from /api/approvals total, which is the queue the human actually sees.
+  //   * DEGRADED is only ever set when a read FAILED. A failed fetch is not a healthy idle machine.
+  //   * progress is approvals handled out of the queue WHEN there is a queue; with an empty queue there
+  //     is no progress to show, so the arc renders as n/a rather than as a full or half-full ring.
+  var lastRead = { at: null, ok: false, failures: [] };
+
+  function readJson(path) {
+    return fetch(path, { credentials: 'same-origin', headers: { accept: 'application/json' } })
+      .then(function (response) {
+        if (!response.ok) throw new Error(path + ' returned ' + response.status);
+        return response.json();
+      });
+  }
+
+  function deriveState(state, approvals) {
+    if (state.killSwitch && state.killSwitch.active === true) {
+      return { word: 'LOCKDOWN', reason: state.killSwitch.reason || 'kill switch engaged' };
+    }
+    if (approvals.total > 0) {
+      return { word: 'AWAITING APPROVAL', reason: approvals.total + ' waiting on you' };
+    }
+    var running = (state.tasks || []).filter(function (task) {
+      return task && (task.status === 'running' || task.status === 'in_progress');
+    });
+    if (running.length > 0) return { word: 'EXECUTING', reason: running.length + ' task(s) running' };
+    var sessions = state.reasoning && state.reasoning.sessions;
+    if (Array.isArray(sessions) && sessions.length > 0) return { word: 'THINKING', reason: 'reasoning in progress' };
+    return { word: 'IDLE', reason: 'nothing running' };
+  }
+
+  // Progress is a RATIO OF REAL WORK: approvals closed against approvals seen, tracked across reads.
+  // With no approvals seen there is nothing to divide, so the answer is null and the arc says n/a.
+  var seenApprovals = 0;
+  var closedApprovals = 0;
+
+  function refresh() {
+    return Promise.all([readJson('/api/state'), readJson('/api/approvals')])
+      .then(function (results) {
+        var state = results[0];
+        var approvals = results[1];
+        if (approvals.total > seenApprovals) seenApprovals = approvals.total;
+        if (approvals.total < seenApprovals) {
+          closedApprovals += seenApprovals - approvals.total;
+          seenApprovals = approvals.total;
+        }
+        var word = deriveState(state, approvals);
+        setState(word.word, word.reason);
+        setProgress(seenApprovals > 0 ? closedApprovals / seenApprovals : null);
+
+        fillList('scene-attention', 'scene-attention-empty', '/api/approvals', (approvals.items || []).map(function (item) {
+          return (item.title || item.summary || item.id || 'approval') + (item.risk ? ' [' + item.risk + ']' : '');
+        }));
+        fillList('scene-missions', 'scene-missions-empty', '/api/state tasks', (state.tasks || []).map(function (task) {
+          return (task.title || task.id || 'task') + ' — ' + (task.status || 'unknown');
+        }));
+        fillList('scene-sensors', 'scene-sensors-empty', '/api/state perception', (function () {
+          var out = [];
+          var p = state.perception || {};
+          Object.keys(p).forEach(function (key) {
+            var value = p[key];
+            if (value === null || value === undefined) return;
+            out.push(key + ': ' + (typeof value === 'object' ? JSON.stringify(value).slice(0, 40) : String(value)));
+          });
+          return out.slice(0, 8);
+        })());
+
+        // Local autonomy stage is a real reading; show it when the fabric reports one.
+        var stage = state.hud && state.hud.stepDown && state.hud.stepDown.auto
+          ? state.hud.stepDown.auto.stage : 0;
+        window.__apexScene.setStage(stage);
+
+        lastRead = { at: new Date().toISOString(), ok: true, failures: [] };
+        return lastRead;
+      })
+      .catch(function (error) {
+        // A failed read is DEGRADED, with the reason shown. It is never silently IDLE.
+        setState('DEGRADED', String(error && error.message ? error.message : error));
+        setProgress(null);
+        lastRead = { at: new Date().toISOString(), ok: false, failures: [String(error)] };
+        return lastRead;
+      });
+  }
+  window.__apexScene.refresh = refresh;
+  window.__apexScene.lastRead = function () { return lastRead; };
+
+  // --- optional sound, OFF by default, with a mute control ---------------------------------------
+  // Output only. There is no microphone path here: the page cannot listen, and the mute control is the
+  // only way sound is ever enabled. WebAudio needs a user gesture to start, which is exactly right - the
+  // owner opts in by pressing the button, and the button's state is the truth of whether it is on.
+  var soundOn = false;
+  var audioCtx = null;
+  var soundButton = document.getElementById('scene-sound');
+  function chime() {
+    if (!soundOn || !audioCtx) return;
+    var osc = audioCtx.createOscillator();
+    var gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 520;
+    gain.gain.value = 0.02;
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.12);
+  }
+  if (soundButton) {
+    soundButton.addEventListener('click', function () {
+      soundOn = !soundOn;
+      soundButton.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+      soundButton.textContent = soundOn ? 'sound: on' : 'sound: off';
+      document.documentElement.setAttribute('data-sound', soundOn ? 'on' : 'off');
+      if (soundOn && !audioCtx && window.AudioContext) audioCtx = new window.AudioContext();
+      if (soundOn) chime();
+    });
+  }
+  window.__apexScene.sound = function () { return { on: soundOn, context: audioCtx !== null }; };
+
   // --- initial paint ---------------------------------------------------------------------------
   setState('INITIALIZING', 'reading the machine');
-  fillList('scene-missions', 'scene-missions-empty', '/api/missions', []);
-  fillList('scene-git', 'scene-git-empty', '/api/git/status', []);
-  fillList('scene-attention', 'scene-attention-empty', '/api/briefing', []);
-  fillList('scene-sensors', 'scene-sensors-empty', '/api/state', []);
+  refresh();
+  // One timer, and only for the reads. The animation is the rAF loop; polling is not a second animation.
+  window.setInterval(refresh, 3000);
+
+  // The walk needs to know the page finished its first read before it judges the state word.
+  window.__apexScene.ready = refresh();
 })();
 `;

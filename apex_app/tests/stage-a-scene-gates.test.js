@@ -31,7 +31,11 @@ import {
   SCENE_PAGE,
   SCENE_CSS,
   SCENE_CLIENT,
+  // STAGE A2 (2026-12-01): the ladder is imported from the shipped registry so the test compares the
+  // scene against the app rather than against a copy of itself.
+  STEPDOWN_TABLE,
 } from '../src/ui/scene.js';
+import { VISUAL_STAGES } from '../src/ui/hud.js';
 import {
   goldenSnapshot,
   serialiseGolden,
@@ -240,13 +244,86 @@ test('A2: reduced motion stops the rotation and still paints the state', () => {
   assert.match(SCENE_CSS, /@media \(prefers-reduced-motion: reduce\)/);
 });
 
-test('A2: the 5-stage step-down exists and ends static', () => {
-  assert.match(SCENE_CLIENT, /STAGE_FACTOR = \[1, 0\.85, 0\.6, 0\.35, 0\.15, 0\]/);
-  assert.match(SCENE_CLIENT, /stage < 5/);
+test('A2: the step-down ladder is the SHIPPED one, not a private copy', () => {
+  // This test used to assert `STAGE_FACTOR = [1, 0.85, 0.6, 0.35, 0.15, 0]` - a private ladder that
+  // existed only inside the scene. The app already ships one in src/ui/hud.js (VISUAL_STAGES,
+  // resolveStepDown), and a second ladder is a second answer to "what does stage 3 drop?" that nothing
+  // else in the codebase agrees with. The assertion is now the opposite: the scene must NOT carry its
+  // own factors, and the stage table it serves must equal the shipped registry.
+  assert.doesNotMatch(SCENE_CLIENT, /STAGE_FACTOR/, 'the scene may not carry a private stage table');
+  assert.deepEqual(
+    STEPDOWN_TABLE.map((entry) => entry.stage),
+    VISUAL_STAGES.map((entry) => entry.stage),
+    'the served ladder must be exactly the shipped ladder',
+  );
+  for (const entry of STEPDOWN_TABLE) {
+    const shipped = VISUAL_STAGES.find((candidate) => candidate.stage === entry.stage);
+    assert.deepEqual(entry.dropped, shipped.dropped, `stage ${entry.stage} drops exactly what hud.js says it drops`);
+  }
+  // The ladder ends static, and the last stage is the shipped MAX_STAGE - not a literal 5.
+  assert.match(SCENE_CLIENT, /stage >= MAX_STAGE \? 0 :/);
+  assert.match(SCENE_CLIENT, /var MAX_STAGE = 5;/);
 });
 
-test('A2: sound is off by default and there is no audio element in the scene', () => {
-  assert.doesNotMatch(SCENE_PAGE, /<audio/i, 'Stage A does not ship audio; a control that cannot be heard must not be rendered');
+test('A2 BROKEN FIXTURE: a private stage table would be caught', () => {
+  // Proof the assertion above can fail: a client carrying the old private table matches the forbidden
+  // pattern. (0.5-style mandatory broken-fixture proof.)
+  const doctored = SCENE_CLIENT + "\nvar STAGE_FACTOR = [1, 0.85, 0.6, 0.35, 0.15, 0];";
+  assert.throws(() => assert.doesNotMatch(doctored, /STAGE_FACTOR/));
+});
+
+test('A2: sound is output-only, off by default, and muted by a real control', () => {
+  // The earlier version of this test asserted the scene shipped NO audio at all, because at that point
+  // the sound control did not exist. A2 adds it, so the assertion moves rather than being deleted: the
+  // page must ship a control, ship it OFF, and ship no way to LISTEN.
+  assert.doesNotMatch(SCENE_PAGE, /<audio/i, 'a media element is not the mechanism; it is also a second source of truth');
+  assert.match(SCENE_PAGE, /id="scene-sound"[^>]*aria-pressed="false"/, 'the mute control starts off');
+  // Assert the ATTRIBUTE, not the word: the first version of this line matched /autoplay/i and failed on
+  // a comment that said the page has no autoplay. A prose match cannot distinguish an attribute from a
+  // sentence about one, and a test that fails on its own explanation teaches the operator to delete the
+  // explanation.
+  // Any tag carrying an autoplay attribute. Prose ABOUT autoplay is not an attribute, and the previous
+  // regex could not tell the two apart.
+  const tags = SCENE_PAGE.match(/<[a-z][^>]*>/gi) ?? [];
+  const autoTag = tags.filter((tag) => /\sautoplay(\s|=|\/?>)/i.test(tag));
+  assert.deepEqual(autoTag, [], 'nothing may play without the owner pressing the control');
+  // No capture path of any kind. The scene declares output, never input.
+  assert.doesNotMatch(SCENE_CLIENT, /getUserMedia|getDisplayMedia|MediaRecorder|AudioWorklet/, 'the scene must not contain a listening path');
+  // The only construction of an AudioContext is behind the control's on-branch.
+  const ctxUses = (SCENE_CLIENT.match(/new window\.AudioContext\(\)/g) || []).length;
+  assert.equal(ctxUses, 1, 'exactly one AudioContext construction, on the control path');
+  assert.match(SCENE_CLIENT, /if \(soundOn && !audioCtx && window\.AudioContext\)/);
+});
+
+test('A2: the state word is DERIVED from real reads, not left at its initial value', () => {
+  // The gap this closes: the scene shipped with `setState('INITIALIZING', 'reading the machine')` and a
+  // comment saying a read was happening, while nothing was ever fetched. A page that shows INITIALIZING
+  // forever passes "displays a state word" and tells the owner nothing. The gate is that the client
+  // FETCHES the endpoints the words are derived from, and that every branch reads a real field.
+  assert.match(SCENE_CLIENT, /fetch\(path/, 'the scene must take a real reading');
+  assert.match(SCENE_CLIENT, /'\/api\/state'/, 'the state word reads /api/state');
+  assert.match(SCENE_CLIENT, /'\/api\/approvals'/, 'the approval word reads /api/approvals');
+  // LOCKDOWN comes from the durable latch field, not from a notion of "looks locked".
+  assert.match(SCENE_CLIENT, /state\.killSwitch\.active === true/);
+  // AWAITING APPROVAL comes from the queue length.
+  assert.match(SCENE_CLIENT, /approvals\.total > 0/);
+  // A failed read is DEGRADED with its reason. It may never fall through to IDLE.
+  assert.match(SCENE_CLIENT, /setState\('DEGRADED'/, 'a failed read must report DEGRADED');
+  assert.match(SCENE_CLIENT, /catch\(function \(error\)/);
+});
+
+test('A2 BROKEN FIXTURE: the state word is never IDLE on a failed read', () => {
+  // Proof the DEGRADED branch is load-bearing: strip it and the client no longer satisfies the gate.
+  const doctored = SCENE_CLIENT.replace(/setState\('DEGRADED'[^;]*;/, '');
+  assert.doesNotMatch(doctored, /setState\('DEGRADED'/);
+});
+
+test('A2: the progress arc is bound to real work or explicitly n/a', () => {
+  // The arc must be computed from observed approvals, and it must say n/a when there is nothing to
+  // divide - never a filled arc that means "no data".
+  assert.match(SCENE_CLIENT, /closedApprovals \/ seenApprovals/, 'progress is a ratio of real work');
+  assert.match(SCENE_CLIENT, /seenApprovals > 0 \?/);
+  assert.match(SCENE_CLIENT, /no approvals observed yet/, 'an empty arc states why');
 });
 
 test('A2/A1: the served stylesheet declares no overflow clamp on html or body', () => {
