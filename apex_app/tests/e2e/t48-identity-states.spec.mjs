@@ -135,8 +135,12 @@ test('A4/item 4: ULTRON appears while a standing-order routine is running, and o
     autonomyTier: 'L3',
   });
   expect(created.status, `the order must be created: ${JSON.stringify(created.body)}`).toBeLessThan(300);
-  const orderId = created.body?.order?.id ?? created.body?.id;
-  expect(orderId, 'the created order must have an id').toBeTruthy();
+  // The create route answers with the ORDER ITSELF, not an envelope: `{ schema, orderId, trigger, ... }`.
+  // I guessed `order.id` and this line produced `undefined`, which failed here and only here - the other
+  // three tests never needed the id. Read from the body that was measured, not from the shape I expected.
+  const orderId = created.body?.orderId ?? created.body?.order?.orderId ?? null;
+  expect(orderId, `the created order must have an id: ${JSON.stringify(created.body).slice(0, 200)}`).toBeTruthy();
+  expect(orderId).toMatch(/^so_/);
 
   // Before it runs, it is a CONFIGURATION: enabled but never fired. ULTRON must NOT appear, because
   // "would fire" is not "is running". This is the distinction the signals function encodes.

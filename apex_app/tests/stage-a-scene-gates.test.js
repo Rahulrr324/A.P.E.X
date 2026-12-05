@@ -533,6 +533,19 @@ test('ITEM 2: the area left for the modules is MEASURED, not asserted by asserti
   // The goldens row and the annotation both carry it; the row is asserted by the collected test.
 });
 
+test('ITEM 4: the identity spec reads the create response the route actually returns', () => {
+  // CI 47514607505: three of the four identity tests passed once t48 had a real browser, and the one
+  // that failed did so because it read `created.body.order.id`. The standing-order create route answers
+  // with the ORDER ITSELF - { schema, orderId, trigger, action, ... } - so that expression was
+  // `undefined`, the invoke URL became /api/standing-orders/undefined/invoke, and the poll waited 20 s
+  // for an ULTRON that could never arrive. Pinned here, on the source, because the shape is the whole
+  // failure: a spec that guesses a response shape fails in a way that looks like the product.
+  const specSource = readFileSync(join(appRoot, 'tests', 'e2e', 't48-identity-states.spec.mjs'), 'utf8');
+  assert.match(specSource, /created\.body\?\.orderId/, 'the id must be read from the body the route returns');
+  assert.doesNotMatch(specSource, /created\.body\?\.order\?\.id/, 'the envelope that never existed must be gone');
+  assert.match(specSource, /expect\(orderId\)\.toMatch\(\/\^so_\//, 'and the id it gets must look like an id');
+});
+
 test('ITEM 3: a visually-hidden skip link is NOT counted as an interactive', () => {
   // Found by the selector list this item added. The desktop list came out as `a, button, input,
   // button, select` and the `a` was the skip link: 1px x 1px, clipped, invisible until focused. It is

@@ -24,7 +24,6 @@ import {
   evaluateSceneDocumentFit,
   evaluateSceneInteractive,
   evaluateSceneAnimation,
-  isVisuallyHidden,
   evaluateHeader,
   evaluateHorizontalOverflow,
   evaluatePanels,
@@ -239,7 +238,21 @@ async function measureScene(page) {
     // counter, CI still reported the skip link counted, and the reason was that judgeScene() scores
     // through evaluateSceneInteractive() -> isCountableInteractive(), which had its own rule. Two
     // counters, one corrected. This one now defers to the gate so they cannot disagree again.
-    const visuallyHidden = isVisuallyHidden;
+    // INLINE, not imported. This block is serialised into the page by page.evaluate(), so a symbol
+    // imported at the top of this module does not exist inside the browser - the first attempt wrote
+    // `const visuallyHidden = isVisuallyHidden;` and CI failed the whole walk with
+    // `ReferenceError: isVisuallyHidden is not defined`, losing every Stage A number with it. The rule
+    // is duplicated here deliberately and kept identical to the gate's by the ITEM 3 test, which drives
+    // both with the same nodes.
+    const visuallyHidden = (node) => {
+      const width = Number(node.width ?? 0);
+      const height = Number(node.height ?? 0);
+      if (!(width <= 1 || height <= 1)) return false;
+      const clipPath = node.clipPath != null && String(node.clipPath) !== 'none';
+      const clip = node.clip != null && String(node.clip) !== 'auto';
+      const offscreen = Number(node.offsetLeft ?? 0) <= -999 || Number(node.top ?? 0) <= -999;
+      return clipPath || clip || offscreen;
+    };
     const countInteractive = (nodes) => nodes.filter((node) => {
       if (node.display === 'none' || node.visibility === 'hidden') return false;
       if (node.ariaHidden === true) return false;

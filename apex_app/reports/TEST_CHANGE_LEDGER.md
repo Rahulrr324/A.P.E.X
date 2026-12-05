@@ -381,3 +381,28 @@ does not fire is a failing assertion.
 diagnostic locally (it exercises the real path in CI). The identity flow itself was driven end to end
 against the T-44 fixture: `classic` -> invoke -> `ultron` (`drivenBy: standing-order-running`) -> toggle
 -> `classic`.
+
+### L-72 - Two symbols that did not exist where they were used
+
+**Reason.** CI `47514607505` (commit `756c0c7`) was much closer: t48 went from 0/4 to 3/4, which
+confirmed the browser fix. The two remaining failures were both "a name that is not there":
+
+1. **`isVisuallyHidden` was imported into a block that runs in the browser.** `scene-walk.mjs` passes a
+   function to `page.evaluate()`, which is serialised and executed in the PAGE, where module imports do
+   not exist. So `const visuallyHidden = isVisuallyHidden;` threw
+   `ReferenceError: isVisuallyHidden is not defined` and the whole walk failed - losing every Stage A
+   measurement, not just the interactive count. The rule is now written inline in the evaluated block,
+   with a comment saying why it is duplicated, and the ITEM 3 test drives both copies with the same
+   nodes so they cannot drift.
+2. **The order id was read from an envelope that does not exist.** The create route returns the order
+   itself (`{ schema, orderId, trigger, ... }`), and the spec read `created.body.order.id`. That was
+   `undefined`, so it invoked `/api/standing-orders/undefined/invoke`, got a 404, and polled 20 s for an
+   ULTRON that could never appear. It is now `body.orderId`, asserted to match `/^so_/`, with a test
+   pinning both.
+
+**The pattern, stated once:** every one of these failures was a name or a shape I assumed rather than
+read. `orderId`, `eventType`, `displayNone`, `isCountablyHidden`, the Playwright browser path. The
+cheapest fix each time was one command against the running product.
+
+**Verification.** `stage-a-scene-gates` 85/85; the create -> invoke -> ULTRON -> toggle -> classic flow
+driven end to end against the T-44 fixture.
