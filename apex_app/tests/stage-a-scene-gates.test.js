@@ -481,6 +481,24 @@ test('ITEM 2: the Core diameter is inside min(40vh,28vw)..min(60vh,42vw) at ever
   assert.match(SCENE_CSS, /\.core-stage \{\s*width: min\(56vh, 40vw\); height: min\(56vh, 40vw\);/);
 });
 
+test('ITEM 2 (corrected): the band applies to DESKTOP, and the phone is judged by A5', () => {
+  // CI 47507273226 failed the first version with `phone: core size - Core 218px is over the 164px
+  // ceiling`. That was the GATE being wrong: A5 requires a ~220px phone Core and min(60vh,42vw) on a
+  // 390x844 viewport is 164px, so the two requirements cannot both hold. The owner's instruction named
+  // the band "on desktop", so the phone keeps A5's target and says the band does not apply to it.
+  const phone = evaluateSceneCoreSize({ box: { width: 218, height: 218 }, viewport: { width: 390, height: 844 } });
+  assert.equal(phone.ok, true, phone.failures.join('; '));
+  assert.equal(phone.bandApplies, false, 'the desktop band must not be claimed for a phone');
+  // A phone Core that is genuinely too small still fails - the phone is not ungated, it is gated by its
+  // own target.
+  const tiny = evaluateSceneCoreSize({ box: { width: 120, height: 120 }, viewport: { width: 390, height: 844 } });
+  assert.equal(tiny.ok, false);
+  assert.match(tiny.failures.join(' '), /under the ~220px A5 target/);
+  // And desktop still reports the band as applying.
+  const desktop = evaluateSceneCoreSize({ box: { width: 504, height: 504 }, viewport: { width: 1600, height: 900 } });
+  assert.equal(desktop.bandApplies, true);
+});
+
 test('ITEM 2: the Core is NOT pinned to the ceiling of its own band', () => {
   // The stylesheet used min(60vh,42vw) - exactly the top of the band. 540px at 1600x900 is IN range,
   // and it has ZERO headroom, which is a layout that passes for the wrong reason: any increase fails.
@@ -513,6 +531,24 @@ test('ITEM 2: the area left for the modules is MEASURED, not asserted by asserti
   assert.ok(verdict.moduleAreaFraction > 0.7,
     `at least 70% of the band must be left for the modules, got ${(verdict.moduleAreaFraction * 100).toFixed(1)}%`);
   // The goldens row and the annotation both carry it; the row is asserted by the collected test.
+});
+
+test('ITEM 3: a visually-hidden skip link is NOT counted as an interactive', () => {
+  // Found by the selector list this item added. The desktop list came out as `a, button, input,
+  // button, select` and the `a` was the skip link: 1px x 1px with clip-path: inset(50%). It is correct
+  // accessibility and it does not occupy the screen, so it is not an interactive control on the first
+  // screen. The counter now excludes "1px AND clipped" rather than special-casing this element.
+  const walkSource = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walkSource, /const visuallyHidden = \(node\) => \{/, 'the rule must be a named predicate');
+  assert.match(walkSource, /node\.width <= 1 \|\| node\.height <= 1/, 'the tiny half of the rule');
+  assert.match(walkSource, /inset\(/, 'the clipped half of the rule');
+  assert.match(walkSource, /if \(visuallyHidden\(node\)\) return false;/, 'and it must be applied');
+  // The exclusion must be NAMED in the output, not silently dropped.
+  assert.match(walkSource, /excluded: allInteractive/, 'exclusions must be published');
+  assert.match(walkSource, /visually hidden \(1px \+ clipped\)/, 'with the reason');
+  // The skip link itself is still in the markup and still focusable: it is excluded from a COUNT, not
+  // removed from the page.
+  assert.match(SCENE_PAGE, /class="skip-link" href="#main-content"/);
 });
 
 test('A5: the phone header is 44px', () => {

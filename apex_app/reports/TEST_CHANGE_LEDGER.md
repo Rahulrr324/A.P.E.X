@@ -323,3 +323,31 @@ rule); this annotation is the correction.
 | L-67 | `src/ui/scene.js` — `IDENTITIES` rewritten to 7 entries, `identitySignalsFrom`, `resolveIdentityWithSignals`, identity polling; `src/ui/server.js` — `/scene/identity` reads live state; `tests/e2e/t48-identity-states.spec.mjs` — new, registered in `testMatch` | A4's identity tests were **unit and static only**: a precedence table, fingerprint keys, and assertions on served CSS. A static fingerprint is not a state-driven identity. | ULTRON and ENGAGED are now **two distinct state-driven identities**; conditions are read from the running app (`standingOrders.list()` and `snapshot()`), never from a query parameter; the page **polls** the identity every 2 s; a new Playwright spec drives a real standing order through `/invoke` and reads the DOM | **The precedence finding.** My Stage A report marked "A4 ULTRON/ENGAGED state-driven — PASS". That was wrong in two ways: the table had only ENGAGED (ULTRON existed nowhere but the ADR prose), and one word was doing the work of two different conditions. ULTRON is "a routine is running" (`standingOrderRunning`), ENGAGED is "something is critical" (`incident`), and an incident outranks a routine. Neither is selectable. | **new coverage; one stage-A claim corrected** | `standingOrderRunning` requires `runCount > 0`: an enabled order that has never fired is a configuration, not a routine that is running. That distinction is asserted twice - in the unit gate and in the browser spec, which checks ULTRON is ABSENT before the invoke and PRESENT after. **ENGAGED cannot be fabricated**: the spec reads the live pressure and, when no incident exists, records that the branch was not exercised rather than inventing one. |
 | L-68 | `tests/e2e/measurements.mjs` — the `scene_fps` row; `.github/workflows/apex-app-tests.yml` — the annotation | fps was published as a bare number, indistinguishable from a hardware reading | the label is inside the **value**: `59 fps [CI-only (software renderer)]`, and in the threshold cell, and in the annotation | A bare "59" in a measurements file reads as a fact about the product. It is a fact about a headless Chromium on a CI runner. Until the same number comes from the owner's hardware, the caveat has to travel with the number or it will be quoted without it. | **no coverage removed; label added** | The label says **software renderer** because that is what CI uses; it is accurate rather than decorative. |
 | L-69 | `tests/e2e/t48-identity-states.spec.mjs` — the invoke route | my own spec posted to `/api/standing-orders/<id>/run` | `/api/standing-orders/<id>/invoke` | The route is `/invoke` - it is what the deck's "Invoke Now" button posts to (`src/ui/assets.js:9329`) and what `src/ui/server.js:3836` matches. `/run` does not exist and returns 404, which in a spec reads as a product failure rather than a test error. | **test bug, fixed before it ran** | Found by grepping the route before trusting my own memory of it, after L-35's lesson that a spec which never runs and a spec which runs the wrong thing fail the same way - silently. |
+
+### L-70 - The tightening gates were wrong in three places, and CI found all three
+
+**Reason.** The first tightening run (`e6f93b5`, CI `47507273226`) was red: `t48` 0/4, `t47` 2 failed. All
+three causes were in the tests I had just written, not in the product. Each is recorded because each one
+was a way of measuring that looked authoritative and was not.
+
+1. **The phone was held to a desktop band.** `evaluateSceneCoreSize` applied `min(40vh,28vw)..min(60vh,42vw)`
+   at every viewport, so the phone failed with `Core 218px is over the 164px ceiling`. A5 requires the phone
+   Core to be about 220px, and `min(60vh,42vw)` on 390x844 is 164px; the two cannot both hold. The owner's
+   instruction named the band "on desktop", so the band now applies there and the phone is judged by A5's
+   own target (~220px, and not wider than the viewport). The verdict carries `bandApplies: false` so the
+   report cannot silently claim a band that was never applied.
+2. **A skip link was counted as an interactive.** The published selector list on desktop read
+   `a, button, input, button, select`, and the `a` was `.skip-link`: 1px x 1px with `clip-path: inset(50%)`
+   until focused. It was counted because the rule only asked `width > 0 && height > 0`. A skip link is
+   correct accessibility and is not a control on the first screen. The rule is now the general
+   "1px AND clipped", and every exclusion is published with its reason, so the count stays auditable
+   instead of the element silently vanishing from the list.
+3. **The identity spec could never have passed.** It posted `eventType: 'mission.completed'`, which is not
+   one of the six valid triggers; the API refused it with `400 STANDING_ORDER_INVALID_TRIGGER`, so there
+   was no order to invoke and all four tests failed on the payload. Now `workspace_dirty`. This was caught
+   only by driving the flow against a real server locally - no Chromium is needed, and it would have been
+   caught before pushing had I done it first.
+
+**Verification.** `stage-a-scene-gates` 84/84; the three suites 94/94; the full suite below. The corrected
+flow was driven end to end against the T-44 fixture: `classic` -> invoke -> `ultron`
+(`drivenBy: standing-order-running`) -> toggle -> `classic`.

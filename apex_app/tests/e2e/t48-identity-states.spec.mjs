@@ -77,9 +77,14 @@ test('A4/item 4: ULTRON appears while a standing-order routine is running, and o
 
   // Create a real order. `system.inspect_processes` is a read-only local capability the T-44 fixture
   // already relies on, so this is the product's own path, not a shortcut.
+  //
+  // The trigger must be one of workspace_dirty / load_pressure / storage_pressure / drift_detected /
+  // session_start / manual_invoke. My first draft used `mission.completed`, which the API refused with
+  // 400 STANDING_ORDER_INVALID_TRIGGER - so all four of these tests failed on a bad payload rather than
+  // on the identity. That is why this line now names the allowed set.
   const created = await fixture.post('/api/standing-orders', {
     title: T44_ORDER_TITLE,
-    eventType: 'mission.completed',
+    eventType: 'workspace_dirty',
     capabilityId: 'system.inspect_processes',
     input: {},
     autonomyTier: 'L3',

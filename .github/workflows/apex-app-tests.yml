@@ -1263,7 +1263,17 @@ jobs:
               boot_ms = boot.get('elapsedMs')
               boot_txt = 'not measured' if boot_ms is None else f"{boot_ms}ms/{boot.get('budgetMs','?')}ms"
               counted = inter.get('counted') or []
-              sel_txt = ', '.join([str(e.get('selector') or e.get('tag') or '?') for e in counted]) or 'none'
+              # The first version of this printed the flat selector string, which came out as
+              # `a, button, input, button, select` - five entries with no identity, so the owner's
+              # question (is an expected control missing?) still could not be answered. Each entry now
+              # carries its element, its id and its class, in DOM order.
+              def _sel(e):
+                  tag = e.get('tag') or '?'
+                  eid = e.get('id')
+                  cls = (e.get('className') or '').split()[0] if e.get('className') else None
+                  out = tag + (f"#{eid}" if eid else '') + (f".{cls}" if cls else '')
+                  return out
+              sel_txt = ', '.join([_sel(e) for e in counted]) or 'none'
               parts.append(
                   f"{name}: core {core.get('diameter','?')}px ratio {core.get('areaRatio','?')} "
                   f"| hdr {head.get('height','?')} | int {inter.get('count','?')}/{inter.get('max','?')} "
@@ -1273,10 +1283,11 @@ jobs:
               # Item 2: the size band and the area left for the modules.
               size = row.get('sceneCoreSize') or {}
               if size:
+                  band = 'band' if size.get('bandApplies') else 'A5 phone target'
                   parts.append(
-                      f"{name} size: {size.get('diameter','?')}px in {size.get('min','?')}-{size.get('max','?')}px "
-                      f"({size.get('heightFraction',0):.1%} of height, headroom {size.get('headroomToCeilingPx','?')}px) "
-                      f"| modules get {size.get('moduleAreaFraction',0):.1%} of the band")
+                      f"{name} size: {size.get('diameter','?')}px in {size.get('min','?')}-{size.get('max','?')}px ({band}) "
+                      f"| {size.get('heightFraction',0):.1%} of height, headroom {size.get('headroomToCeilingPx','?')}px "
+                      f"| modules get {size.get('moduleAreaFraction',0):.1%}")
           failures = run.get('failures') or []
           if run.get('measurementsError'):
               parts.append(f"measurements: {run['measurementsError']}")

@@ -197,6 +197,7 @@ async function measureScene(page) {
         pointerEvents: style.pointerEvents,
         opacity: style.opacity,
         ariaHidden: node.getAttribute('aria-hidden') ?? 'false',
+        clipPath: style.clipPath ?? 'none',
         reachedByScroller: false,
         inRail: !!node.closest('.scene-rail'),
         // The selector that produced this count, so "3 interactive" is checkable instead of a number.
@@ -205,11 +206,29 @@ async function measureScene(page) {
     };
     const allInteractive = Array.from(document.querySelectorAll(interactiveSelector)).map(describe);
     const railInteractive = allInteractive.filter((node) => node.inRail);
+    // STAGE A TIGHTENING (item 3), found by the selector list this item added:
+    //
+    // The published list on desktop came out as `a, button, input, button, select` - and the `a` was the
+    // SKIP LINK, which is 1px x 1px with clip-path: inset(50%) until it is focused. It was counted
+    // because the old rule only asked `width > 0 && height > 0`, and a 1x1 clipped element satisfies
+    // that. A skip link is correct accessibility and it is NOT an interactive control on the first
+    // screen: it is invisible until a keyboard user asks for it.
+    //
+    // The rule is now principled rather than a special case for this one element: an element that is a
+    // 1px box AND clipped is not visually interactive. It is still focusable, still in the tab order,
+    // and still good - it just does not occupy the screen, which is what this count is about. The
+    // exclusion is NAMED rather than silently dropped, so the count stays auditable.
+    const visuallyHidden = (node) => {
+      const tiny = node.width <= 1 || node.height <= 1;
+      const clipped = node.clipPath && node.clipPath !== 'none' && /inset\(/.test(node.clipPath);
+      return tiny && clipped;
+    };
     const countInteractive = (nodes) => nodes.filter((node) => {
       if (node.display === 'none' || node.visibility === 'hidden') return false;
       if (node.ariaHidden === 'true') return false;
       if (node.pointerEvents === 'none') return false;
       if (Number(node.opacity) === 0) return false;
+      if (visuallyHidden(node)) return false;
       return node.width > 0 && node.height > 0;
     });
 
@@ -279,7 +298,17 @@ async function measureScene(page) {
         clippedInside,
         clippedSelectors,
       },
-      interactive: { all: allInteractive, rail: railInteractive, count: countInteractive(allInteractive).length, counted: countInteractive(allInteractive) },
+      interactive: {
+        all: allInteractive,
+        rail: railInteractive,
+        count: countInteractive(allInteractive).length,
+        counted: countInteractive(allInteractive),
+        // Every element that was focusable and NOT counted, with the reason. "4 interactive" is only
+        // trustworthy if the reader can see what was left out and why.
+        excluded: allInteractive
+          .filter((node) => !countInteractive(allInteractive).includes(node))
+          .map((node) => ({ selector: node.selector, reason: visuallyHidden(node) ? 'visually hidden (1px + clipped)' : 'not painted' })),
+      },
       panels,
       horizontalOverflow: { scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth, overflowing },
       anim,

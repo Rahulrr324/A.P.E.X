@@ -523,6 +523,34 @@ export function evaluateSceneCoreSize({ box, viewport } = {}) {
     return { ok: false, failures: ['the Core or the viewport has no measurable box'], diameter: null, min: null, max: null, moduleAreaFraction: null };
   }
   const diameter = Math.min(width, height);
+  // STAGE A TIGHTENING (item 2), corrected after CI 47507273226:
+  //
+  // The band applies to DESKTOP. Applying it to the phone FAILED the first run with
+  //   `phone: core size - Core 218px is over the 164px ceiling`
+  // and that failure was the gate being wrong, not the layout. A5 requires the phone Core to be ~220px,
+  // and on a 390x844 viewport min(60vh,42vw) is only 164px; the two requirements cannot both hold. The
+  // owner's instruction named "min(40vh,28vw) and min(60vh,42vw) on desktop", so the phone is judged by
+  // A5's own target instead - reported, not gated by a band that was never meant for it.
+  const isPhone = vw <= 720;
+  if (isPhone) {
+    // A5's phone target: ~220px, and it must still fit the viewport with the 8px margin.
+    const target = Math.min(230, vw - 16);
+    if (diameter < 190) failures.push(`phone Core ${Math.round(diameter)}px is under the ~220px A5 target`);
+    if (diameter > target) failures.push(`phone Core ${Math.round(diameter)}px exceeds ${Math.round(target)}px`);
+    const band = Math.min(vh - 96, 1);
+    return {
+      ok: failures.length === 0,
+      failures,
+      bandApplies: false,
+      diameter: Math.round(diameter),
+      min: 190,
+      max: Math.round(target),
+      heightFraction: Number((diameter / vh).toFixed(3)),
+      widthFraction: Number((diameter / vw).toFixed(3)),
+      moduleAreaFraction: Number((Math.max(0, (vw * (vh - 92) - width * height) / (vw * (vh - 92)))).toFixed(3)),
+      headroomToCeilingPx: Math.round(target - diameter),
+    };
+  }
   const min = Math.min(vh * 0.4, vw * 0.28);
   const max = Math.min(vh * 0.6, vw * 0.42);
   if (diameter < min) failures.push(`Core ${Math.round(diameter)}px is under the ${Math.round(min)}px floor`);
@@ -537,6 +565,7 @@ export function evaluateSceneCoreSize({ box, viewport } = {}) {
   return {
     ok: failures.length === 0,
     failures,
+    bandApplies: true,
     diameter: Math.round(diameter),
     min: Math.round(min),
     max: Math.round(max),

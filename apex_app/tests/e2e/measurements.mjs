@@ -218,9 +218,20 @@ const SCENE_ROWS = [
       if (!v) return undefined;
       const counted = Array.isArray(v.counted) ? v.counted : null;
       if (!counted) return { value: 'selector list not published', ok: false };
-      const list = counted.map((entry) => entry.selector ?? entry.tag ?? '?');
+      const label = (entry) => {
+        const tag = entry.tag ?? '?';
+        const cls = typeof entry.className === 'string' && entry.className ? `.${entry.className.trim().split(/\s+/)[0]}` : '';
+        return `${tag}${entry.id ? `#${entry.id}` : ''}${cls}`;
+      };
+      const list = counted.map(label);
+      // The EXCLUSIONS are published beside the inclusions. A count is only auditable if a reader can
+      // see what was focusable and deliberately left out, and why.
+      const excluded = Array.isArray(v.excluded) ? v.excluded : [];
+      const excludedTxt = excluded.length
+        ? ` | excluded: ${excluded.map((entry) => `${label(entry)} (${entry.reason})`).join(', ')}`
+        : '';
       return {
-        value: `${list.length}: ${list.join(', ')}`,
+        value: `${list.length}: ${list.join(', ')}${excludedTxt}`,
         ok: list.length === v.count,
       };
     },
