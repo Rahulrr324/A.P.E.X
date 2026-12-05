@@ -1,0 +1,1520 @@
+// STAGE A1/A2/A3 (2026-12-01): the new scene.
+//
+// STAGED REPLACEMENT, as the charter requires. This module is served ONLY when the page is requested as
+// `?scene=new`; the existing deck keeps its route, its markup and its gates untouched. Nothing here
+// replaces anything until the new scene passes every enforced gate, and the cutover (removing the old
+// deck) is a separate, ledgable commit.
+//
+// WHY A SEPARATE MODULE RATHER THAN AN EDIT TO assets.js
+//
+// `assets.js` is a 9,000-line template literal holding both the page and the client. Editing inside it
+// means every change is a change to the string that the whole UI parses, and a mistake there is a blank
+// screen rather than a test failure. A separate module means the new scene can be broken, fixed and
+// re-broken without touching anything the old deck depends on.
+//
+// WHAT IS BUILT HERE, and what is deliberately not
+//
+//   BUILT      the scene shell, the SVG Core with 5 ring layers / 72 ticks / label ring / 20-block
+//              progress arc, one requestAnimationFrame loop with fps measurement and 5-stage step-down,
+//              reduced-motion handling, the state word, and the top strip.
+//   NOT BUILT  boot (A3), identities (A4), the phone layout (A5), goldens (A6). Each is its own commit.
+//              Anything not built is absent rather than stubbed: the charter's definition of done says do
+//              not show a control that does not work, so a control that would not work is not rendered.
+
+// STAGE A2 (2026-12-01): the step-down ladder is NOT defined here.
+//
+// The first version of this file carried its own `STAGE_FACTOR = [1, 0.85, ...]` - a second, private
+// idea of what "five stages of degradation" means. The app already ships one at src/ui/hud.js:
+// VISUAL_STAGES, six entries from 0 to MAX_STAGE, each naming exactly which layers it drops, and
+// resolveStepDown() turning ResourceFabric telemetry into a stage. Two ladders would drift, and the
+// one on screen would be the one nobody tested. So the scene imports the shipped ladder and the
+// browser is told the stage by the server, not by its own frame counter.
+import { VISUAL_STAGES, MAX_STAGE, resolveStepDown } from './hud.js';
+// A6: the client's ring phases use the SAME seed the golden snapshot is generated from. One constant,
+// imported by both, so "the page starts where the model says" is structural rather than a coincidence.
+import { GOLDEN_SEED } from './goldens.js';
+
+export const SCENE_SCHEMA = 'apex.scene/1';
+
+/**
+ * STAGE A TIGHTENING (item 1): the boot budget, exported.
+ *
+ * It was a `var` inside the client template, which meant the walk had to repeat "4000" as a literal -
+ * and a budget stated in two places is a budget that will disagree with itself. The client interpolates
+ * this constant into the page, and the walk imports it, so there is one number.
+ */
+export const BOOT_BUDGET_MS = 4000;
+
+/** The ladder as the page needs it: stage -> the layers that stage has dropped. */
+export const STEPDOWN_TABLE = Object.freeze(
+  VISUAL_STAGES.map((entry) => Object.freeze({ stage: entry.stage, name: entry.name, dropped: entry.dropped })),
+);
+
+export { MAX_STAGE };
+
+// ---------------------------------------------------------------------------------------------
+// STAGE A4 (2026-12-01): identities.
+//
+// The six identities are NOT invented here. src/cognition/persona-comms.js already ships five
+// framings (classic, tactical, overwatch, synthesis, quiet) and /api/comms already returns them with
+// `presentationOnly: true` and `authorizesExecution: false`. This module renders them; it does not
+// decide what they say, and it may not gain the power to.
+//
+// THE SIXTH IDENTITY IS ULTRON, and there are two state-driven identities, not one.
+//
+// The first version of this table had five personas plus ENGAGED, and I recorded that as "the sixth
+// slot is a state, so it should not be filled with a personality". The owner's Stage A tightening
+// names the charter's actual requirement: ULTRON appears only while a standing-order routine runs, and
+// ENGAGED appears only on a critical incident. Those are DIFFERENT CONDITIONS, so they are different
+// identities - collapsing them into one word loses the distinction between "a routine is working" and
+// "something is wrong".
+//
+// ULTRON is also the one persona whose name the repository already carries: docs/APEX_V2_REQUIREMENTS.md
+// V2-0105. So the six are five presentation personas + ULTRON (standing order running) + ENGAGED
+// (critical incident), and the last two are driven by state and are not selectable.
+//
+// The fingerprint is the part that makes "presentation only" checkable. If two identities produced the
+// same fingerprint they would be the same screen with a different word on it, and a manual selector
+// that changes nothing would look like it worked.
+import { PERSONAS, EXEC_MODES } from '../cognition/persona-comms.js';
+
+/**
+ * The identity table: five shipped presentation personas + two state-driven identities.
+ *
+ * `drivenBy` names the CONDITION, not a flag to be set by hand. A state-driven identity is produced by
+ * `resolveIdentity` reading real data, and the selector is disabled while either is in force - a control
+ * that cannot take effect must not look like it can.
+ */
+export const IDENTITIES = Object.freeze([
+  ...EXEC_MODES.map((mode) => Object.freeze({
+    id: mode,
+    persona: PERSONAS[mode].persona,
+    framing: PERSONAS[mode].framing,
+    stateDriven: false,
+    drivenBy: null,
+  })),
+  Object.freeze({
+    id: 'ultron',
+    persona: 'ULTRON',
+    framing: 'a standing-order routine is running under its own authority',
+    stateDriven: true,
+    drivenBy: 'standing-order-running',
+  }),
+  Object.freeze({
+    id: 'engaged',
+    persona: 'ENGAGED',
+    framing: 'a critical incident is in progress',
+    stateDriven: true,
+    drivenBy: 'critical-incident',
+  }),
+]);
+
+/**
+ * A fingerprint of everything an identity changes on screen.
+ *
+ * Deliberately built from RENDERED VALUES - the persona word, the accent, the ring directions, the
+ * motion scale - rather than from the identity id. A fingerprint derived from the id would differ for
+ * six identities even if they all rendered identically, which is precisely the failure this is meant
+ * to detect.
+ */
+export function identityFingerprint(identity) {
+  const entry = IDENTITIES.find((candidate) => candidate.id === identity);
+  if (!entry) return null;
+  const accent = ACCENT_BY_IDENTITY[entry.id] ?? 'cyan';
+  const scale = entry.stateDriven ? 0 : SPEED_BY_IDENTITY[entry.id];
+  return {
+    id: entry.id,
+    persona: entry.persona,
+    accent,
+    ringDirections: RING_LAYERS.map((layer) => Math.sign(layer.speed)),
+    motionScale: scale,
+    stateDriven: entry.stateDriven,
+  };
+}
+
+/** A stable string form, so six fingerprints can be compared for uniqueness without object identity. */
+export function fingerprintKey(fingerprint) {
+  if (!fingerprint) return null;
+  return [fingerprint.id, fingerprint.persona, fingerprint.accent,
+    fingerprint.ringDirections.join(','), String(fingerprint.motionScale), String(fingerprint.stateDriven)].join('|');
+}
+
+/** Each identity's accent. Colour is the visible difference an owner sees first. */
+export const ACCENT_BY_IDENTITY = Object.freeze({
+  classic: 'cyan',
+  tactical: 'amber',
+  overwatch: 'violet',
+  synthesis: 'green',
+  quiet: 'grey',
+  // ULTRON and ENGAGED must be distinguishable from each other at a glance, because they mean
+  // different things: a routine working (blue-white) versus something wrong (red).
+  ultron: 'ultron',
+  engaged: 'red',
+});
+
+/** Motion scale per identity. `engaged` is 0 because a state may not animate on its own behalf. */
+export const SPEED_BY_IDENTITY = Object.freeze({
+  classic: 1,
+  tactical: 1.6,
+  overwatch: 0.7,
+  synthesis: 1.2,
+  quiet: 0.35,
+  ultron: 2.4,
+  // ENGAGED is 0: a critical incident freezes the decoration so the thing that is wrong is the only
+  // thing moving on the screen.
+  engaged: 0,
+});
+
+/**
+ * The two state-driven conditions, read from REAL server-side data.
+ *
+ * This function exists so the mapping from "something is happening" to "which identity is showing" is
+ * one piece of code that a unit test can drive with a plain object, and so the route below cannot
+ * invent a condition the product does not publish.
+ *
+ * `standingOrderRunning` - an order exists, is enabled, is runnable, and has actually run at least once
+ *   in this data directory. That last clause is the honest one: `runnable` means "would fire", and an
+ *   order that has never fired is a configuration, not a routine that is running. A fresh data
+ *   directory therefore reports false, which is correct.
+ *
+ * `incident` - the shipped ResourceFabric pressure is at `critical`, or the Sentinel has raised a
+ *   critical advisory. Both are readings the app already produces and publishes; neither is a flag
+ *   that could be set for a screenshot.
+ */
+export function identitySignalsFrom({ standingOrders = null, state = null } = {}) {
+  const orders = Array.isArray(standingOrders?.orders) ? standingOrders.orders : [];
+  const ranOrders = orders.filter((order) => order && order.enabled === true
+    && order.runnable !== false
+    && Number(order.runCount) > 0);
+  const stepDown = state?.hud?.stepDown?.auto ?? null;
+  const advisories = Array.isArray(state?.perception?.advisories) ? state.perception.advisories : [];
+  const criticalAdvisory = advisories.find((entry) => entry && entry.critical === true) ?? null;
+  const pressureLevel = stepDown?.pressure?.level ?? null;
+  const pressureCritical = pressureLevel === 'critical';
+  return {
+    standingOrderRunning: ranOrders.length > 0,
+    standingOrderCount: ranOrders.length,
+    standingOrderTitles: ranOrders.map((order) => order.title ?? order.id ?? '(untitled)').slice(0, 5),
+    incident: pressureCritical || criticalAdvisory !== null,
+    incidentReason: pressureCritical
+      ? `resource pressure is critical (${stepDown?.pressure?.memoryUsedPercentFixed ?? pressureLevel})`
+      : (criticalAdvisory ? `critical advisory: ${criticalAdvisory.summary ?? criticalAdvisory.alertClass ?? 'unnamed'}` : null),
+    pressureLevel,
+    criticalAdvisories: advisories.filter((entry) => entry && entry.critical === true).length,
+  };
+}
+
+/** The resolved identity plus the signals that produced it, in one object for the route to return. */
+export function resolveIdentityWithSignals({ signals, selected = null, lockdown = false }) {
+  const resolved = resolveIdentity({
+    lockdown,
+    incident: signals.incident === true,
+    standingOrderRunning: signals.standingOrderRunning === true,
+    selected,
+  });
+  return { ...resolved, signals };
+}
+
+/**
+ * Which identity the screen should show.
+ *
+ * Precedence is the whole point of this function, and it is the charter's rule: a LOCKDOWN overrides
+ * every manual choice, and a running standing order forces ENGAGED. Only when neither is true does a
+ * manual selection apply - and a manual selection is ALWAYS tagged PREVIEW, because a choice made in
+ * a menu is a preview of a presentation, never an instruction to the machine.
+ */
+export function resolveIdentity({
+  lockdown = false,
+  incident = false,
+  standingOrderRunning = false,
+  selected = null,
+} = {}) {
+  // 1. A lockdown is the safety latch and outranks every other consideration, including an incident.
+  if (lockdown) {
+    return { id: 'overwatch', reason: 'lockdown: the latch overrides every selection', preview: false, locked: true, drivenBy: 'lockdown' };
+  }
+  // 2. A critical incident is ENGAGED, and it outranks a routine: something being wrong is more urgent
+  //    than something being busy.
+  if (incident) {
+    return { id: 'engaged', reason: 'critical incident in progress', preview: false, locked: true, drivenBy: 'critical-incident' };
+  }
+  // 3. A running standing order is ULTRON - routine work under its own authority.
+  if (standingOrderRunning) {
+    return { id: 'ultron', reason: 'a standing-order routine is running', preview: false, locked: true, drivenBy: 'standing-order-running' };
+  }
+  // 4. A request for a state-driven identity cannot be granted by a selector: states are read, not
+  //    chosen. The selection falls back to the default AND still shows PREVIEW, because a person did
+  //    choose something and the tag records that a choice was made.
+  const stateDriven = IDENTITIES.find((entry) => entry.id === selected && entry.stateDriven);
+  if (stateDriven) {
+    return {
+      id: 'classic',
+      reason: `${stateDriven.id} is a state, not a selectable identity`,
+      preview: true,
+      locked: false,
+      drivenBy: null,
+    };
+  }
+  // 5. A manual selection of a real persona is always a PREVIEW.
+  if (selected && IDENTITIES.some((entry) => entry.id === selected && !entry.stateDriven)) {
+    return { id: selected, reason: 'preview of a manual selection', preview: true, locked: false, drivenBy: null };
+  }
+  return { id: 'classic', reason: 'default', preview: false, locked: false, drivenBy: null };
+}
+
+/**
+ * The seven state words, and the only mapping from machine state to displayed text.
+ *
+ * The charter names them exactly: IDLE, THINKING, EXECUTING, AWAITING APPROVAL, DEGRADED, LOCKDOWN,
+ * INITIALIZING. `source` is the authoritative field each word is read from, so the mapping is a claim
+ * about data, not a decision the renderer makes. An unknown state is DEGRADED with the reason shown -
+ * never a guess, never blank.
+ */
+export const STATE_WORDS = Object.freeze([
+  { word: 'INITIALIZING', read: (s) => s.boot === true },
+  { word: 'LOCKDOWN', read: (s) => s.lockdown === true },
+  { word: 'DEGRADED', read: (s) => s.degraded === true },
+  { word: 'EXECUTING', read: (s) => s.executing === true },
+  { word: 'THINKING', read: (s) => s.thinking === true },
+  { word: 'AWAITING APPROVAL', read: (s) => s.awaiting > 0 },
+  { word: 'IDLE', read: (s) => true },
+]);
+
+export function stateWordFor(state = {}) {
+  for (const entry of STATE_WORDS) {
+    if (entry.read(state)) return entry.word;
+  }
+  return 'DEGRADED';
+}
+
+/** The five ring layers. Speed is degrees per second; the sign is direction, so one must counter-rotate. */
+export const RING_LAYERS = Object.freeze([
+  { id: 'outer', r: 46, speed: 4.5, dash: '2 6' },
+  { id: 'mid-outer', r: 40, speed: -3.2, dash: null },
+  { id: 'mid', r: 33, speed: 7.5, dash: '1 4' },
+  { id: 'mid-inner', r: 26, speed: -11, dash: null },
+  { id: 'inner', r: 19, speed: 16, dash: '3 3' },
+]);
+
+export const TICK_COUNT = 72;
+export const PROGRESS_BLOCKS = 20;
+
+/** 72 ticks at distinct angles around the band, drawn as SVG lines. */
+function ticksSvg() {
+  const lines = [];
+  for (let index = 0; index < TICK_COUNT; index += 1) {
+    const angle = (index / TICK_COUNT) * Math.PI * 2;
+    const isMajor = index % 6 === 0;
+    const inner = isMajor ? 43 : 44.5;
+    const outer = 47.5;
+    const x1 = (50 + Math.cos(angle) * inner).toFixed(3);
+    const y1 = (50 + Math.sin(angle) * inner).toFixed(3);
+    const x2 = (50 + Math.cos(angle) * outer).toFixed(3);
+    const y2 = (50 + Math.sin(angle) * outer).toFixed(3);
+    lines.push(`<line class="tick${isMajor ? ' major' : ''}" data-tick="${index}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`);
+  }
+  return lines.join('\n        ');
+}
+
+/** The 20-block segmented arc, one path per block, each addressable by `data-block`. */
+function progressBlocksSvg() {
+  const blocks = [];
+  const radius = 51.5;
+  const gapDeg = 2.2;
+  const span = 360 / PROGRESS_BLOCKS - gapDeg;
+  for (let index = 0; index < PROGRESS_BLOCKS; index += 1) {
+    const start = -90 + (index * 360) / PROGRESS_BLOCKS;
+    const end = start + span;
+    const toPoint = (deg) => {
+      const rad = (deg * Math.PI) / 180;
+      return [50 + Math.cos(rad) * radius, 50 + Math.sin(rad) * radius];
+    };
+    const [x1, y1] = toPoint(start);
+    const [x2, y2] = toPoint(end);
+    const large = span > 180 ? 1 : 0;
+    blocks.push(`<path class="pblock" data-block="${index}" d="M${x1.toFixed(3)} ${y1.toFixed(3)} A${radius} ${radius} 0 ${large} 1 ${x2.toFixed(3)} ${y2.toFixed(3)}"/>`);
+  }
+  return blocks.join('\n        ');
+}
+
+/** A ring of tiny label glyphs, one every 30 degrees. */
+function labelsSvg() {
+  const labels = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW', 'NNW', 'NNE', 'ESE', 'SSE'];
+  return labels.map((text, index) => {
+    const angle = (-90 + index * 30) * (Math.PI / 180);
+    const radius = 40;
+    const x = (50 + Math.cos(angle) * radius).toFixed(3);
+    const y = (50 + Math.sin(angle) * radius).toFixed(3);
+    return `<text class="ring-label" data-label="${index}" x="${x}" y="${y}">${text}</text>`;
+  }).join('\n        ');
+}
+
+const CORE_SVG = `
+      <svg id="core-svg" class="core-svg" viewBox="0 0 100 100" role="img" aria-labelledby="core-svg-title">
+        <title id="core-svg-title">Core: concentric ring layers around the current state word</title>
+        <!-- Five independent ring layers, each its own transform, each its own angular speed. -->
+${RING_LAYERS.map((layer) => `        <g class="ring-layer" data-layer="${layer.id}" data-speed="${layer.speed}" style="--dash:${layer.dash ?? 'none'}">
+          <circle class="core-ring ${layer.id}" cx="50" cy="50" r="${layer.r}" stroke-dasharray="${layer.dash ?? 'none'}"/>
+        </g>`).join('\n')}
+        <!-- 72 ticks at distinct angles, drawn once and never re-laid-out. -->
+        <g class="tick-band" aria-hidden="true">
+        ${ticksSvg()}
+        </g>
+        <!-- The label ring. -->
+        <g class="label-ring" aria-hidden="true">
+        ${labelsSvg()}
+        </g>
+        <!-- The 20-block progress arc. -->
+        <g class="progress-arc" aria-hidden="true">
+        ${progressBlocksSvg()}
+        </g>
+        <!-- The centre glyph: a geometric mark, original, drawn from primitives. -->
+        <g class="core-glyph" aria-hidden="true">
+          <path d="M50 38 L60 50 L50 62 L40 50 Z"/>
+          <circle cx="50" cy="50" r="3.2"/>
+        </g>
+      </svg>`;
+
+export const SCENE_PAGE = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APEX</title>
+<link rel="stylesheet" href="/scene.css">
+</head>
+<body data-scene="new" data-core-state="initializing" data-mode="jarvis">
+<a class="skip-link" href="#main-content">Skip to content</a>
+<!-- STAGE A3: the boot sequence. It is OVERLAID on a scene that is already painted underneath, not a
+     screen that replaces it: if the overlay never removes itself the owner can still see the scene, and
+     the skip control removes it in one keystroke. Every line advances on a real read - see refresh()
+     in the client - and a failed read turns red and HOLDS at DEGRADED rather than continuing. -->
+<div class="boot-overlay" id="boot-overlay" role="dialog" aria-modal="false" aria-labelledby="boot-title">
+  <div class="boot-panel">
+    <h1 id="boot-title" class="boot-title">APEX</h1>
+    <ol class="boot-checks" id="boot-checks"></ol>
+    <p class="boot-status" id="boot-status" role="status" aria-live="polite">starting</p>
+    <button type="button" class="boot-skip" id="boot-skip">skip</button>
+  </div>
+</div>
+<header class="scene-header" id="scene-header">
+  <span class="badge" id="owner-badge">owner</span>
+  <span class="clock" id="scene-clock" role="status" aria-live="off">--:--:--</span>
+  <span class="badge" id="scene-mode" data-identity="classic">JARVIS</span>
+  <!-- A4: the PREVIEW tag. It is present in the DOM from the start and hidden until a manual selection
+       makes it true - a tag that is created on demand can be forgotten by the code path that needs it,
+       and a manual selection that is not marked is an identity change the owner did not authorize. -->
+  <span class="badge preview-tag" id="scene-preview-tag" hidden>PREVIEW</span>
+  <span class="badge" id="scene-latch" data-latch="clear">LATCH: CLEAR</span>
+  <span class="badge" id="scene-daemon" data-daemon="stopped">daemon: not running</span>
+  <span class="badge" id="scene-status">status: reading</span>
+  <!-- A2: output-only sound, OFF by default. aria-pressed carries the state, and the button is the
+       only path to enabling it - there is no autoplay and no listening path anywhere in this page. -->
+  <button type="button" id="scene-sound" aria-pressed="false" class="badge sound">sound: off</button>
+</header>
+<main id="main-content" class="scene-main">
+  <aside class="scene-rail left" aria-label="Missions">
+    <section class="module" id="module-missions">
+      <h2>Missions</h2>
+      <ul id="scene-missions" class="module-body"></ul>
+      <p class="module-empty" id="scene-missions-empty" hidden></p>
+    </section>
+    <section class="module" id="module-git">
+      <h2>Workspace</h2>
+      <ul id="scene-git" class="module-body"></ul>
+      <p class="module-empty" id="scene-git-empty" hidden></p>
+    </section>
+  </aside>
+  <section class="scene-core-region" id="core-region" aria-label="Core">
+    <div class="core-stage" id="core-stage">
+${CORE_SVG}
+    </div>
+    <p class="core-word" id="core-word" role="status" aria-live="polite">INITIALIZING</p>
+    <p class="core-sub" id="core-sub">reading the machine</p>
+    <p class="core-progress-note" id="core-progress-note"></p>
+  </section>
+  <aside class="scene-rail right" aria-label="Attention">
+    <section class="module" id="module-attention">
+      <h2>Attention</h2>
+      <ul id="scene-attention" class="module-body"></ul>
+      <p class="module-empty" id="scene-attention-empty" hidden></p>
+    </section>
+    <section class="module" id="module-sensors">
+      <h2>Sensors</h2>
+      <ul id="scene-sensors" class="module-body"></ul>
+      <p class="module-empty" id="scene-sensors-empty" hidden></p>
+    </section>
+  </aside>
+</main>
+<!-- STAGE A5: the phone tab bar. It is a real navigation control, not decoration: each button moves
+     the focus to the module it names, and it is hidden above the phone breakpoint where the two rail
+     columns already put every module on screen. It sits ABOVE the command line in the DOM so the input
+     is the last thing before the bottom edge - the thumb reach order the charter asks for. -->
+<nav class="scene-tabs" id="scene-tabs" aria-label="Sections">
+  <button type="button" class="scene-tab" data-target="module-missions">Missions</button>
+  <button type="button" class="scene-tab" data-target="module-attention">Attention</button>
+  <button type="button" class="scene-tab" data-target="module-sensors">Sensors</button>
+</nav>
+<form class="scene-command" id="scene-command" autocomplete="off">
+  <label class="visually-hidden" for="scene-input">Command</label>
+  <input id="scene-input" name="command" type="text" placeholder="What do you need?" aria-describedby="scene-reply">
+  <button type="submit" id="scene-send">Send</button>
+  <!-- A4: the identity selector. A native <select> rather than a custom menu: it is keyboard-operable
+       and screen-reader-labelled by the platform, and it costs one interactive element against
+       A1's budget. It is DISABLED while a lockdown or a standing order owns the identity, because a
+       control that cannot take effect must not look like it can. -->
+  <label class="visually-hidden" for="scene-identity">Identity</label>
+  <select id="scene-identity" class="scene-identity">
+    <option value="">identity: auto</option>
+  </select>
+  <p class="scene-reply" id="scene-reply" role="status" aria-live="polite"></p>
+</form>
+<script src="/scene.js" defer></script>
+</body>
+</html>
+`;
+
+export const SCENE_CSS = `/* STAGE A1 (2026-12-01): the new scene's stylesheet.
+   Geometry is stated in numbers because the gates measure numbers: a 48px header, a Core that is
+   min(56vh,40vw), and a main band with min-height:0 so its children can scroll inside it instead of
+   pushing the page taller. There is NO overflow:hidden on html or body - the page not scrolling is a
+   property to be measured, not a clamp applied to hide the measurement. */
+:root {
+  --ink: #e8eef7; --muted: #9fb0c6; --line: rgba(120, 170, 220, 0.22);
+  --cyan: #35d0ff; --amber: #ffb000; --red: #ff5a4d;
+  --violet: #a98bff; --green: #4de3a0; --grey: #8d99a8; --ultron: #bfe4ff;
+  --accent: var(--cyan);
+  --bg: #04070d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); }
+body {
+  font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* The grid the charter asks for: faint blueprint lines behind everything, drawn with gradients so it
+     costs no elements and no image. */
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 64px 64px, 64px 64px;
+  background-position: -1px -1px, -1px -1px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.boot-overlay {
+  position: fixed; inset: 0; z-index: 50;
+  background: rgba(4, 7, 13, .97);
+  display: flex; align-items: center; justify-content: center;
+}
+.boot-overlay[hidden] { display: none; }
+.boot-panel { width: min(92vw, 460px); border: 1px solid var(--line); padding: 1.1rem 1.2rem; background: rgba(6, 11, 20, .98); }
+.boot-title { margin: 0 0 .7rem; font-size: 1rem; letter-spacing: .5em; font-weight: 500; color: var(--ink); }
+.boot-checks { list-style: none; margin: 0; padding: 0; font-size: .76rem; }
+.boot-checks li { display: flex; justify-content: space-between; gap: .75rem; padding: .18rem 0; color: var(--muted); }
+.boot-checks li[data-state="pass"] { color: var(--ink); }
+.boot-checks li[data-state="failed"] { color: var(--red); }
+.boot-checks li[data-state="degraded"] { color: var(--amber); }
+.boot-checks li[data-state="not_configured"] { color: var(--muted); font-style: italic; }
+.boot-checks li[data-state="pending"] { color: var(--muted); }
+.boot-status { margin: .7rem 0 0; font-size: .72rem; color: var(--muted); letter-spacing: .06em; }
+.boot-status[data-state="failed"] { color: var(--red); }
+.boot-status[data-state="degraded"] { color: var(--amber); }
+.boot-skip {
+  margin-top: .8rem; background: transparent; color: var(--cyan); border: 1px solid rgba(53,208,255,.45);
+  border-radius: 2px; padding: .3rem .8rem; font: inherit; font-size: .72rem; letter-spacing: .1em; cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) { .boot-overlay { transition: none; } }
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.skip-link {
+  /* Visually hidden IN PLACE, not parked off-screen. A negative left offset of 9999px puts a real
+     element 9,999px to the left of the page, which is horizontal overflow - the walk measured exactly
+     that, and it is the most common way a page that looks fine still has a scrollbar. */
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.skip-link:focus {
+  position: fixed; left: 8px; top: 8px; z-index: 99;
+  width: auto; height: auto; margin: 0; padding: 4px 8px;
+  clip-path: none; overflow: visible;
+  background: var(--bg); color: var(--ink);
+  border: 1px solid rgba(53, 208, 255, .6);
+}
+
+/* A1: one compact header row, 48px, must not wrap. */
+.scene-header {
+  display: flex; align-items: center; gap: .5rem; flex-wrap: nowrap;
+  height: 48px; min-height: 48px; max-height: 48px;
+  padding: 0 .75rem; border-bottom: 1px solid var(--line);
+  font-size: .72rem; overflow: hidden;
+}
+.scene-header .badge {
+  border: 1px solid var(--line); border-radius: 2px; padding: .1rem .45rem;
+  white-space: nowrap; color: var(--muted); letter-spacing: .06em;
+}
+/* Every child of the strip is a single line, and the strip itself cannot be taller than 48px. The
+   header gate measures ROWS, so "it fits" has to mean "it fits on one line", not "it overflowed
+   into a second one". */
+.scene-header > * { white-space: nowrap; flex: 0 0 auto; line-height: 1; }
+#scene-clock { font-variant-numeric: tabular-nums; color: var(--ink); letter-spacing: .08em; }
+#owner-badge { color: var(--cyan); border-color: rgba(53, 208, 255, .4); }
+
+/* A1: the main band. min-height:0 is what lets the rails scroll inside themselves instead of making the
+   page taller - the single most important layout rule in this file. */
+.scene-main {
+  flex: 1 1 auto; min-height: 0;
+  display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr) minmax(180px, 1fr);
+  gap: .75rem; padding: .75rem; align-items: start;
+}
+
+/* A1: modules are borderless line-art, not cards. No border, no shadow, no background. This is exactly
+   what the "no card box around the Core" gate measures, applied to the neighbours as well. */
+.module { border: 0; background: transparent; box-shadow: none; min-height: 0; display: flex; flex-direction: column; max-height: 100%; }
+.module h2 {
+  margin: 0 0 .35rem; font-size: .68rem; letter-spacing: .18em; text-transform: uppercase;
+  color: var(--muted); font-weight: 600;
+}
+/* A1: panels scroll INSIDE. The A1 gate requires every overflow panel to declare a scroller and reach
+   its last child; this is that declaration. */
+.module-body { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; max-height: 46vh; }
+.module-body li { padding: .18rem 0; border-bottom: 1px solid rgba(120,170,220,.08); color: var(--muted); }
+.module-empty { margin: 0; color: var(--muted); font-style: italic; font-size: .72rem; }
+
+/* A1/A2: the Core region. No border, no shadow, no background - the containment and card-free gates
+   read this box and its ancestors.
+   STAGE A TIGHTENING (item 2): the Core was min(60vh,42vw), which is EXACTLY the top of the sanity
+   band min(40vh,28vw)..min(60vh,42vw) - 540px at 1600x900, 0px of headroom. Being at the limit is not
+   the same as being oversized, but a layout pinned to its own ceiling passes for the wrong reason and
+   fails the moment anything changes. min(56vh,40vw) is 504px at 1600x900 (36px of headroom) and 403px
+   at 1280x720 (29px), still the largest thing on screen, and leaves 77%+ of the band for the modules. */
+.scene-core-region {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: 0; background: transparent; box-shadow: none;
+  min-width: 0; min-height: 0;
+}
+.core-stage {
+  width: min(56vh, 40vw); height: min(56vh, 40vw);
+  border: 0; background: transparent; box-shadow: none;
+  display: flex; align-items: center; justify-content: center;
+}
+.core-svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.core-ring { fill: none; stroke: var(--cyan); stroke-width: .45; opacity: .75; }
+.core-ring.outer { stroke-width: .7; opacity: .9; stroke-dasharray: var(--dash); }
+.core-ring.inner { opacity: .55; }
+.tick { stroke: rgba(150, 200, 240, .55); stroke-width: .28; }
+.tick.major { stroke: rgba(180, 225, 255, .9); stroke-width: .5; }
+.ring-label { fill: rgba(150, 190, 225, .6); font-size: 3px; text-anchor: middle; dominant-baseline: middle; letter-spacing: .1em; }
+.pblock { fill: none; stroke: rgba(120, 180, 225, .22); stroke-width: 1.1; }
+.pblock.on { stroke: var(--cyan); filter: drop-shadow(0 0 1.2px rgba(53,208,255,.8)); }
+.core-glyph path { fill: none; stroke: var(--cyan); stroke-width: .7; }
+.core-glyph circle { fill: var(--cyan); }
+.core-word {
+  margin: .5rem 0 0; font-size: 1.05rem; letter-spacing: .3em; text-transform: uppercase;
+  color: var(--ink); text-align: center;
+}
+.core-sub { margin: .1rem 0 0; color: var(--muted); font-size: .74rem; text-align: center; }
+.core-progress-note { margin: .15rem 0 0; color: var(--muted); font-size: .66rem; letter-spacing: .04em; text-align: center; }
+.scene-header #scene-sound {
+  background: transparent; font: inherit; cursor: pointer; color: var(--muted);
+  font-size: .72rem; letter-spacing: .06em;
+}
+.scene-header #scene-sound[aria-pressed="true"] { color: var(--cyan); border-color: rgba(53,208,255,.45); }
+body[data-core-state="degraded"] .core-word { color: var(--amber); }
+body[data-core-state="lockdown"] .core-word { color: var(--red); }
+
+/* A1: the docked command line. Docked at the bottom of the viewport, never scrolling away. */
+.scene-command {
+  flex: 0 0 auto; display: flex; gap: .5rem; align-items: center;
+  padding: .5rem .75rem; border-top: 1px solid var(--line); background: rgba(4, 7, 13, .92);
+}
+#scene-input {
+  flex: 1 1 auto; min-width: 0; background: rgba(10, 18, 30, .9); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 2px; padding: .42rem .6rem; font: inherit;
+}
+#scene-input::placeholder { color: var(--muted); }
+#scene-send {
+  background: transparent; color: var(--cyan); border: 1px solid rgba(53,208,255,.45);
+  border-radius: 2px; padding: .42rem .8rem; font: inherit; letter-spacing: .08em; cursor: pointer;
+}
+/* A4: the identity accent. The Core's strokes read --accent, so changing identity is visible on the
+   Core itself rather than only in a badge - otherwise "six identities" would mean six words. */
+.core-ring, .tick.major, .core-glyph path, .core-glyph circle { stroke: var(--accent); }
+.core-glyph circle { fill: var(--accent); }
+.scene-identity {
+  background: rgba(10, 18, 30, .9); color: var(--muted); border: 1px solid var(--line);
+  border-radius: 2px; padding: .36rem .4rem; font: inherit; font-size: .72rem; letter-spacing: .06em;
+}
+.scene-identity:disabled { opacity: .45; cursor: not-allowed; }
+.preview-tag { color: var(--amber) !important; border-color: rgba(255,176,0,.5) !important; }
+.scene-reply { flex: 0 1 auto; max-width: 40%; margin: 0; color: var(--muted); font-size: .74rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* A1.5: 48px desktop, 44px phone. The gate picks the threshold by viewport width, so the stylesheet has
+   to change at the same boundary or the two disagree at exactly one width. */
+@media (max-width: 720px) {
+  .scene-header { height: 44px; min-height: 44px; max-height: 44px; font-size: .66rem; gap: .35rem; }
+  /* Six no-wrap badges do not fit 390px at a legible size. The daemon and status readings are the two
+     that are also elsewhere on the page (the modules read the same sources), so they are the two that go.
+     Hidden from the STRIP, not removed: a display of "none" would also drop them from the accessibility
+     tree, and the charter's rule is that a control or reading is absent or it works - not that it is
+     present and unreachable. The comment this replaces said it kept them out of the accessibility tree;
+     that is not what display:none-vs-painted means, and the honest statement is the simpler one: at this
+     width the two readings are not shown, and they are still in the DOM for any wider layout. */
+  #scene-daemon, #scene-status { display: none; }
+  .scene-header { overflow: hidden; }
+  /* A5 owns the full phone layout. What A1 needs here is only that the Core is not a 164px thumbnail:
+     the viewport-relative formula below plus three rails do not fit 390px, so on a phone the Core takes
+     the full width and the rails stack under it. */
+  .scene-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'core' 'left' 'right';
+    gap: .5rem; padding: .5rem;
+  }
+  .scene-rail.left { grid-area: left; }
+  .scene-rail.right { grid-area: right; }
+  .scene-core-region { grid-area: core; }
+  .core-stage { width: min(46vh, 56vw); height: min(46vh, 56vw); }
+
+  /* A2/A5 PHONE RAILS: side by side, not stacked.
+     Measured CI failure that this fixes: phone core area ratio 0.535 < 1.0 against "<aside>".
+     The Core is 218px on a 390px viewport (47,699px2). A rail is 374px wide, so ANY aside taller than
+     127.5px beats the Core on area - and a stacked module with a 22vh body measured ~206px, i.e. 1.9x
+     over. Stacking cannot work at this width; the fix is geometric, not a threshold change.
+     Two rails at 50% each put every aside at ~187px wide, so a 120px module is 22,440px2 and the Core
+     stays the largest painted box by a wide margin. The bodies also get shorter, because a 90px panel
+     on a phone shows 2-3 rows and scrolls - which the F-02 rule allows because it is a real scroller. */
+  .scene-main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+    grid-template-areas: 'core core' 'left right' !important;
+    gap: .4rem;
+  }
+  .scene-rail { min-width: 0; }
+  .module h2 { font-size: .6rem; letter-spacing: .12em; margin-bottom: .25rem; }
+  .module-body { max-height: 84px; }
+}
+
+/* A5: the tab bar is a phone control. Hidden by default, shown inside the phone breakpoint. */
+.scene-tabs { display: none; }
+
+@media (max-width: 720px) {
+  .scene-tabs {
+    display: flex; gap: .35rem; padding: .35rem .5rem;
+    border-top: 1px solid var(--line); background: rgba(4, 7, 13, .96);
+  }
+  .scene-tab {
+    flex: 1 1 0; min-width: 0; background: transparent; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 2px; padding: .4rem .2rem;
+    font: inherit; font-size: .68rem; letter-spacing: .06em; cursor: pointer;
+  }
+  .scene-tab[aria-current="true"] { color: var(--cyan); border-color: rgba(53,208,255,.45); }
+
+  /* A5: SWIPEABLE CARDS.
+     The two rails become one horizontally-scrolling strip with scroll snap, so the modules are browsed
+     by swiping side to side instead of by scrolling a column forever. 'overflow-x: auto' on the strip
+     is a REAL scroller (F-02), not a clip: the F-02 rule fails any container that hides content without
+     a working scroller, and this one has one on the axis it scrolls.
+     The strip is the scroll container; its children snap. '-webkit-overflow-scrolling: touch' is not
+     needed on current engines and is deliberately omitted rather than copied from habit. */
+  .scene-main {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-areas: 'core' 'strip' !important;
+  }
+  /* A5 PHONE GRID - explicit placement, no named areas.
+     The first version of this used 'grid-template-areas: 'core' 'left' 'right'' with two columns AND
+     'display: contents' on the rails. Both were wrong, and CI measured the consequence:
+       'the Core box (-9,52) 218x218 is not inside the viewport 390x844 with a 8px margin'
+     With two 184px columns and the Core auto-placed into ONE of them, a 218px stage centred inside a
+     184px column starts at 8 + 92 - 109 = -9. The arithmetic is exact, which is how the cause was
+     identified rather than guessed. A 3-row/1-column area template against 2 defined columns is an
+     invalid declaration and is dropped, so the areas never applied at all.
+     Placement is now explicit: the Core spans BOTH columns, and each rail takes one. */
+  .scene-main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+    grid-template-areas: none !important;
+  }
+  .scene-core-region { grid-column: 1 / -1; grid-row: 1; }
+  .scene-rail.left { grid-column: 1; grid-row: 2; }
+  .scene-rail.right { grid-column: 2; grid-row: 2; }
+  .scene-tabs + .scene-command { margin: 0; }
+  .module { max-height: none; }
+  .module-body { max-height: 84px; }
+  /* The Core must also be free to be smaller than its column content if the viewport is narrow: the
+     stage is min(46vh,56vw) so it is always inside 56% of the width, and spanning both columns gives
+     it 100% to sit in. */
+  .core-stage { justify-self: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring-layer { animation: none !important; }
+}
+`;
+
+export const SCENE_CLIENT = `'use strict';
+/* STAGE A1/A2 (2026-12-01): the new scene's client.
+   One requestAnimationFrame loop drives every ring. Nothing here rotates a ring with a CSS keyframe, so
+   the rotation is measurable by sampling transforms - which is what the acceptance walk does. */
+(function () {
+  var SCHEMA = '${SCENE_SCHEMA}';
+  var layers = Array.prototype.slice.call(document.querySelectorAll('.ring-layer'));
+  var blocks = Array.prototype.slice.call(document.querySelectorAll('.pblock'));
+  var wordEl = document.getElementById('core-word');
+  var subEl = document.getElementById('core-sub');
+  var body = document.body;
+
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // --- one rAF loop -------------------------------------------------------------------------------
+  var frames = 0;
+  var windowStart = 0;
+  var fps = null;
+  // The ladder is READ, not invented. It is interpolated at serve time from
+  // src/ui/hud.js VISUAL_STAGES, so the page and the deck cannot disagree about what stage 3 drops.
+  var STEPDOWN = ${JSON.stringify(STEPDOWN_TABLE)};
+  var MAX_STAGE = ${MAX_STAGE};
+  var stage = 0;
+  var stageOverride = null;   // null = auto
+  var running = true;
+  var rafId = null;
+  // A6: the rings start at the SEEDED phases, not at zero.
+  //
+  // frozenFrame() in goldens.js documents this as "phase offsets drawn once, exactly as the client draws
+  // them at start-up" - and the client did not draw them. It started every ring at 0, so the golden
+  // compared a seeded model against a zeroed page and failed on all five rings at every viewport:
+  //   'ring outer rotation 260.112 vs 5.131'
+  // The mismatch was the golden being RIGHT and the page being wrong. A frozen-clock comparison is only
+  // meaningful if the thing it compares against starts where the model says it starts.
+  //
+  // The PRNG is the same mulberry32 the golden uses, so the two cannot drift; it is inlined rather than
+  // imported because this is a browser IIFE with no module loader.
+  var phaseSeed = ${GOLDEN_SEED} >>> 0;
+  function phaseRandom() {
+    phaseSeed = (phaseSeed + 0x6d2b79f5) >>> 0;
+    var t = phaseSeed;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  var angles = layers.map(function () { return phaseRandom() * 360; });
+  // The angles the page STARTED at. The walk re-applies these to compare a frozen frame against the
+  // golden snapshot; they are exposed rather than recomputed so the walk cannot disagree with the page
+  // about where t=0 was.
+  var startAngles = angles.slice();
+
+
+  function frame(now) {
+    if (!running) { rafId = null; return; }
+    if (!windowStart) windowStart = now;
+    frames += 1;
+    var elapsed = now - windowStart;
+    if (elapsed >= 1000) {
+      fps = Math.round((frames * 1000) / elapsed);
+      window.__apexFps = fps;
+      frames = 0;
+      windowStart = now;
+    }
+    if (!reduced) {
+      var dt = elapsed > 0 ? 1 / Math.max(fps || 60, 1) : 0;
+      // Detail is scaled by what the CURRENT LADDER STAGE has not yet dropped. At the last stage the
+      // rings stop; the Core state word stays legible, which is the one thing the ladder may not drop.
+      var factor = stage >= MAX_STAGE ? 0 : 1 - stage / (MAX_STAGE + 1);
+      for (var i = 0; i < layers.length; i += 1) {
+        var speed = parseFloat(layers[i].getAttribute('data-speed')) || 0;
+        angles[i] += speed * dt * factor;
+        layers[i].setAttribute('transform', 'rotate(' + angles[i].toFixed(2) + ' 50 50)');
+      }
+    }
+    schedule();
+  }
+
+  // Pause when the tab is hidden: a background tab must not burn a frame budget it cannot show.
+  // ONE scheduler, one loop. There is exactly one place that arms the callback, so a second chain
+  // cannot start even if start() is called twice - the guard is structural, not conditional.
+  function schedule() { rafId = window.requestAnimationFrame(frame); }
+  function start() { if (running) return; running = true; windowStart = 0; frames = 0; schedule(); }
+  function stop() { running = false; if (rafId !== null) { window.cancelAnimationFrame(rafId); rafId = null; } }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) stop(); else start();
+  });
+  schedule();
+
+  // Expose the loop's own numbers so the walk can read them rather than infer them.
+  window.__apexScene = {
+    schema: SCHEMA,
+    readFps: function () { return fps; },
+    ringCount: function () { return layers.length; },
+    tickCount: function () { return document.querySelectorAll('.tick').length; },
+    blockCount: function () { return blocks.length; },
+    stage: function () { return stage; },
+    maxStage: function () { return MAX_STAGE; },
+    stepdown: function () { return STEPDOWN; },
+    dropped: function () { return (STEPDOWN[stage] || { dropped: [] }).dropped.slice(); },
+    setStage: function (next) {
+      var value = Math.max(0, Math.min(MAX_STAGE, Math.round(Number(next) || 0)));
+      stage = value;
+      document.documentElement.setAttribute('data-core-stage', String(value));
+      return value;
+    },
+    angles: function () { return angles.slice(); },
+    startAngles: function () { return startAngles.slice(); },
+    reducedMotion: reduced,
+  };
+
+  // --- progress -------------------------------------------------------------------------------
+  // Bound to a real value or absent. "n/a" is rendered as an empty arc plus a stated reason, never as a
+  // plausible-looking number.
+  function setProgress(value) {
+    var filled = value === null || value === undefined ? 0 : Math.round(value * blocks.length);
+    for (var i = 0; i < blocks.length; i += 1) {
+      if (i < filled) blocks[i].classList.add('on'); else blocks[i].classList.remove('on');
+    }
+    document.documentElement.setAttribute('data-progress',
+      value === null || value === undefined ? 'n/a' : String(value));
+    // A2: the arc says which of the two it is. An empty arc with no explanation is indistinguishable
+    // from an arc that failed to bind, so the reason is written next to it.
+    var note = document.getElementById('core-progress-note');
+    if (note) {
+      note.textContent = value === null || value === undefined
+        ? 'progress n/a — no approvals observed yet'
+        : filled + '/' + blocks.length + ' blocks — ' + Math.round(value * 100) + '% of approvals closed';
+    }
+    return filled;
+  }
+  window.__apexScene.setProgress = setProgress;
+  setProgress(null);
+
+  // --- the state word -------------------------------------------------------------------------
+  var ORDER = ['INITIALIZING', 'LOCKDOWN', 'DEGRADED', 'EXECUTING', 'THINKING', 'AWAITING APPROVAL', 'IDLE'];
+  function setState(word, reason) {
+    var next = ORDER.indexOf(word) >= 0 ? word : 'DEGRADED';
+    wordEl.textContent = next;
+    subEl.textContent = reason || '';
+    body.setAttribute('data-core-state', next.toLowerCase().replace(/ /g, '-'));
+    return next;
+  }
+  window.__apexScene.setState = setState;
+
+  // --- the clock ------------------------------------------------------------------------------
+  var clockEl = document.getElementById('scene-clock');
+  function tickClock() {
+    var now = new Date();
+    clockEl.textContent = now.toLocaleTimeString([], { hour12: false });
+  }
+  tickClock();
+  window.setInterval(tickClock, 1000);
+
+  // --- modules --------------------------------------------------------------------------------
+  // Every module is bound to a real read. A module with no data collapses to one muted line that NAMES
+  // its source, so an empty area is never a blank box pretending to be a gauge.
+  function fillList(listId, emptyId, sourceName, items) {
+    var list = document.getElementById(listId);
+    var empty = document.getElementById(emptyId);
+    if (!list || !empty) return 0;
+    while (list.firstChild) list.removeChild(list.firstChild);
+    if (!items || items.length === 0) {
+      list.hidden = true;
+      empty.hidden = false;
+      empty.textContent = 'no data — ' + sourceName;
+      return 0;
+    }
+    list.hidden = false;
+    empty.hidden = true;
+    items.forEach(function (item) {
+      var li = document.createElement('li');
+      // Set as text, never parsed as markup: a read value is data, not HTML.
+      li.textContent = item;
+      list.appendChild(li);
+    });
+    return items.length;
+  }
+  window.__apexScene.fillList = fillList;
+
+  // --- the command line -------------------------------------------------------------------------
+  var form = document.getElementById('scene-command');
+  var input = document.getElementById('scene-input');
+  var reply = document.getElementById('scene-reply');
+  var typing = null;
+
+  // Typewriter effect. Completes INSTANTLY on Enter or click, and instantly under reduced motion - a
+  // reply must never be withheld by an animation when the owner asked for it.
+  function typeReply(text) {
+    if (typing) { window.clearInterval(typing); typing = null; }
+    if (reduced) { reply.textContent = text; return; }
+    var index = 0;
+    reply.textContent = '';
+    typing = window.setInterval(function () {
+      index += 1;
+      reply.textContent = text.slice(0, index);
+      if (index >= text.length) { window.clearInterval(typing); typing = null; }
+    }, 18);
+  }
+  function finishReply() {
+    if (typing) { window.clearInterval(typing); typing = null; }
+  }
+  window.__apexScene.typeReply = typeReply;
+  window.__apexScene.finishReply = finishReply;
+
+  if (form) {
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var value = (input.value || '').trim();
+      if (!value) return;
+      finishReply();
+      typeReply('not dispatched: Stage A does not route commands yet');
+      input.value = '';
+    });
+  }
+
+  // --- the live read --------------------------------------------------------------------------
+  // The state word and the progress arc are BOUND TO REAL READS, and every word is derived from a field
+  // the server actually publishes. The previous version left them at INITIALIZING forever and reported
+  // "reading the machine" as though a read were happening; nothing was fetched. A reading that is never
+  // taken is a decoration with a status colour.
+  //
+  // Honesty rules encoded below:
+  //   * LOCKDOWN comes from killSwitch.active - the durable latch, not a screenshot of one.
+  //   * AWAITING APPROVAL comes from /api/approvals total, which is the queue the human actually sees.
+  //   * DEGRADED is only ever set when a read FAILED. A failed fetch is not a healthy idle machine.
+  //   * progress is approvals handled out of the queue WHEN there is a queue; with an empty queue there
+  //     is no progress to show, so the arc renders as n/a rather than as a full or half-full ring.
+  var lastRead = { at: null, ok: false, failures: [] };
+
+  function readJson(path) {
+    return fetch(path, { credentials: 'same-origin', headers: { accept: 'application/json' } })
+      .then(function (response) {
+        if (!response.ok) throw new Error(path + ' returned ' + response.status);
+        return response.json();
+      });
+  }
+
+  function deriveState(state, approvals) {
+    if (state.killSwitch && state.killSwitch.active === true) {
+      return { word: 'LOCKDOWN', reason: state.killSwitch.reason || 'kill switch engaged' };
+    }
+    if (approvals.total > 0) {
+      return { word: 'AWAITING APPROVAL', reason: approvals.total + ' waiting on you' };
+    }
+    var running = (state.tasks || []).filter(function (task) {
+      return task && (task.status === 'running' || task.status === 'in_progress');
+    });
+    if (running.length > 0) return { word: 'EXECUTING', reason: running.length + ' task(s) running' };
+    var sessions = state.reasoning && state.reasoning.sessions;
+    if (Array.isArray(sessions) && sessions.length > 0) return { word: 'THINKING', reason: 'reasoning in progress' };
+    return { word: 'IDLE', reason: 'nothing running' };
+  }
+
+  // Progress is a RATIO OF REAL WORK: approvals closed against approvals seen, tracked across reads.
+  // With no approvals seen there is nothing to divide, so the answer is null and the arc says n/a.
+  var seenApprovals = 0;
+  var closedApprovals = 0;
+
+  function refresh() {
+    return Promise.all([readJson('/api/state'), readJson('/api/approvals')])
+      .then(function (results) {
+        var state = results[0];
+        var approvals = results[1];
+        if (approvals.total > seenApprovals) seenApprovals = approvals.total;
+        if (approvals.total < seenApprovals) {
+          closedApprovals += seenApprovals - approvals.total;
+          seenApprovals = approvals.total;
+        }
+        var word = deriveState(state, approvals);
+        setState(word.word, word.reason);
+        setProgress(seenApprovals > 0 ? closedApprovals / seenApprovals : null);
+
+        fillList('scene-attention', 'scene-attention-empty', '/api/approvals', (approvals.items || []).map(function (item) {
+          return (item.title || item.summary || item.id || 'approval') + (item.risk ? ' [' + item.risk + ']' : '');
+        }));
+        fillList('scene-missions', 'scene-missions-empty', '/api/state tasks', (state.tasks || []).map(function (task) {
+          return (task.title || task.id || 'task') + ' — ' + (task.status || 'unknown');
+        }));
+        fillList('scene-sensors', 'scene-sensors-empty', '/api/state perception', (function () {
+          var out = [];
+          var p = state.perception || {};
+          Object.keys(p).forEach(function (key) {
+            var value = p[key];
+            if (value === null || value === undefined) return;
+            out.push(key + ': ' + (typeof value === 'object' ? JSON.stringify(value).slice(0, 40) : String(value)));
+          });
+          return out.slice(0, 8);
+        })());
+
+        // Local autonomy stage is a real reading; show it when the fabric reports one.
+        var stage = state.hud && state.hud.stepDown && state.hud.stepDown.auto
+          ? state.hud.stepDown.auto.stage : 0;
+        window.__apexScene.setStage(stage);
+
+        lastRead = { at: new Date().toISOString(), ok: true, failures: [] };
+        return lastRead;
+      })
+      .catch(function (error) {
+        // A failed read is DEGRADED, with the reason shown. It is never silently IDLE.
+        setState('DEGRADED', String(error && error.message ? error.message : error));
+        setProgress(null);
+        lastRead = { at: new Date().toISOString(), ok: false, failures: [String(error)] };
+        return lastRead;
+      });
+  }
+  window.__apexScene.refresh = refresh;
+  window.__apexScene.lastRead = function () { return lastRead; };
+
+  // --- optional sound, OFF by default, with a mute control ---------------------------------------
+  // Output only. There is no microphone path here: the page cannot listen, and the mute control is the
+  // only way sound is ever enabled. WebAudio needs a user gesture to start, which is exactly right - the
+  // owner opts in by pressing the button, and the button's state is the truth of whether it is on.
+  var soundOn = false;
+  var audioCtx = null;
+  var soundButton = document.getElementById('scene-sound');
+  function chime() {
+    if (!soundOn || !audioCtx) return;
+    var osc = audioCtx.createOscillator();
+    var gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 520;
+    gain.gain.value = 0.02;
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.12);
+  }
+  if (soundButton) {
+    soundButton.addEventListener('click', function () {
+      soundOn = !soundOn;
+      soundButton.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+      soundButton.textContent = soundOn ? 'sound: on' : 'sound: off';
+      document.documentElement.setAttribute('data-sound', soundOn ? 'on' : 'off');
+      if (soundOn && !audioCtx && window.AudioContext) audioCtx = new window.AudioContext();
+      if (soundOn) chime();
+    });
+  }
+  window.__apexScene.sound = function () { return { on: soundOn, context: audioCtx !== null }; };
+
+  // --- A5: the phone tab bar -------------------------------------------------------------------
+  //
+  // Each button moves focus to the module it names. It does NOT hide the other modules: hiding them
+  // would mean a reading is present-but-unreachable on a phone, and the charter's rule is that a
+  // control or reading is absent or it works. Focus movement is the whole behaviour, and it is what
+  // makes the control honest.
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.scene-tab'));
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      var target = document.getElementById(tab.getAttribute('data-target'));
+      tabs.forEach(function (other) { other.setAttribute('aria-current', other === tab ? 'true' : 'false'); });
+      if (!target) return;
+      target.setAttribute('tabindex', '-1');
+      target.focus({ preventScroll: false });
+      if (target.scrollIntoView) target.scrollIntoView({ block: 'nearest' });
+    });
+  });
+  window.__apexScene.tabs = function () { return tabs.length; };
+
+  // --- A4: identities ---------------------------------------------------------------------------
+  //
+  // The identities are RENDERED here and DECIDED on the server (IDENTITIES + resolveIdentity in
+  // scene.js). The client may not invent a precedence order, because the rule that matters - a
+  // lockdown overrides a manual selection - is a safety rule and belongs where it can be tested
+  // without a browser.
+  var IDENTITIES = ${JSON.stringify(IDENTITIES.map((entry) => ({ id: entry.id, persona: entry.persona, stateDriven: entry.stateDriven })))};
+  var ACCENTS = ${JSON.stringify(ACCENT_BY_IDENTITY)};
+  var selectedIdentity = null;   // null = no manual selection; the server decides
+  var previewTag = document.getElementById('scene-preview-tag');
+  var modeEl = document.getElementById('scene-mode');
+
+  // A4: STORED-MODE MIGRATION.
+  // The deck that this scene replaces stored its mode under 'apex.mode'. That value was a presentation
+  // preference, and it is carried across ONCE, then removed - a stored value that is never cleaned up
+  // is a value that will be read again by something that does not know it is stale. An unknown stored
+  // value is DISCARDED rather than defaulted silently, because "it said something I did not recognise,
+  // so I chose JARVIS" is an identity the owner never selected.
+  var LEGACY_KEY = 'apex.mode';
+  var MODE_KEY = 'apex.scene.identity';
+  var VALID_IDS = IDENTITIES.map(function (entry) { return entry.id; });
+  function migrateStoredMode() {
+    var migrated = null;
+    try {
+      var legacy = window.localStorage.getItem(LEGACY_KEY);
+      if (legacy !== null) {
+        // The legacy vocabulary was upper-case persona words; the new one is lower-case mode ids.
+        var normalised = String(legacy).trim().toLowerCase();
+        var match = IDENTITIES.filter(function (entry) {
+          return entry.persona.toLowerCase() === normalised || entry.id === normalised;
+        })[0];
+        if (match && !match.stateDriven) {
+          window.localStorage.setItem(MODE_KEY, match.id);
+          migrated = match.id;
+        }
+        window.localStorage.removeItem(LEGACY_KEY);
+        document.documentElement.setAttribute('data-mode-migrated', migrated || 'discarded');
+      }
+      var stored = window.localStorage.getItem(MODE_KEY);
+      if (stored && VALID_IDS.indexOf(stored) >= 0) selectedIdentity = stored;
+    } catch (error) {
+      // localStorage can throw in a locked-down context. A storage failure must not stop the scene;
+      // it means "no selection", not "the default identity was chosen for you".
+      document.documentElement.setAttribute('data-mode-storage', 'unavailable');
+    }
+    return migrated;
+  }
+  window.__apexScene.migrateStoredMode = migrateStoredMode;
+
+  function applyIdentity(resolved) {
+    var entry = IDENTITIES.filter(function (candidate) { return candidate.id === resolved.id; })[0] || IDENTITIES[0];
+    var accent = ACCENTS[entry.id] || 'cyan';
+    document.documentElement.setAttribute('data-identity', entry.id);
+    document.documentElement.setAttribute('data-accent', accent);
+    document.documentElement.setAttribute('data-identity-locked', resolved.locked ? 'true' : 'false');
+    if (modeEl) {
+      modeEl.textContent = entry.persona;
+      modeEl.setAttribute('data-identity', entry.id);
+    }
+    if (previewTag) previewTag.hidden = resolved.preview !== true;
+    document.documentElement.style.setProperty('--accent', 'var(--' + accent + ')');
+    // STAGE A TIGHTENING (item 4), found in CI 47518064637 by the assertion that ULTRON locks the
+    // selector: 'locked' was NOT in this return, so both callers evaluated applied.locked === true
+    // against undefined and never disabled the select. The attribute on <html> was always right
+    // (data-identity-locked), which is why every static test passed - the page SAID it was locked while
+    // the menu stayed operable. A flag that is published but not returned is a flag nobody consumes.
+    return {
+      id: entry.id,
+      persona: entry.persona,
+      accent: accent,
+      preview: resolved.preview === true,
+      locked: resolved.locked === true,
+    };
+  }
+  window.__apexScene.applyIdentity = applyIdentity;
+
+  // The selector's options are generated from the SAME identity list the server sent, so the menu cannot
+  // offer something the resolver does not know about.
+  var identitySelect = document.getElementById('scene-identity');
+  if (identitySelect) {
+    IDENTITIES.forEach(function (entry) {
+      if (entry.stateDriven) return;   // ENGAGED is a state; it is shown, never chosen
+      var option = document.createElement('option');
+      option.value = entry.id;
+      option.textContent = entry.persona;
+      identitySelect.appendChild(option);
+    });
+    identitySelect.addEventListener('change', function () {
+      var chosen = identitySelect.value || null;
+      resolveIdentityRemote(chosen).then(function (applied) {
+        // The control follows the RESOLVED identity, not the requested one. Otherwise a request that
+        // the server downgraded (a lockdown) would leave the menu claiming a state the page is not in.
+        identitySelect.value = applied.preview ? applied.id : '';
+        identitySelect.disabled = applied.locked === true;
+      }).catch(function (error) {
+        document.documentElement.setAttribute('data-identity-error', String(error.message));
+      });
+    });
+  }
+
+  // The manual selection path. It records the choice, then asks the SERVER'S rule what to show. The
+  // client never decides that a lockdown may be overridden.
+  window.__apexScene.selectIdentity = function (id) {
+    var resolved = resolveIdentityRemote(id);
+    return resolved;
+  };
+  function resolveIdentityRemote(id) {
+    // resolveIdentity() is a pure server-side function; it is duplicated to the page as data through
+    // this endpoint so there is exactly one implementation of the precedence rule.
+    return fetch('/scene/identity?selected=' + encodeURIComponent(id === null ? '' : id), {
+      credentials: 'same-origin', headers: { accept: 'application/json' },
+    }).then(function (response) {
+      if (!response.ok) throw new Error('identity resolution failed: ' + response.status);
+      return response.json();
+    }).then(function (resolved) {
+      selectedIdentity = resolved.preview && resolved.id !== 'engaged' ? id : null;
+      try {
+        if (selectedIdentity) window.localStorage.setItem(MODE_KEY, selectedIdentity);
+        else window.localStorage.removeItem(MODE_KEY);
+      } catch (error) { /* storage unavailable - the selection still applies to this page */ }
+      document.documentElement.setAttribute('data-identity-source', resolved.reason);
+      document.documentElement.setAttribute('data-identity-driven-by', resolved.drivenBy ?? 'none');
+      return applyIdentity(resolved);
+    });
+  }
+
+  // STAGE A TIGHTENING (item 4): IDENTITY IS POLLED, not fetched once.
+  //
+  // A4 resolved the identity on load and on a manual change, which meant a standing-order routine that
+  // started while the page was open never turned the screen to ULTRON. A state-driven identity that only
+  // changes when you reload is not state-driven - it is a reading of the state at page load.
+  //
+  // This is a separate timer from the 3s state poll, with its own cadence, because the two read
+  // different things and a slow identity read must not stall the state word.
+  var identityTimer = null;
+  function refreshIdentity() {
+    return resolveIdentityRemote(selectedIdentity).then(function (applied) {
+      if (identitySelect) {
+        identitySelect.value = applied.preview ? applied.id : '';
+        identitySelect.disabled = applied.locked === true;
+      }
+      return applied;
+    }).catch(function (error) {
+      document.documentElement.setAttribute('data-identity-error', String(error && error.message ? error.message : error));
+      return null;
+    });
+  }
+  window.__apexScene.refreshIdentity = refreshIdentity;
+  function startIdentityPolling() {
+    if (identityTimer !== null) return;
+    identityTimer = window.setInterval(refreshIdentity, 2000);
+  }
+  function stopIdentityPolling() {
+    if (identityTimer === null) return;
+    window.clearInterval(identityTimer);
+    identityTimer = null;
+  }
+  // Poll only while the tab is visible: a background tab polling an endpoint it cannot show is a
+  // needless load on the server that serves the foreground one.
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) stopIdentityPolling(); else startIdentityPolling();
+  });
+
+  // --- A3: the boot sequence --------------------------------------------------------------------
+  //
+  // The budget is 4000 ms and it is a DEADLINE, not a duration: the sequence does not wait for its own
+  // animation, it polls real readiness and removes itself the moment every check is settled. A boot that
+  // takes 4000 ms because 4000 ms is the number in the spec is a progress bar pretending to be a check.
+  //
+  // Each line advances on a real read:
+  //   0  the scene's own read        /api/state returns
+  //   1  the safety latch            killSwitch is readable (not active - readable)
+  //   2  system bootstrap            /api/system/bootstrap answers
+  //   3  approvals                   /api/approvals answers
+  //   4  the Core's frame loop is running (fps measured at least once)
+  //   5  the step-down ladder resolved (hud.stepDown present, or absent-and-stated)
+  //
+  // A failed read turns that line RED, the status becomes DEGRADED, and the sequence HOLDS: it does not
+  // continue to the next line and it does not remove the overlay. Holding is the point - a boot that
+  // continues past a failure is a boot that reports success for a machine it never checked.
+  var BOOT_BUDGET_MS = ${BOOT_BUDGET_MS};
+  var bootStartedAt = (window.performance && window.performance.now) ? window.performance.now() : Date.now();
+  var bootOverlay = document.getElementById('boot-overlay');
+  var bootChecksEl = document.getElementById('boot-checks');
+  var bootStatusEl = document.getElementById('boot-status');
+  var bootSkipEl = document.getElementById('boot-skip');
+  var bootFinished = false;
+  var bootHeld = false;
+
+  var BOOT_LINES = [
+    { id: 'scene_read', label: 'scene state' },
+    { id: 'safety_latch', label: 'safety latch' },
+    { id: 'bootstrap', label: 'system bootstrap' },
+    { id: 'approvals', label: 'approval queue' },
+    { id: 'frame_loop', label: 'frame loop' },
+    { id: 'stepdown', label: 'step-down ladder' },
+  ];
+
+  function bootRender(states) {
+    if (!bootChecksEl) return;
+    while (bootChecksEl.firstChild) bootChecksEl.removeChild(bootChecksEl.firstChild);
+    BOOT_LINES.forEach(function (line) {
+      var li = document.createElement('li');
+      li.setAttribute('data-check', line.id);
+      var state = states[line.id] || 'pending';
+      li.setAttribute('data-state', state);
+      var name = document.createElement('span');
+      name.textContent = line.label;
+      var mark = document.createElement('span');
+      mark.textContent = state;
+      li.appendChild(name);
+      li.appendChild(mark);
+      bootChecksEl.appendChild(li);
+    });
+  }
+
+  // STAGE A TIGHTENING (item 1): the elapsed boot duration is a MEASURED VALUE, not a derived one.
+  //
+  // 'data-boot-ms' already held a number, but nothing read it and no gate asserted it - so "A3 <= 4000ms"
+  // was structural only. The charter's point is that a deadline is not a substitute for elapsed time.
+  // The reading is taken from 'performance.now()' at the same two instants the sequence uses (the
+  // measurement start below and the finish here), kept at millisecond precision including the fraction
+  // so a sub-millisecond boot is 0.4ms rather than a rounded 0 that looks like "not measured".
+  var bootElapsedMs = null;
+  var bootClockSource = (window.performance && window.performance.now) ? 'performance.now' : 'Date.now';
+  var bootFinishedAt = null;
+
+  function bootFinish(reason) {
+    if (bootFinished) return;
+    bootFinished = true;
+    bootFinishedAt = bootClockSource === 'performance.now' ? window.performance.now() : Date.now();
+    var elapsed = bootFinishedAt - bootStartedAt;
+    bootElapsedMs = Number(elapsed.toFixed(3));
+    document.documentElement.setAttribute('data-boot-ms', String(bootElapsedMs));
+    document.documentElement.setAttribute('data-boot-clock', bootClockSource);
+    document.documentElement.setAttribute('data-boot-over-budget', String(bootElapsedMs > BOOT_BUDGET_MS));
+    document.documentElement.setAttribute('data-boot', 'done');
+    if (bootOverlay) {
+      // The hidden ATTRIBUTE rather than removal: the walk reads the element to prove it went away,
+      // and a removed element and a never-rendered one are indistinguishable to elementFromPoint.
+      // element and a never-rendered one are indistinguishable to elementFromPoint.
+      bootOverlay.hidden = true;
+    }
+    bootStatusEl.textContent = reason || 'ready';
+    bootStatusEl.setAttribute('data-state', 'pass');
+  }
+
+  function bootHold(failedId, message) {
+    if (bootFinished) return;
+    bootHeld = true;
+    document.documentElement.setAttribute('data-boot', 'held');
+    bootStatusEl.textContent = 'DEGRADED — ' + failedId + ': ' + message;
+    bootStatusEl.setAttribute('data-state', 'failed');
+    setState('DEGRADED', failedId + ': ' + message);
+    // The overlay STAYS. The scene underneath is still painted and the skip control still works.
+  }
+
+  if (bootSkipEl) {
+    bootSkipEl.addEventListener('click', function () {
+      if (bootFinished) return;
+      document.documentElement.setAttribute('data-boot-skipped', 'true');
+      bootFinish('skipped');
+    });
+  }
+
+  // The query flag: ?quick=1 skips the sequence entirely. It is read from the page's own URL rather
+  // than from the server so the server does not need to know about a UI concern.
+  var bootQuick = /[?&]quick=1(&|$)/.test(window.location.search);
+
+  function readOk(path) {
+    return fetch(path, { credentials: 'same-origin', headers: { accept: 'application/json' } })
+      .then(function (response) {
+        if (!response.ok) throw new Error(path + ' returned ' + response.status);
+        return response.json();
+      });
+  }
+
+  function runBoot() {
+    var states = {};
+    BOOT_LINES.forEach(function (line) { states[line.id] = 'pending'; });
+    bootRender(states);
+    document.documentElement.setAttribute('data-boot', 'running');
+
+    if (bootQuick) {
+      // ?quick=1: no sequence. The lines are still rendered, marked skipped, so the screen does not
+      // imply checks that were not run.
+      BOOT_LINES.forEach(function (line) { states[line.id] = 'skipped'; });
+      bootRender(states);
+      bootFinish('skipped by ?quick=1');
+      return Promise.resolve({ skipped: true, elapsed: bootElapsedMs });
+    }
+
+    function step(id, promise, judge) {
+      if (bootFinished) return Promise.resolve(null);
+      return promise.then(function (value) {
+        var verdict = judge ? judge(value) : { ok: true };
+        states[id] = verdict.ok ? 'pass' : (verdict.state || 'failed');
+        bootRender(states);
+        if (!verdict.ok) {
+          bootHold(id, verdict.message || 'check failed');
+          return null;
+        }
+        return value;
+      }).catch(function (error) {
+        states[id] = 'failed';
+        bootRender(states);
+        bootHold(id, String(error && error.message ? error.message : error));
+        return null;
+      });
+    }
+
+    // Each step is sequenced, not parallel: a later check reading a machine that failed an earlier one
+    // is a check whose result means nothing.
+    return step('scene_read', readOk('/api/state'), function (state) {
+      return { ok: !!state };
+    })
+      .then(function (state) {
+        if (state === null) return null;
+        return step('safety_latch', Promise.resolve(state), function (value) {
+          var kill = value.killSwitch;
+          if (!kill || typeof kill !== 'object') {
+            return { ok: false, message: 'the safety latch could not be read' };
+          }
+          return { ok: true };
+        });
+      })
+      .then(function () {
+        return step('bootstrap', readOk('/api/system/bootstrap'), function (value) {
+          if (!value || typeof value !== 'object') return { ok: false, message: 'no bootstrap status' };
+          // "not bootstrapped" is a PASS for this line: the question is whether the endpoint answers,
+          // not whether someone has run the bootstrap on this data directory.
+          return { ok: true };
+        });
+      })
+      .then(function () {
+        return step('approvals', readOk('/api/approvals'), function (value) {
+          if (!value || typeof value.total !== 'number') {
+            return { ok: false, message: 'the approval queue did not report a total' };
+          }
+          return { ok: true };
+        });
+      })
+      .then(function () {
+        // The frame loop check waits for the loop's OWN reading rather than assuming it. If fps has
+        // not been measured after a second, the line is failed, not passed by default.
+        return step('frame_loop', new Promise(function (resolve, reject) {
+          var waited = 0;
+          var timer = window.setInterval(function () {
+            waited += 100;
+            if (fps !== null) { window.clearInterval(timer); resolve(fps); }
+            else if (waited >= 1500) { window.clearInterval(timer); reject(new Error('the frame loop did not report a rate within 1500ms')); }
+          }, 100);
+        }), function (measured) {
+          return { ok: measured > 0, message: 'fps ' + measured };
+        });
+      })
+      .then(function () {
+        return step('stepdown', readOk('/api/state'), function (value) {
+          var auto = value && value.hud && value.hud.stepDown && value.hud.stepDown.auto;
+          if (!auto) {
+            // Absent telemetry is not a failure of the LADDER: the deck reports 'unknown' and stays at
+            // stage 0. The line passes with the stated absence rather than inventing stage 0 as a reading.
+            return { ok: true, state: 'degraded' };
+          }
+          return { ok: true };
+        });
+      })
+      .then(function () {
+        if (bootFinished || bootHeld) return null;
+        // bootFinish() takes the reading; this block no longer computes a second, differently rounded
+        // one. Two elapsed values in one function is how a published number and an asserted number
+        // drift apart.
+        bootFinish('ready');
+        return { skipped: false, elapsed: bootElapsedMs };
+      });
+  }
+  window.__apexScene.boot = function () {
+    return {
+      finished: bootFinished,
+      held: bootHeld,
+      quick: bootQuick,
+      // The measured duration and the clock it came from, so a reader never has to assume which.
+      elapsedMs: bootElapsedMs,
+      clock: bootClockSource,
+      budgetMs: BOOT_BUDGET_MS,
+      overBudget: bootElapsedMs === null ? null : bootElapsedMs > BOOT_BUDGET_MS,
+      startedAt: bootStartedAt,
+      finishedAt: bootFinishedAt,
+    };
+  };
+
+  // --- initial paint ---------------------------------------------------------------------------
+  migrateStoredMode();
+  setState('INITIALIZING', 'reading the machine');
+  // A4: paint the identity the server resolves for the first load. A page that shows its default
+  // persona before asking has already told the owner something that may be wrong.
+  refreshIdentity().then(function () { startIdentityPolling(); });
+  runBoot().then(function () {
+    // The scene's own read starts immediately either way. The boot sequence measures readiness; it does
+    // not gate the scene behind itself, because a page that shows nothing until it is "ready" has no way
+    // to report that it never became ready.
+    refresh();
+  });
+  // One timer, and only for the reads. The animation is the rAF loop; polling is not a second animation.
+  window.setInterval(refresh, 3000);
+
+  // The walk needs to know the page finished its first read before it judges the state word.
+  window.__apexScene.ready = refresh();
+})();
+`;

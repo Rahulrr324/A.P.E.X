@@ -1175,7 +1175,17 @@ describe('AM scenarios 21-30: goal progress, continuation distinctions, and what
     // Node test runner's default discovery (`node --test`). The directory form registers every
     // `*.test.js` file, which is a stronger guarantee than a hand-maintained list - the previous
     // list had silently omitted six files. Both forms are accepted here; anything else is not.
-    const runsWholeDirectory = /^node\s+--test\s*$/.test(registered.trim());
+    // STAGE 0 (2026-12-01): this used to be `/^node\s+--test\s*$/` - an exact STRING match. Adding
+    // `--experimental-vm-modules` (so the browser-spec guard keeps both parsers under `npm test`) made
+    // the directory form fail this check even though the directory was still what ran. The guarantee
+    // being protected is "the whole tests directory is discovered", not "the command has no flags", so
+    // the check now asks that question of the tokenised command instead of the raw text.
+    const tokens = registered.trim().split(/\s+/).filter(Boolean);
+    const runsWholeDirectory = tokens[0] === 'node'
+      // every flag must still be a flag; `--test` must be present; and nothing after it may name a file
+      && tokens.slice(1).every((token) => token.startsWith('--') || token === '--test')
+      && tokens.includes('--test')
+      && !tokens.some((token) => /\.test\.js$/.test(token));
     for (const file of ['tests/executive-readiness.test.js', 'tests/adversarial-batch-am.test.js',
       'tests/plan-constraints.test.js', 'tests/plan-guidance.test.js', 'tests/plan-continuation.test.js',
       'tests/plan-dimensions.test.js', 'tests/goal-evidence-consistency.test.js',

@@ -1,0 +1,1041 @@
+// STAGE A1/A6 (2026-12-01): the scene's gates, and the proof that they can fail.
+//
+// The charter's 0.5 rule is that a gate is not accepted until a deliberately broken fixture makes it
+// FAIL. A gate that has only ever been seen passing is indistinguishable from `return { ok: true }`.
+// So every gate below has two cases: one that must pass, and one that must fail for the reason the
+// charter names. The failure cases assert on the failure MESSAGE, not just on `ok === false` - a gate
+// that fails for an unintended reason is a gate that is not testing what it claims to.
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import {
+  evaluateSceneCore,
+  evaluateSceneDocumentFit,
+  evaluateSceneInteractive,
+  evaluateSceneAnimation,
+  evaluateHeader,
+  evaluateHorizontalOverflow,
+  evaluatePanels,
+  SCENE_GATES,
+  evaluateSceneCoreSize,
+  CORE_SAFE_MARGIN_PX,
+  CORE_OVERLAP_POINTS,
+} from '../src/ui/layout-gates.js';
+import {
+  RING_LAYERS,
+  STATE_WORDS,
+  stateWordFor,
+  TICK_COUNT,
+  PROGRESS_BLOCKS,
+  SCENE_PAGE,
+  SCENE_CSS,
+  SCENE_CLIENT,
+  // STAGE A2 (2026-12-01): the ladder is imported from the shipped registry so the test compares the
+  // scene against the app rather than against a copy of itself.
+  STEPDOWN_TABLE,
+  // STAGE A4: identities.
+  IDENTITIES,
+  ACCENT_BY_IDENTITY,
+  identityFingerprint,
+  fingerprintKey,
+  resolveIdentity,
+} from '../src/ui/scene.js';
+import { VISUAL_STAGES } from '../src/ui/hud.js';
+
+import {
+  goldenSnapshot,
+  serialiseGolden,
+  diffGolden,
+  seededRandom,
+  GOLDEN_SEED,
+  GOLDEN_CLOCK_ORIGIN_MS,
+  GOLDEN_TOLERANCE,
+  frozenFrame,
+} from '../src/ui/goldens.js';
+
+const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const DESKTOP = { width: 1600, height: 900 };
+const SCENE_CENTRE_BOX = { x: 660, y: 200, width: 560, height: 560 };
+
+// ---------------------------------------------------------------------------------------------
+// A1.1 / A1.2 / A1.3 / A1.4 - the Core: inside, overlapped by nothing, no card, the largest thing.
+// ---------------------------------------------------------------------------------------------
+test('A1: the Core is inside the viewport with an 8px margin', () => {
+  const result = evaluateSceneCore({
+    box: SCENE_CENTRE_BOX,
+    viewport: DESKTOP,
+    points: Array(CORE_OVERLAP_POINTS).fill(true),
+    ancestors: [],
+    largestOther: { label: 'tracker', width: 300, height: 200 },
+  });
+  assert.equal(result.ok, true, result.failures.join('; '));
+  assert.equal(result.containment.margin, CORE_SAFE_MARGIN_PX);
+});
+
+test('A1 BROKEN FIXTURE: a Core 2px from the edge FAILS', () => {
+  const result = evaluateSceneCore({
+    box: { x: 2, y: 200, width: 560, height: 560 },
+    viewport: DESKTOP,
+    points: Array(CORE_OVERLAP_POINTS).fill(true),
+    ancestors: [],
+    largestOther: { label: 'tracker', width: 300, height: 200 },
+  });
+  assert.equal(result.ok, false, 'a Core at x=2 must not pass an 8px margin');
+  assert.match(result.failures.join(' '), /is not inside the viewport/);
+});
+
+test('A1 BROKEN FIXTURE: 8 of 9 overlap points covered FAILS', () => {
+  const points = Array(CORE_OVERLAP_POINTS).fill(true);
+  points[4] = false;
+  const result = evaluateSceneCore({
+    box: SCENE_CENTRE_BOX, viewport: DESKTOP, points, ancestors: [], largestOther: { label: 'x', width: 10, height: 10 },
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /1 of 9 points across the Core are covered/);
+});
+
+test('A1 BROKEN FIXTURE: a bordered ancestor is a card box and FAILS', () => {
+  const result = evaluateSceneCore({
+    box: SCENE_CENTRE_BOX,
+    viewport: DESKTOP,
+    points: Array(CORE_OVERLAP_POINTS).fill(true),
+    ancestors: [{ tag: 'section', id: 'core-card', borderWidthPx: 1, boxShadow: 'none', backgroundColor: 'rgba(0,0,0,0)' }],
+    largestOther: { label: 'x', width: 10, height: 10 },
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /#core-card has a 1px border/);
+});
+
+test('A1 BROKEN FIXTURE: a Core smaller than a card FAILS the area ratio', () => {
+  const result = evaluateSceneCore({
+    box: { x: 660, y: 200, width: 300, height: 300 },
+    viewport: DESKTOP,
+    points: Array(CORE_OVERLAP_POINTS).fill(true),
+    ancestors: [],
+    largestOther: { label: 'event-stream', width: 900, height: 480 },
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /core area ratio .* < 1\.0 against "event-stream"/);
+});
+
+test('A1: an unmeasured comparison box is a failure, not a pass', () => {
+  const result = evaluateSceneCore({
+    box: SCENE_CENTRE_BOX, viewport: DESKTOP, points: Array(CORE_OVERLAP_POINTS).fill(true), ancestors: [], largestOther: null,
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /unproven/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A1.5 - the header is 48px desktop, 44px phone.
+// ---------------------------------------------------------------------------------------------
+test('A1: header 48px desktop and 44px phone pass', () => {
+  assert.equal(evaluateHeader({ height: 48, viewport: DESKTOP }).ok, true);
+  assert.equal(evaluateHeader({ height: 44, viewport: { width: 390, height: 844 } }).ok, true);
+});
+
+test('A1 BROKEN FIXTURE: the baseline 64px header FAILS on desktop', () => {
+  const result = evaluateHeader({ height: 64, viewport: DESKTOP });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /height 64px exceeds 48px/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A1.6 - nothing clipped, and no clamp hiding overflow.
+// ---------------------------------------------------------------------------------------------
+test('A1: a document that fits with no clamp passes', () => {
+  const result = evaluateSceneDocumentFit({ scrollHeight: 860, innerHeight: 900, bodyOverflowY: 'visible', htmlOverflowY: 'visible' });
+  assert.equal(result.ok, true, result.failures.join('; '));
+});
+
+test('A1 BROKEN FIXTURE: overflow:hidden on body FAILS even when the page "fits"', () => {
+  const result = evaluateSceneDocumentFit({ scrollHeight: 900, innerHeight: 900, bodyOverflowY: 'hidden' });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /body has overflow-y:hidden/);
+  assert.match(result.failures.join(' '), /hidden, not fixed/);
+});
+
+test('A1 BROKEN FIXTURE: overflow:clip on html FAILS', () => {
+  const result = evaluateSceneDocumentFit({ scrollHeight: 900, innerHeight: 900, htmlOverflowY: 'clip' });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /html has overflow-y:clip/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A1.7 - interactive budget, and the rail's own cap.
+// ---------------------------------------------------------------------------------------------
+const button = (id) => ({ tag: 'button', id, width: 80, height: 28, visible: true, display: 'inline-block', visibility: 'visible', ariaHidden: 'false', pointerEvents: 'auto', opacity: '1', reachedByScroller: false });
+
+test('A1: 12 interactive elements across the page, 3 in the rail, pass', () => {
+  const nodes = Array.from({ length: 12 }, (_, i) => button(`n${i}`));
+  const rail = nodes.slice(0, 3);
+  const result = evaluateSceneInteractive(nodes, { rail });
+  assert.equal(result.ok, true, result.failures.join('; '));
+  assert.equal(result.count, 12);
+  assert.equal(result.railCount, 3);
+});
+
+test('A1 BROKEN FIXTURE: 22 interactive elements FAIL the 15 cap', () => {
+  const nodes = Array.from({ length: 22 }, (_, i) => button(`n${i}`));
+  const result = evaluateSceneInteractive(nodes, { rail: nodes.slice(0, 3) });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /22 interactive elements exceed 15 \(7 over\)/);
+});
+
+test('A1 BROKEN FIXTURE: a 13-control rail FAILS its own cap of 12', () => {
+  const nodes = Array.from({ length: 10 }, (_, i) => button(`n${i}`));
+  const rail = Array.from({ length: 13 }, (_, i) => button(`r${i}`));
+  const result = evaluateSceneInteractive(nodes, { rail });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /nav rail has 13 interactive elements, over its cap of 12/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A2 - the Core's internals, as counted from the served markup and the gate values.
+// ---------------------------------------------------------------------------------------------
+test('A2: five independent ring layers, two of them counter-rotating', () => {
+  assert.equal(RING_LAYERS.length, 5);
+  const forwards = RING_LAYERS.filter((ring) => ring.speed > 0).length;
+  assert.equal(forwards < RING_LAYERS.length, true, 'at least one layer must counter-rotate or the rings are one animation');
+  assert.equal(new Set(RING_LAYERS.map((ring) => ring.r)).size, 5, 'each layer must have its own radius');
+  assert.equal(new Set(RING_LAYERS.map((ring) => ring.speed)).size, 5, 'each layer must have its own speed');
+});
+
+test('A2: 72 ticks at distinct angles, and 20 progress blocks', () => {
+  assert.ok(TICK_COUNT >= 60, `need >= 60 ticks, have ${TICK_COUNT}`);
+  assert.equal(PROGRESS_BLOCKS, 20);
+  const angles = new Set();
+  for (let i = 0; i < TICK_COUNT; i += 1) angles.add(((i / TICK_COUNT) * 360).toFixed(3));
+  assert.equal(angles.size, TICK_COUNT, 'every tick must be at a distinct angle');
+});
+
+test('A2: the seven state words are present and mapped from data', () => {
+  assert.deepEqual(STATE_WORDS.map((entry) => entry.word), [
+    'INITIALIZING', 'LOCKDOWN', 'DEGRADED', 'EXECUTING', 'THINKING', 'AWAITING APPROVAL', 'IDLE',
+  ]);
+  assert.equal(stateWordFor({}), 'IDLE');
+  assert.equal(stateWordFor({ waiting: 0 }), 'IDLE');
+  assert.equal(stateWordFor({ awaiting: 1 }), 'AWAITING APPROVAL');
+  assert.equal(stateWordFor({ thinking: true }), 'THINKING');
+  assert.equal(stateWordFor({ executing: true }), 'EXECUTING');
+  assert.equal(stateWordFor({ degraded: true }), 'DEGRADED');
+  assert.equal(stateWordFor({ lockdown: true }), 'LOCKDOWN');
+  assert.equal(stateWordFor({ boot: true }), 'INITIALIZING');
+});
+
+test('A2 BROKEN FIXTURE: lockdown outranks every other busy state', () => {
+  // A state word that reports THINKING during a lockdown would understate the most important fact on
+  // the screen. Precedence is the gate.
+  assert.equal(stateWordFor({ lockdown: true, executing: true, thinking: true, awaiting: 3 }), 'LOCKDOWN');
+  assert.equal(stateWordFor({ degraded: true, executing: true }), 'DEGRADED');
+});
+
+test('A2: the progress arc is bound to a value or is absent - never invented', () => {
+  // The client exposes setProgress(null) for "n/a". A gate, not a promise: the served client must
+  // contain the null path and must not contain a default percentage.
+  assert.match(SCENE_CLIENT, /value === null \|\| value === undefined \? 'n\/a'/);
+  assert.doesNotMatch(SCENE_CLIENT, /setProgress\(0\.\d+\)/, 'no hard-coded progress value may be painted at start-up');
+});
+
+test('A2: exactly one animation loop drives the rings, and it is rAF', () => {
+  // Exactly one call site may arm the callback. Two armed sites is two loops that drift apart, and the
+  // reason they do not visibly collide at 60fps is that they are nearly in step - not that they are safe.
+  const rafStarts = (SCENE_CLIENT.match(/requestAnimationFrame\(frame\)/g) || []).length;
+  assert.equal(rafStarts, 1, 'there must be exactly one place that arms the frame callback');
+  assert.doesNotMatch(SCENE_CLIENT, /setInterval\([^)]*frame/, 'a setInterval driving the frame callback is a second clock');
+});
+
+test('A2: reduced motion stops the rotation and still paints the state', () => {
+  assert.match(SCENE_CLIENT, /prefers-reduced-motion: reduce/);
+  assert.match(SCENE_CLIENT, /if \(!reduced\)/);
+  assert.match(SCENE_CSS, /@media \(prefers-reduced-motion: reduce\)/);
+});
+
+test('A2: the step-down ladder is the SHIPPED one, not a private copy', () => {
+  // This test used to assert `STAGE_FACTOR = [1, 0.85, 0.6, 0.35, 0.15, 0]` - a private ladder that
+  // existed only inside the scene. The app already ships one in src/ui/hud.js (VISUAL_STAGES,
+  // resolveStepDown), and a second ladder is a second answer to "what does stage 3 drop?" that nothing
+  // else in the codebase agrees with. The assertion is now the opposite: the scene must NOT carry its
+  // own factors, and the stage table it serves must equal the shipped registry.
+  assert.doesNotMatch(SCENE_CLIENT, /STAGE_FACTOR/, 'the scene may not carry a private stage table');
+  assert.deepEqual(
+    STEPDOWN_TABLE.map((entry) => entry.stage),
+    VISUAL_STAGES.map((entry) => entry.stage),
+    'the served ladder must be exactly the shipped ladder',
+  );
+  for (const entry of STEPDOWN_TABLE) {
+    const shipped = VISUAL_STAGES.find((candidate) => candidate.stage === entry.stage);
+    assert.deepEqual(entry.dropped, shipped.dropped, `stage ${entry.stage} drops exactly what hud.js says it drops`);
+  }
+  // The ladder ends static, and the last stage is the shipped MAX_STAGE - not a literal 5.
+  assert.match(SCENE_CLIENT, /stage >= MAX_STAGE \? 0 :/);
+  assert.match(SCENE_CLIENT, /var MAX_STAGE = 5;/);
+});
+
+test('A2 BROKEN FIXTURE: a private stage table would be caught', () => {
+  // Proof the assertion above can fail: a client carrying the old private table matches the forbidden
+  // pattern. (0.5-style mandatory broken-fixture proof.)
+  const doctored = SCENE_CLIENT + "\nvar STAGE_FACTOR = [1, 0.85, 0.6, 0.35, 0.15, 0];";
+  assert.throws(() => assert.doesNotMatch(doctored, /STAGE_FACTOR/));
+});
+
+test('A2: sound is output-only, off by default, and muted by a real control', () => {
+  // The earlier version of this test asserted the scene shipped NO audio at all, because at that point
+  // the sound control did not exist. A2 adds it, so the assertion moves rather than being deleted: the
+  // page must ship a control, ship it OFF, and ship no way to LISTEN.
+  assert.doesNotMatch(SCENE_PAGE, /<audio/i, 'a media element is not the mechanism; it is also a second source of truth');
+  assert.match(SCENE_PAGE, /id="scene-sound"[^>]*aria-pressed="false"/, 'the mute control starts off');
+  // Assert the ATTRIBUTE, not the word: the first version of this line matched /autoplay/i and failed on
+  // a comment that said the page has no autoplay. A prose match cannot distinguish an attribute from a
+  // sentence about one, and a test that fails on its own explanation teaches the operator to delete the
+  // explanation.
+  // Any tag carrying an autoplay attribute. Prose ABOUT autoplay is not an attribute, and the previous
+  // regex could not tell the two apart.
+  const tags = SCENE_PAGE.match(/<[a-z][^>]*>/gi) ?? [];
+  const autoTag = tags.filter((tag) => /\sautoplay(\s|=|\/?>)/i.test(tag));
+  assert.deepEqual(autoTag, [], 'nothing may play without the owner pressing the control');
+  // No capture path of any kind. The scene declares output, never input.
+  assert.doesNotMatch(SCENE_CLIENT, /getUserMedia|getDisplayMedia|MediaRecorder|AudioWorklet/, 'the scene must not contain a listening path');
+  // The only construction of an AudioContext is behind the control's on-branch.
+  const ctxUses = (SCENE_CLIENT.match(/new window\.AudioContext\(\)/g) || []).length;
+  assert.equal(ctxUses, 1, 'exactly one AudioContext construction, on the control path');
+  assert.match(SCENE_CLIENT, /if \(soundOn && !audioCtx && window\.AudioContext\)/);
+});
+
+test('A2: the state word is DERIVED from real reads, not left at its initial value', () => {
+  // The gap this closes: the scene shipped with `setState('INITIALIZING', 'reading the machine')` and a
+  // comment saying a read was happening, while nothing was ever fetched. A page that shows INITIALIZING
+  // forever passes "displays a state word" and tells the owner nothing. The gate is that the client
+  // FETCHES the endpoints the words are derived from, and that every branch reads a real field.
+  assert.match(SCENE_CLIENT, /fetch\(path/, 'the scene must take a real reading');
+  assert.match(SCENE_CLIENT, /'\/api\/state'/, 'the state word reads /api/state');
+  assert.match(SCENE_CLIENT, /'\/api\/approvals'/, 'the approval word reads /api/approvals');
+  // LOCKDOWN comes from the durable latch field, not from a notion of "looks locked".
+  assert.match(SCENE_CLIENT, /state\.killSwitch\.active === true/);
+  // AWAITING APPROVAL comes from the queue length.
+  assert.match(SCENE_CLIENT, /approvals\.total > 0/);
+  // A failed read is DEGRADED with its reason. It may never fall through to IDLE.
+  assert.match(SCENE_CLIENT, /setState\('DEGRADED'/, 'a failed read must report DEGRADED');
+  assert.match(SCENE_CLIENT, /catch\(function \(error\)/);
+});
+
+test('A2 BROKEN FIXTURE: the state word is never IDLE on a failed read', () => {
+  // This fixture was WRONG when first written: it stripped ONE `setState('DEGRADED'` call and asserted
+  // none remained - but there are two (the failed-read branch and the boot hold), so the doctored copy
+  // still matched and the assertion failed against a correct client. A broken fixture that does not
+  // break the thing is not proof of anything. It now strips ALL of them, which is the only version of
+  // this that demonstrates the gate depends on them.
+  const doctored = SCENE_CLIENT.replace(/setState\('DEGRADED'[^;]*;/g, '');
+  assert.doesNotMatch(doctored, /setState\('DEGRADED'/, 'with every DEGRADED call removed the gate must not match');
+  assert.match(SCENE_CLIENT, /setState\('DEGRADED'/, 'and the real client must still have them');
+});
+
+test('A2: the progress arc is bound to real work or explicitly n/a', () => {
+  // The arc must be computed from observed approvals, and it must say n/a when there is nothing to
+  // divide - never a filled arc that means "no data".
+  assert.match(SCENE_CLIENT, /closedApprovals \/ seenApprovals/, 'progress is a ratio of real work');
+  assert.match(SCENE_CLIENT, /seenApprovals > 0 \?/);
+  assert.match(SCENE_CLIENT, /no approvals observed yet/, 'an empty arc states why');
+});
+
+// ---------------------------------------------------------------------------------------------
+// A3 - boot: a deadline that advances on real checks, and a failure that holds.
+// ---------------------------------------------------------------------------------------------
+test('A2/A3 SOURCE GUARD: no backtick may appear inside the served templates', () => {
+  // This is not a style rule. SCENE_PAGE, SCENE_CSS and SCENE_CLIENT are template literals, so a single
+  // backtick inside their text ends the literal early and the module stops parsing - which it did, three
+  // times, on a comment that quoted `?quick=1`, on one that quoted `unknown`, and on one that quoted a CI
+  // message. Each time the failure surfaced as a SyntaxError in an unrelated test file. The guard is here
+  // because the mistake is invisible in a diff and the error message points at the wrong place.
+  const source = readFileSync(join(appRoot, 'src', 'ui', 'scene.js'), 'utf8');
+  for (const name of ['SCENE_PAGE', 'SCENE_CSS', 'SCENE_CLIENT']) {
+    const start = source.indexOf(`export const ${name} = \``);
+    assert.ok(start > 0, `${name} must exist`);
+    const body = source.slice(start + `export const ${name} = \``.length);
+    const end = body.indexOf('\n`;');
+    assert.ok(end > 0, `${name} must be terminated`);
+    const text = body.slice(0, end);
+    const stray = text.split('\n').findIndex((line) => line.includes('`'));
+    assert.equal(stray, -1, `${name} contains a backtick at line ${stray + 1} of the template: ${(text.split('\n')[stray] ?? '').trim().slice(0, 100)}`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// A6 - goldens: frozen clock, seeded RNG, stated tolerance, wired as a GATE.
+// ---------------------------------------------------------------------------------------------
+test('A6: the golden is a GATE in the walk, not a library nobody calls', () => {
+  // A golden module that no walk calls is a description of an intention. This is the assertion that
+  // makes it a gate - the walk must import it, run it per viewport, and push a failure when it differs.
+  const walkSource = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walkSource, /from '..\/..\/src\/ui\/goldens\.js'/, 'the walk must import the golden machinery');
+  assert.match(walkSource, /diffGolden\(/, 'the walk must actually diff');
+  assert.match(walkSource, /golden FAILED/, 'a difference must push a FAILURE');
+  assert.match(walkSource, /golden could not run/, 'a golden that could not run must not read as a pass');
+  // The EXPECTED side comes from the shipped ring table, not from the page under test - otherwise the
+  // golden compares the page to itself and can never fail.
+  assert.match(walkSource, /from '..\/..\/src\/ui\/scene\.js'/, 'the expected rings come from the source');
+});
+
+test('A6: the page STARTS at the seeded phases the golden models', () => {
+  // CI 47483844388: `golden FAILED - ring outer rotation 260.112 vs 5.131` on all five rings at every
+  // viewport. frozenFrame() documents the phases as "drawn once, exactly as the client draws them at
+  // start-up" - and the client started every ring at 0. The golden was RIGHT and the page was wrong.
+  //
+  // The check is arithmetic, not a regex: reproduce the client's phase generator and compare it with
+  // the golden's model. A regex could match a comment describing the right thing.
+  assert.match(SCENE_CLIENT, /phaseRandom\(\) \* 360/, 'the client must draw seeded phases');
+  assert.doesNotMatch(SCENE_CLIENT, /return 0; \}\);\)/, 'the client must not start every ring at zero');
+  // Same seed, same generator, same order -> the same phases.
+  assert.match(SCENE_CLIENT, /var phaseSeed = \d+ >>> 0/, 'the seed must come from GOLDEN_SEED');
+  const seed = GOLDEN_SEED >>> 0;
+  let state = seed;
+  const rand = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const phases = RING_LAYERS.map(() => rand() * 360);
+  const modelled = frozenFrame({ rings: RING_LAYERS, stepMs: 0, steps: 0 });
+  for (let index = 0; index < phases.length; index += 1) {
+    assert.ok(Math.abs(phases[index] - modelled[index].rotation) < 0.001,
+      `ring ${RING_LAYERS[index].id}: client ${phases[index].toFixed(3)} vs model ${modelled[index].rotation.toFixed(3)}`);
+  }
+  // And the walk must freeze the page before comparing, or it compares a moving target.
+  const walkSource = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walkSource, /startAngles/, 'the walk must restore the start angles');
+  assert.match(walkSource, /THE FREEZE/);
+});
+
+test('A6: the clock is frozen, the RNG is seeded, and the tolerance is STATED', () => {
+  assert.equal(GOLDEN_CLOCK_ORIGIN_MS, 4000, 'the frozen clock origin');
+  assert.equal(typeof GOLDEN_SEED, 'number');
+  // Stated, not implied by a magic number at the call site.
+  assert.equal(typeof GOLDEN_TOLERANCE.meanChannelDelta, 'number');
+  assert.equal(typeof GOLDEN_TOLERANCE.differingPixelFraction, 'number');
+  assert.equal(typeof GOLDEN_TOLERANCE.rotationDegrees, 'number');
+  assert.match(GOLDEN_TOLERANCE.note ?? '', /stated rather than implied/);
+});
+
+test('A6: the pixel comparison is reported as NOT MEASURED, in those words', () => {
+  // There is no rasteriser in this harness. The row must say so rather than let a reader assume the
+  // stated pixel tolerances were exercised.
+  const walkSource = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walkSource, /NOT MEASURED - no rasteriser/);
+  assert.match(walkSource, /kind: 'geometry-snapshot'/);
+});
+
+test('A6: a drifted ring fails the diff AND is named', () => {
+  const expected = goldenSnapshot({ rings: RING_LAYERS, seed: GOLDEN_SEED });
+  const drifted = {
+    ...expected,
+    rings: expected.rings.map((ring, index) => (index === 2 ? { ...ring, rotation: ring.rotation + 10 } : { ...ring })),
+  };
+  const diff = diffGolden(expected, drifted);
+  assert.equal(diff.ok, false);
+  assert.ok(diff.differences.some((line) => /ring mid rotation/.test(line)), `the ring must be named: ${diff.differences}`);
+});
+
+test('A6 BROKEN FIXTURE: a rotation inside the stated tolerance passes', () => {
+  // The tolerance has to mean something in both directions. If it only ever rejected, it would be 0.
+  const expected = goldenSnapshot({ rings: RING_LAYERS, seed: GOLDEN_SEED });
+  const nudged = {
+    ...expected,
+    rings: expected.rings.map((ring, index) => (index === 1 ? { ...ring, rotation: ring.rotation + GOLDEN_TOLERANCE.rotationDegrees / 2 } : { ...ring })),
+  };
+  assert.equal(diffGolden(expected, nudged).ok, true);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A5 - the phone layout.
+// ---------------------------------------------------------------------------------------------
+test('A5: the phone Core is ~220px, which is what the charter names', () => {
+  // 390x844 is the phone viewport the walk uses. min(46vh, 56vw) = min(388, 218) = 218.
+  const W = 390, H = 844;
+  const core = Math.min(H * 0.46, W * 0.56);
+  assert.ok(core >= 210 && core <= 230, `the phone Core must be ~220px, got ${core.toFixed(0)}`);
+  assert.match(SCENE_CSS, /\.core-stage \{ width: min\(46vh, 56vw\); height: min\(46vh, 56vw\); \}/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// STAGE A TIGHTENING, item 2 - the Core's size sanity band and the room left for the modules.
+// ---------------------------------------------------------------------------------------------
+test('ITEM 2: the Core diameter is inside min(40vh,28vw)..min(60vh,42vw) at every viewport', () => {
+  // The area-ratio gate answers "is the Core the largest thing". It does not answer "is it the right
+  // size" - a Core filling the viewport would win the ratio gate outright. This is that second gate.
+  const cases = [
+    { name: 'desktop', width: 1600, height: 900, css: [0.56, 0.40] },
+    { name: 'laptop', width: 1280, height: 720, css: [0.56, 0.40] },
+  ];
+  for (const c of cases) {
+    const core = Math.min(c.height * c.css[0], c.width * c.css[1]);
+    const verdict = evaluateSceneCoreSize({ box: { width: core, height: core }, viewport: { width: c.width, height: c.height } });
+    assert.equal(verdict.ok, true, `${c.name}: ${verdict.failures.join('; ')}`);
+  }
+  // The shipped stylesheet must declare the size the arithmetic above assumes.
+  // The rule spans two lines in the served stylesheet, so the assertion tolerates the newline rather
+  // than demanding a formatting the file does not use.
+  assert.match(SCENE_CSS, /\.core-stage \{\s*width: min\(56vh, 40vw\); height: min\(56vh, 40vw\);/);
+});
+
+test('ITEM 2 (corrected): the band applies to DESKTOP, and the phone is judged by A5', () => {
+  // CI 47507273226 failed the first version with `phone: core size - Core 218px is over the 164px
+  // ceiling`. That was the GATE being wrong: A5 requires a ~220px phone Core and min(60vh,42vw) on a
+  // 390x844 viewport is 164px, so the two requirements cannot both hold. The owner's instruction named
+  // the band "on desktop", so the phone keeps A5's target and says the band does not apply to it.
+  const phone = evaluateSceneCoreSize({ box: { width: 218, height: 218 }, viewport: { width: 390, height: 844 } });
+  assert.equal(phone.ok, true, phone.failures.join('; '));
+  assert.equal(phone.bandApplies, false, 'the desktop band must not be claimed for a phone');
+  // A phone Core that is genuinely too small still fails - the phone is not ungated, it is gated by its
+  // own target.
+  const tiny = evaluateSceneCoreSize({ box: { width: 120, height: 120 }, viewport: { width: 390, height: 844 } });
+  assert.equal(tiny.ok, false);
+  assert.match(tiny.failures.join(' '), /under the ~220px A5 target/);
+  // And desktop still reports the band as applying.
+  const desktop = evaluateSceneCoreSize({ box: { width: 504, height: 504 }, viewport: { width: 1600, height: 900 } });
+  assert.equal(desktop.bandApplies, true);
+});
+
+test('ITEM 2: the Core is NOT pinned to the ceiling of its own band', () => {
+  // The stylesheet used min(60vh,42vw) - exactly the top of the band. 540px at 1600x900 is IN range,
+  // and it has ZERO headroom, which is a layout that passes for the wrong reason: any increase fails.
+  const H = 900, W = 1600;
+  const ceiling = Math.min(H * 0.6, W * 0.42);
+  const shipped = Math.min(H * 0.56, W * 0.40);
+  assert.ok(ceiling - shipped >= 24, `at least 24px of headroom under the ceiling, got ${ceiling - shipped}`);
+  // And it is still large: at least 50% of the band's height.
+  assert.ok(shipped / H >= 0.5, `the Core is still dominant, got ${(shipped / H * 100).toFixed(1)}% of height`);
+});
+
+test('ITEM 2 BROKEN FIXTURE: an oversized Core FAILS, and so does an undersized one', () => {
+  const viewport = { width: 1600, height: 900 };
+  const over = evaluateSceneCoreSize({ box: { width: 700, height: 700 }, viewport });
+  assert.equal(over.ok, false);
+  assert.match(over.failures.join(' '), /over the 540px ceiling/);
+  const under = evaluateSceneCoreSize({ box: { width: 200, height: 200 }, viewport });
+  assert.equal(under.ok, false);
+  assert.match(under.failures.join(' '), /under the 360px floor/);
+});
+
+test('ITEM 2: the area left for the modules is MEASURED, not asserted by assertion', () => {
+  // "Modules around the Core" is a claim about leftover area. It is published per viewport so the
+  // owner can see the number rather than take the phrase on trust.
+  const verdict = evaluateSceneCoreSize({
+    box: { width: 504, height: 504 },
+    viewport: { width: 1600, height: 900 },
+  });
+  assert.equal(verdict.ok, true);
+  assert.ok(verdict.moduleAreaFraction > 0.7,
+    `at least 70% of the band must be left for the modules, got ${(verdict.moduleAreaFraction * 100).toFixed(1)}%`);
+  // The goldens row and the annotation both carry it; the row is asserted by the collected test.
+});
+
+test('ITEM 4: a locked identity actually disables the selector', () => {
+  // CI 47518064637 failed the one test that asserts ULTRON locks the menu, and the cause was real:
+  // applyIdentity() returned { id, persona, accent, preview } WITHOUT `locked`, while both callers did
+  // `identitySelect.disabled = applied.locked === true`. That comparison is always false when the
+  // property is missing, so the page published data-identity-locked="true" and left the menu operable.
+  // Every static test passed, because the ATTRIBUTE was correct - which is exactly why this is asserted
+  // on the return value of the function the page runs.
+  assert.match(SCENE_CLIENT, /locked: resolved\.locked === true/, 'applyIdentity must return the lock state it published');
+  const callers = SCENE_CLIENT.match(/identitySelect\.disabled = applied\.locked === true/g) ?? [];
+  assert.ok(callers.length >= 2, 'both the manual path and the poll must consume it');
+});
+
+test('ITEM 4: the identity spec reads the create response the route actually returns', () => {
+  // CI 47514607505: three of the four identity tests passed once t48 had a real browser, and the one
+  // that failed did so because it read `created.body.order.id`. The standing-order create route answers
+  // with the ORDER ITSELF - { schema, orderId, trigger, action, ... } - so that expression was
+  // `undefined`, the invoke URL became /api/standing-orders/undefined/invoke, and the poll waited 20 s
+  // for an ULTRON that could never arrive. Pinned here, on the source, because the shape is the whole
+  // failure: a spec that guesses a response shape fails in a way that looks like the product.
+  const specSource = readFileSync(join(appRoot, 'tests', 'e2e', 't48-identity-states.spec.mjs'), 'utf8');
+  assert.match(specSource, /created\.body\?\.orderId/, 'the id must be read from the body the route returns');
+  assert.doesNotMatch(specSource, /created\.body\?\.order\?\.id/, 'the envelope that never existed must be gone');
+  assert.match(specSource, /expect\(orderId\)\.toMatch\(\/\^so_\//, 'and the id it gets must look like an id');
+});
+
+test('ITEM 3: a visually-hidden skip link is NOT counted as an interactive', () => {
+  // Found by the selector list this item added. The desktop list came out as `a, button, input,
+  // button, select` and the `a` was the skip link: 1px x 1px, clipped, invisible until focused. It is
+  // correct accessibility and it does not occupy the screen, so it is not a control on the first screen.
+  //
+  // This is asserted on BEHAVIOUR, through the same gate the browser walk scores with, because the
+  // first version of this test read the walk's source for a regex and passed while CI still counted the
+  // skip link: the walk had two counters and only one was fixed. A source-shaped assertion cannot see
+  // that. This one cannot miss it.
+  const skipLink = {
+    tag: 'a', id: null, className: 'skip-link', selector: 'a.skip-link',
+    width: 1, height: 1, clipPath: 'inset(50%)', inViewport: true,
+  };
+  const sound = { tag: 'button', id: 'scene-sound', className: 'badge', selector: 'button#scene-sound.badge', width: 32, height: 32 };
+  const input = { tag: 'input', id: 'scene-input', className: null, selector: 'input#scene-input', width: 300, height: 32 };
+  const verdict = evaluateSceneInteractive([skipLink, sound, input], { rail: [] });
+  assert.equal(verdict.count, 2, 'the skip link must not be counted');
+  assert.deepEqual(verdict.counted.map((node) => node.selector), ['button#scene-sound.badge', 'input#scene-input']);
+  // Every counted entry carries its identity, so the published list is READABLE - the defect the owner
+  // actually hit was a list of five anonymous entries.
+  for (const entry of verdict.counted) assert.ok(entry.selector, 'each counted entry must name itself');
+  // The exclusion is NAMED rather than silently dropped, so the count stays auditable.
+  assert.equal(verdict.excluded.length, 1);
+  assert.equal(verdict.excluded[0].selector, 'a.skip-link');
+  assert.match(verdict.excluded[0].reason, /visually hidden/);
+  // A 1px box that is NOT clipped is still counted: the rule is tiny AND hidden, not tiny alone, so a
+  // genuinely small control is not swept up by accident.
+  const tinyButVisible = { tag: 'button', id: 'tiny', width: 1, height: 1, selector: 'button#tiny' };
+  assert.equal(evaluateSceneInteractive([tinyButVisible], { rail: [] }).count, 1);
+  // And the skip link is still in the page, still focusable: excluded from a COUNT, not removed.
+  assert.match(SCENE_PAGE, /class="skip-link" href="#main-content"/);
+});
+
+test('A5: the phone header is 44px', () => {
+  assert.match(SCENE_CSS, /@media \(max-width: 720px\) \{\s*\.scene-header \{ height: 44px; min-height: 44px; max-height: 44px;/);
+});
+
+test('A5: the input is the LAST thing before the bottom edge, below the tab bar', () => {
+  // Thumb reach is the requirement, and it is a DOM-order requirement as much as a visual one: the tab
+  // bar must come before the command line so the input sits closest to the bottom edge.
+  const tabsAt = SCENE_PAGE.indexOf('id="scene-tabs"');
+  const formAt = SCENE_PAGE.indexOf('id="scene-command"');
+  assert.ok(tabsAt > 0, 'the tab bar must exist');
+  assert.ok(formAt > 0, 'the command line must exist');
+  assert.ok(tabsAt < formAt, 'the tab bar comes BEFORE the input, putting the input nearest the thumb');
+});
+
+test('A5: the tab bar is a phone control only, and its buttons really move focus', () => {
+  assert.match(SCENE_CSS, /\.scene-tabs \{ display: none; \}/, 'hidden above the phone breakpoint');
+  assert.match(SCENE_CSS, /\.scene-tabs \{\s*display: flex;/, 'shown inside the phone breakpoint');
+  // Every button names a module that exists. A tab pointing at nothing is a dead control.
+  const targets = [...SCENE_PAGE.matchAll(/data-target="([^"]+)"/g)].map((match) => match[1]);
+  assert.ok(targets.length >= 3, `the bar must have at least three sections, got ${targets.length}`);
+  for (const id of targets) {
+    assert.ok(SCENE_PAGE.includes(`id="${id}"`), `tab target #${id} must exist in the markup`);
+  }
+  // The handler focuses the target. It must NOT hide the other modules - a reading that is present but
+  // unreachable is the failure the charter names.
+  assert.match(SCENE_CLIENT, /target\.setAttribute\('tabindex', '-1'\)/);
+  assert.match(SCENE_CLIENT, /target\.focus\(/);
+  assert.doesNotMatch(SCENE_CLIENT, /classList\.add\('hidden'\)/, 'tabs may not hide modules to fake a section switch');
+});
+
+test('A5: no overflow clamp on the document or the main band', () => {
+  // 0 horizontal overflow is an A5 gate, and the one way a stylesheet can HIDE an overflow rather than
+  // fix it is `overflow: hidden` on an ancestor. This assertion was first written against the WHOLE
+  // stylesheet and failed on `.scene-header { overflow: hidden }`, which is correct and unrelated: a
+  // header that must not wrap legitimately clips its own overflow. The clamp that matters is on the
+  // document and the layout band, because those are what the A1/A5 document gates measure.
+  const blocks = [...SCENE_CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)];
+  const clamped = [];
+  for (const [, selector, body] of blocks) {
+    if (!/overflow(-x)?:\s*(hidden|clip)/.test(body)) continue;
+    const sel = selector.trim();
+    // Only these selectors would hide a PAGE-level overflow. Anything else is scoped to its own box.
+    if (/(^|,)\s*(html|body|html,\s*body|\.scene-main)\s*(,|$)/.test(sel)) clamped.push(`${sel} -> ${body.trim()}`);
+  }
+  assert.deepEqual(clamped, [], `no document-level clamp may exist: ${clamped.join(' ; ')}`);
+  // And specifically: the walk reads computed overflow-y on html and body, so neither may be hidden.
+  assert.doesNotMatch(SCENE_CSS, /html,\s*body \{[^}]*overflow:\s*(hidden|clip)/);
+});
+
+test('A5: the phone modules keep a REAL scroller (F-02), not a clip', () => {
+  assert.match(SCENE_CSS, /\.module-body \{ list-style: none; margin: 0; padding: 0; overflow-y: auto;/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A4 - identities: six of them, distinct fingerprints, and a presentation that cannot authorize.
+// ---------------------------------------------------------------------------------------------
+test('A3/WALK: the scene walk WAITS for boot to settle before measuring', () => {
+  // CI 47470565404 measured three viewports while the A3 boot overlay was still up and reported
+  // `core FAILED - 9 of 9 points across the Core are covered by another element` on all three. The
+  // message was true and it was about the boot screen. Measuring a page during its own start-up
+  // measures the start-up.
+  const walkSource = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walkSource, /data-boot/, 'the walk must read the boot state');
+  assert.match(walkSource, /'done'/, 'the walk must wait for the done state');
+  assert.match(walkSource, /the boot sequence HELD at DEGRADED/, 'a held boot must fail the walk BY NAME');
+  assert.match(walkSource, /did not settle within/, 'a boot that never settles must fail, not continue');
+  // The wait must be bounded. An unbounded wait on a page that never boots is a suite that hangs.
+  assert.match(walkSource, /budgetMs = 8000/);
+});
+
+test('A4: five selectable personas, plus ULTRON and ENGAGED as two distinct state-driven identities', () => {
+  // Stage A's first pass had five personas plus ENGAGED and called ENGAGED "the sixth". The owner's
+  // tightening names the charter correctly: ULTRON and ENGAGED are two DIFFERENT state-driven
+  // identities, because "a routine is working" and "something is critical" are different conditions.
+  //
+  // This test was WRONG on its first run: I assumed ULTRON would be a selectable sixth persona. It is
+  // not, and it should not be - the charter says ULTRON appears only while a standing-order routine
+  // runs, which makes it state-driven, which makes it unselectable. So the table is 5 selectable +
+  // 2 state-driven = 7 entries, and the assertion follows the code rather than my first guess.
+  const selectable = IDENTITIES.filter((entry) => entry.stateDriven === false);
+  assert.equal(selectable.length, 5, 'five selectable personas');
+  assert.deepEqual(selectable.map((entry) => entry.persona).sort(), ['EDITH', 'FRIDAY', 'Her', 'JARVIS', 'Vision']);
+
+  const driven = IDENTITIES.filter((entry) => entry.stateDriven === true);
+  assert.deepEqual(driven.map((entry) => entry.persona).sort(), ['ENGAGED', 'ULTRON'],
+    'ULTRON and ENGAGED are both state-driven');
+  // Each names the condition that drives it, and the two conditions are different.
+  const byPersona = Object.fromEntries(driven.map((entry) => [entry.persona, entry.drivenBy]));
+  assert.equal(byPersona.ULTRON, 'standing-order-running');
+  assert.equal(byPersona.ENGAGED, 'critical-incident');
+  assert.equal(IDENTITIES.length, 7, '5 selectable + 2 state-driven');
+});
+
+test('A4: every fingerprint DIFFERS', () => {
+  // This is the gate that stops "six identities" from being six labels over one screen. The
+  // fingerprint is built from rendered values - accent, ring directions, motion scale - so identical
+  // rendering produces identical fingerprints and fails here.
+  const keys = IDENTITIES.map((entry) => fingerprintKey(identityFingerprint(entry.id)));
+  assert.equal(new Set(keys).size, IDENTITIES.length,
+    `${IDENTITIES.length} distinct fingerprints, got: ${keys.join(' / ')}`);
+  // ULTRON and ENGAGED are the pair most at risk of colliding, because both are state-driven and both
+  // freeze or accelerate the decoration. Assert them against each other explicitly.
+  assert.notEqual(fingerprintKey(identityFingerprint('ultron')), fingerprintKey(identityFingerprint('engaged')));
+});
+
+test('A4 BROKEN FIXTURE: two identities rendering identically WOULD collide', () => {
+  // Proof the fingerprint is derived from rendered values rather than the id: force two identities to
+  // render the same way and their keys must collide.
+  const a = identityFingerprint('classic');
+  const forced = { ...a, id: 'tactical' };   // same accent, same directions, same scale - only the id differs
+  const key = (fingerprint) => [fingerprint.persona, fingerprint.accent,
+    fingerprint.ringDirections.join(','), String(fingerprint.motionScale), String(fingerprint.stateDriven)].join('|');
+  assert.equal(key(a), key(forced), 'rendering alone must be what distinguishes them, not the id');
+  assert.notEqual(fingerprintKey(a), fingerprintKey(forced), 'and the id is still part of the published key');
+});
+
+test('A4: a LOCKDOWN overrides every manual selection', () => {
+  // The safety rule. It is asserted for EVERY selectable identity rather than one example, because a
+  // precedence bug that only affects one branch is exactly the sort of thing that survives a spot check.
+  for (const entry of IDENTITIES) {
+    const resolved = resolveIdentity({ lockdown: true, selected: entry.id });
+    assert.equal(resolved.id, 'overwatch', `lockdown must win over ${entry.id}`);
+    assert.equal(resolved.locked, true);
+    assert.equal(resolved.preview, false, 'a lockdown identity is not a preview; it is the state');
+  }
+});
+
+test('A4: ULTRON is standing-order-driven; ENGAGED is incident-driven; neither is selectable', () => {
+  const routine = resolveIdentity({ standingOrderRunning: true });
+  assert.equal(routine.id, 'ultron', 'a running standing order is ULTRON');
+  assert.equal(routine.locked, true);
+  assert.equal(routine.drivenBy, 'standing-order-running');
+
+  const incident = resolveIdentity({ incident: true });
+  assert.equal(incident.id, 'engaged', 'a critical incident is ENGAGED');
+  assert.equal(incident.locked, true);
+  assert.equal(incident.drivenBy, 'critical-incident');
+
+  // An incident outranks a routine: something wrong beats something busy.
+  assert.equal(resolveIdentity({ incident: true, standingOrderRunning: true }).id, 'engaged');
+  // And a lockdown outranks both.
+  assert.equal(resolveIdentity({ lockdown: true, incident: true, standingOrderRunning: true }).id, 'overwatch');
+
+  for (const id of ['ultron', 'engaged']) {
+    const manual = resolveIdentity({ selected: id });
+    assert.notEqual(manual.id, id, `a selector may not put the machine into ${id}`);
+    assert.match(manual.reason, /a state, not a selectable identity/);
+  }
+  // With neither condition, ULTRON and ENGAGED must not appear at all.
+  assert.equal(resolveIdentity({}).id, 'classic');
+  assert.equal(resolveIdentity({ selected: 'tactical' }).id, 'tactical');
+});
+
+test('A4: a manual selection is ALWAYS tagged PREVIEW', () => {
+  for (const entry of IDENTITIES.filter((candidate) => !candidate.stateDriven)) {
+    const resolved = resolveIdentity({ selected: entry.id });
+    assert.equal(resolved.id, entry.id);
+    assert.equal(resolved.preview, true, `${entry.id} selected manually must be a preview`);
+  }
+  // And nothing state-driven is ever marked preview.
+  assert.equal(resolveIdentity({ lockdown: true }).preview, false);
+  assert.equal(resolveIdentity({}).preview, false, 'the default identity is not a preview of anything');
+});
+
+test('A4: the PREVIEW tag exists in the markup and is hidden by default', () => {
+  assert.match(SCENE_PAGE, /id="scene-preview-tag"[^>]*hidden/, 'the tag ships hidden, not absent');
+  assert.match(SCENE_CLIENT, /previewTag\.hidden = resolved\.preview !== true/);
+});
+
+test('A4: the stored-mode migration carries a known mode and DISCARDS an unknown one', () => {
+  // The legacy key is read, mapped, and removed. An unrecognised stored value is discarded rather than
+  // silently defaulted: "it said something I did not recognise, so I chose JARVIS" is an identity the
+  // owner never selected.
+  assert.match(SCENE_CLIENT, /LEGACY_KEY = 'apex\.mode'/);
+  assert.match(SCENE_CLIENT, /MODE_KEY = 'apex\.scene\.identity'/);
+  assert.match(SCENE_CLIENT, /window\.localStorage\.removeItem\(LEGACY_KEY\)/, 'the legacy key must be removed, not left to be re-read');
+  assert.match(SCENE_CLIENT, /data-mode-migrated/);
+  assert.match(SCENE_CLIENT, /'discarded'/);
+});
+
+test('A4: identity resolution happens on the SERVER, in one implementation', () => {
+  // The precedence rule is a safety rule. A browser copy would be a second implementation that can
+  // drift from the tested one, so the client ASKS rather than decides.
+  assert.match(SCENE_CLIENT, /fetch\('\/scene\/identity\?selected='/);
+  assert.doesNotMatch(SCENE_CLIENT, /function resolveIdentity\(/, 'the client must not carry its own precedence rule');
+});
+
+test('A4: an identity change is visible on the Core, not only in a badge', () => {
+  // Colour reaches the rings through --accent. Without this, six identities would be six words.
+  assert.match(SCENE_CSS, /--accent: var\(--cyan\)/);
+  assert.match(SCENE_CSS, /\.core-ring[^{]*\{[^}]*stroke: var\(--accent\)/);
+  assert.match(SCENE_CLIENT, /setProperty\('--accent'/);
+});
+
+test('A4: no identity may authorize anything', () => {
+  // The charter's presentation-only rule, asserted against the code rather than promised in prose.
+  const identityBlock = SCENE_CLIENT.slice(SCENE_CLIENT.indexOf('// --- A4: identities'), SCENE_CLIENT.indexOf('// --- A3: the boot sequence'));
+  assert.doesNotMatch(identityBlock, /authoriz/i, 'no identity code may mention authorization except to deny it');
+  assert.doesNotMatch(identityBlock, /\/api\/(command|approvals\/.*POST|safety)/, 'no identity path may reach a mutating route');
+});
+
+test('A1 PHONE: the phone layout makes the Core the largest painted box (regression: ratio 0.535)', () => {
+  // CI measured `phone: core area ratio 0.535 < 1.0 against "<aside>"` on the A2 commit. The cause was
+  // geometric and is worth encoding as arithmetic so it cannot come back by a stylesheet edit that
+  // "looks fine": on a 390px viewport the Core is min(46vh,56vw) = 218px, area 47,699px2. A rail is
+  // 374px wide if it spans the full content width, so ANY stacked aside taller than 127.5px is bigger
+  // than the Core. A 22vh module body measured ~206px - 1.9x over the limit.
+  const W = 390, H = 844, pad = 8, gap = 6.4;
+  const core = Math.min(H * 0.46, W * 0.56);
+  const stackedRail = W - pad * 2;
+  const stackedAside = H * 0.22 + 20 + 17; // 22vh body + heading + padding, as measured
+  assert.ok(
+    core * core / (stackedRail * stackedAside) < 1,
+    'the arithmetic must reproduce the CI failure, or this test is not testing the thing that broke',
+  );
+  // The fix: the two rails sit side by side at half width each, with 84px bodies.
+  const sideRail = (W - pad * 2 - gap) / 2;
+  const sideAside = 84 + 17 + 20;
+  const ratio = core * core / (sideRail * sideAside);
+  assert.ok(ratio > 1.5, `the phone layout must clear the gate with margin, got ${ratio.toFixed(2)}`);
+  // And the served stylesheet must actually declare that shape.
+  assert.match(SCENE_CSS, /grid-template-areas: 'core core' 'left right'/);
+  assert.match(SCENE_CSS, /\.module-body \{ max-height: 84px; \}/);
+});
+
+test('A3: the boot budget is 4000ms and it is a deadline, not a duration', () => {
+  assert.match(SCENE_CLIENT, /BOOT_BUDGET_MS = 4000/);
+  // A deadline is only a deadline if exceeding it is RECORDED. A boot that silently overruns and
+  // reports "ready" is a boot whose budget is decoration.
+  assert.match(SCENE_CLIENT, /data-boot-over-budget/);
+});
+
+test('A3: every boot line advances on a REAL read, named one by one', () => {
+  // The lines, and the endpoint each one reads. If a line is ever added without a read behind it, this
+  // test is where that shows up.
+  const required = [
+    ['scene_read', "/api/state"],
+    ['bootstrap_bootstrap', "/api/system/bootstrap"],
+    ['approvals', "/api/approvals"],
+  ];
+  assert.match(SCENE_CLIENT, /BOOT_LINES = \[/);
+  for (const id of ['scene_read', 'safety_latch', 'bootstrap', 'approvals', 'frame_loop', 'stepdown']) {
+    assert.match(SCENE_CLIENT, new RegExp(`id: '${id}'`), `boot line ${id} must exist`);
+  }
+  for (const [, endpoint] of required) {
+    assert.ok(SCENE_CLIENT.includes(endpoint), `boot must read ${endpoint}`);
+  }
+  // The frame-loop line waits for the loop's OWN measurement rather than assuming one.
+  assert.match(SCENE_CLIENT, /if \(fps !== null\)/);
+});
+
+test('A3 BROKEN FIXTURE: a boot that continues past a failure would be caught', () => {
+  // Same defect as the A2 fixture above, caught the same way: 'check failed' is only the FALLBACK
+  // message. The load-bearing thing is the call, in both branches - the judged-failure branch and the
+  // thrown-error branch. A hold that only covers one of them lets a thrown read continue the boot.
+  const holdCalls = (SCENE_CLIENT.match(/bootHold\(id,/g) || []).length;
+  assert.equal(holdCalls, 2, 'a failure must hold in BOTH the judged and the thrown path');
+  const doctored = SCENE_CLIENT.replace(/bootHold\(id,[^;]*;/g, '');
+  assert.doesNotMatch(doctored, /bootHold\(id,/, 'with every hold removed, nothing must remain to hold the boot');
+});
+
+test('A3: a failed check turns RED and HOLDS at DEGRADED - it does not continue', () => {
+  assert.match(SCENE_CLIENT, /bootStatusEl\.setAttribute\('data-state', 'failed'\)/);
+  assert.match(SCENE_CLIENT, /setState\('DEGRADED'/, 'a held boot must show DEGRADED on the Core itself');
+  // The overlay must stay. The way to prove it stays is that nothing in the failure path touches it.
+  const holdBlock = SCENE_CLIENT.slice(SCENE_CLIENT.indexOf('function bootHold'), SCENE_CLIENT.indexOf('if (bootSkipEl)'));
+  assert.doesNotMatch(holdBlock, /bootOverlay\.hidden/, 'the hold path must not dismiss the overlay');
+  assert.match(SCENE_CSS, /\.boot-checks li\[data-state="failed"\] \{ color: var\(--red\)/);
+});
+
+test('A3: the sequence is skippable by control and by ?quick=1', () => {
+  assert.match(SCENE_PAGE, /id="boot-skip"/, 'a skip control must exist');
+  assert.match(SCENE_CLIENT, /addEventListener\('click', function \(\) \{\s*if \(bootFinished\) return;\s*document\.documentElement\.setAttribute\('data-boot-skipped'/);
+  assert.match(SCENE_CLIENT, /\[\?&\]quick=1\(&\|\$\)/, '?quick=1 must be recognised');
+  // Skipping is RECORDED, not silent, and the lines are marked skipped rather than left to imply checks.
+  assert.match(SCENE_CLIENT, /states\[line\.id\] = 'skipped'/);
+});
+
+test('A3: the overlay is overlaid, not a replacement, and the scene is painted underneath', () => {
+  // The overlay comes FIRST in the document and covers the scene that is already painted underneath it.
+  // This assertion was originally written the other way round and failed against a correct page: the
+  // order in the SOURCE is not what makes an overlay an overlay, the `position: fixed` in the CSS is.
+  // What the source order does buy is that the scene, the skip link and the command line are all parsed
+  // before the overlay can trap an early focus, so the page is never briefly empty.
+  const overlayAt = SCENE_PAGE.indexOf('id="boot-overlay"');
+  const mainAt = SCENE_PAGE.indexOf('id="main-content"');
+  assert.ok(overlayAt > 0 && mainAt > 0, 'both the overlay and the scene must be in the document');
+  assert.ok(overlayAt < mainAt, 'the overlay is parsed first so the scene is never briefly absent');
+  assert.match(SCENE_CSS, /\.boot-overlay \{[^}]*position: fixed;[^}]*inset: 0;/);
+  assert.match(SCENE_CSS, /\.boot-overlay\[hidden\] \{ display: none; \}/);
+});
+
+test('A3: "not bootstrapped" is a pass for the bootstrap LINE, and the line says so', () => {
+  // The distinction this protects: the boot line asks whether the endpoint answers, not whether someone
+  // has run the bootstrap on this data directory. A fresh data directory is a normal state, and a boot
+  // that treats it as a failure would refuse to start on every new machine.
+  const block = SCENE_CLIENT.slice(SCENE_CLIENT.indexOf("step('bootstrap'"), SCENE_CLIENT.indexOf("step('approvals'"));
+  assert.match(block, /return \{ ok: true \}/);
+  assert.match(SCENE_CLIENT, /not bootstrapped/);
+});
+
+test('A2/A1: the served stylesheet declares no overflow clamp on html or body', () => {
+  assert.doesNotMatch(SCENE_CSS, /(html,\s*body|html\s*\{|body\s*\{)[^}]*overflow:\s*(hidden|clip)/, 'the document clamp is exactly what the A1 gate measures');
+});
+
+test('A2/A1: the scene markup carries the parts the gates count', () => {
+  assert.equal((SCENE_PAGE.match(/data-tick=/g) || []).length, TICK_COUNT);
+  assert.equal((SCENE_PAGE.match(/data-block=/g) || []).length, PROGRESS_BLOCKS);
+  assert.equal((SCENE_PAGE.match(/data-layer=/g) || []).length, 5);
+  assert.equal((SCENE_PAGE.match(/data-label=/g) || []).length, 12);
+});
+
+test('A1: the Core has no card ancestor by construction - no bordered wrapper in the markup', () => {
+  // The card-free gate reads computed styles, which a static check cannot do; what a static check CAN
+  // do is prove the stylesheet never gives the Core's ancestors a border, a shadow or a fill.
+  const coreRules = SCENE_CSS.split('\n').filter((line) => /core-region|core-stage|scene-main/.test(line));
+  for (const line of coreRules) {
+    assert.doesNotMatch(line, /border:\s*[1-9]/, `a Core ancestor declares a border: ${line.trim()}`);
+    assert.doesNotMatch(line, /box-shadow:\s*(?!none)/, `a Core ancestor declares a shadow: ${line.trim()}`);
+  }
+  assert.match(SCENE_CSS, /\.scene-core-region\s*\{[^}]*border:\s*0;/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A1.8 - panels scroll internally and horizontal overflow is zero.
+// ---------------------------------------------------------------------------------------------
+test('A1: a panel with a working scroller passes; one that clips FAILS', () => {
+  const good = evaluatePanels([{ label: 'missions', clientHeight: 200, scrollHeight: 400, overflowY: 'auto', clippedContent: 0, lastChildScrolledIntoView: true, lastChildVisible: true }]);
+  assert.equal(good.ok, true, JSON.stringify(good.failures ?? good));
+  const bad = evaluatePanels([{ label: 'missions', clientHeight: 200, scrollHeight: 400, overflowY: 'visible', clippedContent: 40, lastChildScrolledIntoView: false, lastChildVisible: false, scrollingAncestor: true }]);
+  assert.equal(bad.ok, false, 'a scrolling ancestor may not excuse a clipping panel (F-02)');
+});
+
+test('A1 BROKEN FIXTURE: any horizontal overflow FAILS', () => {
+  const result = evaluateHorizontalOverflow({ scrollWidth: 1601, clientWidth: 1600, overflowing: [{ tag: 'div', id: 'wide' }] });
+  assert.equal(result.ok, false);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A2/A6 - fps is measured or it is not a pass.
+// ---------------------------------------------------------------------------------------------
+test('A2: fps must be measured; an absent fps FAILS rather than passing quietly', () => {
+  const result = evaluateSceneAnimation({ ringLayers: 5, ticks: 72, blocks: 20, fps: null });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /fps was not measured/);
+});
+
+test('A2 BROKEN FIXTURE: fps 12 FAILS the floor', () => {
+  const result = evaluateSceneAnimation({ ringLayers: 5, ticks: 72, blocks: 20, fps: 12 });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /fps 12 is under the 40 floor/);
+});
+
+test('A2 BROKEN FIXTURE: four ring layers FAIL', () => {
+  const result = evaluateSceneAnimation({ ringLayers: 4, ticks: 72, blocks: 20, fps: 60 });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /4 independent ring layers, need 5/);
+});
+
+test('A2 BROKEN FIXTURE: 59 ticks FAIL', () => {
+  const result = evaluateSceneAnimation({ ringLayers: 5, ticks: 59, blocks: 20, fps: 60 });
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join(' '), /59 visible ticks, need 60/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A6 - goldens: frozen clock, seeded RNG, stated tolerance.
+// ---------------------------------------------------------------------------------------------
+test('A6: the same seed produces a byte-identical golden', () => {
+  const a = serialiseGolden(goldenSnapshot({ rings: RING_LAYERS }));
+  const b = serialiseGolden(goldenSnapshot({ rings: RING_LAYERS }));
+  assert.equal(a, b, 'goldens must be reproducible within a process');
+});
+
+test('A6 BROKEN FIXTURE: a different seed produces a different golden, and the diff names the rings', () => {
+  const a = goldenSnapshot({ rings: RING_LAYERS });
+  const b = goldenSnapshot({ rings: RING_LAYERS, seed: 0x1234 });
+  const diff = diffGolden(a, b);
+  assert.equal(diff.ok, false);
+  assert.ok(diff.differences.some((line) => /seed/.test(line)));
+  assert.ok(diff.differences.filter((line) => /rotation/.test(line)).length >= 1, 'a seed change must move at least one ring');
+});
+
+test('A6: sub-tolerance drift passes, and the tolerance is stated rather than implied', () => {
+  const a = goldenSnapshot({ rings: RING_LAYERS });
+  const b = JSON.parse(JSON.stringify(a));
+  // Strictly inside the stated tolerance. Adding exactly the tolerance would fail on floating point,
+  // which would make the gate a test of IEEE 754 rather than of the drawing.
+  b.rings[0].rotation += GOLDEN_TOLERANCE.rotationDegrees / 2;
+  assert.equal(diffGolden(a, b).ok, true);
+  assert.ok(GOLDEN_TOLERANCE.meanChannelDelta > 0);
+  assert.ok(typeof GOLDEN_TOLERANCE.note === 'string' && GOLDEN_TOLERANCE.note.length > 10);
+});
+
+test('A6: the clock origin is frozen, so a golden is not "whenever it was captured"', () => {
+  assert.equal(GOLDEN_CLOCK_ORIGIN_MS, 4000);
+  const golden = goldenSnapshot({ rings: RING_LAYERS });
+  assert.equal(golden.clockOriginMs, GOLDEN_CLOCK_ORIGIN_MS);
+});
+
+test('A6: the seeded generator is deterministic and stays in [0,1)', () => {
+  const a = seededRandom(GOLDEN_SEED);
+  const b = seededRandom(GOLDEN_SEED);
+  for (let i = 0; i < 50; i += 1) {
+    const value = a();
+    assert.equal(value, b(), `draw ${i} differs between two generators with the same seed`);
+    assert.ok(value >= 0 && value < 1, `draw ${i} was ${value}`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// The gate registry itself: a gate that is not listed cannot be reported as judged.
+// ---------------------------------------------------------------------------------------------
+test('A1: the scene gate list covers every enforced Stage A layout gate', () => {
+  for (const gate of ['core-containment', 'core-overlap-9', 'core-card-free', 'core-area-ratio', 'header-height', 'document-fit', 'interactive-count', 'panel-reachability', 'horizontal-overflow']) {
+    assert.ok(SCENE_GATES.includes(gate), `gate "${gate}" is missing from SCENE_GATES`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// The mistake this file's author made TWICE: a backtick inside a template literal.
+//
+// src/ui/scene.js holds the page, the stylesheet and the client inside template literals. A backtick in a
+// comment - or in a string of CSS that quotes a property name - TERMINATES the literal, and the error
+// surfaces as "SyntaxError: Unexpected identifier" pointing at a word in a comment, which reads like a
+// markup problem rather than a quoting one. `npm run test:syntax` catches it, but only after a full
+// 2.5-minute cycle; this catches it in 200ms.
+// ---------------------------------------------------------------------------------------------
+test('A1: no template literal in scene.js leaks a stray backtick into its content', () => {
+  assert.equal((SCENE_PAGE.match(/`/g) || []).length, 0, 'SCENE_PAGE must contain no backticks');
+  assert.equal((SCENE_CSS.match(/`/g) || []).length, 0, 'SCENE_CSS must contain no backticks');
+  assert.equal((SCENE_CLIENT.match(/`/g) || []).length, 0, 'SCENE_CLIENT must contain no backticks');
+});
+
+test('A1: the skip link is hidden in place, not parked off-screen', () => {
+  // left:-9999px is a real element 9,999px left of the page: horizontal overflow, measured by the walk.
+  assert.doesNotMatch(SCENE_CSS, /-9999px/, 'a negative off-screen offset is horizontal overflow');
+  assert.match(SCENE_CSS, /\.skip-link \{[^}]*clip-path: inset\(50%\)/, 'the skip link must be hidden in place');
+  assert.match(SCENE_CSS, /\.skip-link:focus \{[^}]*position: fixed/, 'and revealed on focus');
+});
+
+test('A1: the walk allows the same 1px slack the overflow judge does', () => {
+  // The judge allowed 1px on scrollWidth but the element list flagged anything 1px past the edge, so a
+  // 0px overflow was reported as "0px wider than the viewport (1 element(s))".
+  const walk = readFileSync(join(appRoot, 'tests/e2e/scene-walk.mjs'), 'utf8');
+  assert.match(walk, /clientWidth \+ 1\.5/, 'the element scan must allow slack');
+  assert.match(walk, /box\.left < -1\.5/, 'and so must the left edge');
+});
