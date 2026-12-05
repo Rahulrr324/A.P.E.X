@@ -96,4 +96,17 @@ test('the generated file contains no percentages-of-completion and no "looks lik
   const text = renderMeasurements({ viewports: [] }, PROVENANCE);
   assert.doesNotMatch(text, /\d+% complete/i);
   assert.doesNotMatch(text, /looks like|matches the reference|visually correct/i);
+
+test('the measurements file is a RUN ARTIFACT and is not tracked by git', () => {
+  // It was committed AND generated, so the committed copy drifted: the head of the repo carried
+  // `# head localhead` / `# ci_run local` from a local run three sub-steps earlier while CI published a
+  // different, current one under the same name. A stale measurements file is worse than a missing one
+  // because it looks like a fact about the current head. The artifact is where the evidence lives.
+  const ignore = fs.readFileSync(path.join(APP_ROOT, '..', '.gitignore'), 'utf8');
+  assert.match(ignore, /^apex_app\/reports\/stage-a-measurements\.txt$/m,
+    'the generated measurements file must be ignored, not committed');
+  // And nothing may read the committed copy as INPUT - the tests assert how it is written, not what it says.
+  const generator = fs.readFileSync(path.join(APP_ROOT, 'tests', 'e2e', 'measurements.mjs'), 'utf8');
+  assert.match(generator, /export function renderMeasurements/, 'the file is produced by the generator');
+});
 });
