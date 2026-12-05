@@ -30,6 +30,9 @@
 // one on screen would be the one nobody tested. So the scene imports the shipped ladder and the
 // browser is told the stage by the server, not by its own frame counter.
 import { VISUAL_STAGES, MAX_STAGE, resolveStepDown } from './hud.js';
+// A6: the client's ring phases use the SAME seed the golden snapshot is generated from. One constant,
+// imported by both, so "the page starts where the model says" is structural rather than a coincidence.
+import { GOLDEN_SEED } from './goldens.js';
 
 export const SCENE_SCHEMA = 'apex.scene/1';
 
@@ -593,18 +596,29 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
     grid-template-columns: minmax(0, 1fr) !important;
     grid-template-areas: 'core' 'strip' !important;
   }
-  .scene-rail { display: contents; }
-  .scene-core-region { grid-area: core; }
+  /* A5 PHONE GRID - explicit placement, no named areas.
+     The first version of this used 'grid-template-areas: 'core' 'left' 'right'' with two columns AND
+     'display: contents' on the rails. Both were wrong, and CI measured the consequence:
+       'the Core box (-9,52) 218x218 is not inside the viewport 390x844 with a 8px margin'
+     With two 184px columns and the Core auto-placed into ONE of them, a 218px stage centred inside a
+     184px column starts at 8 + 92 - 109 = -9. The arithmetic is exact, which is how the cause was
+     identified rather than guessed. A 3-row/1-column area template against 2 defined columns is an
+     invalid declaration and is dropped, so the areas never applied at all.
+     Placement is now explicit: the Core spans BOTH columns, and each rail takes one. */
+  .scene-main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+    grid-template-areas: none !important;
+  }
+  .scene-core-region { grid-column: 1 / -1; grid-row: 1; }
+  .scene-rail.left { grid-column: 1; grid-row: 2; }
+  .scene-rail.right { grid-column: 2; grid-row: 2; }
   .scene-tabs + .scene-command { margin: 0; }
   .module { max-height: none; }
   .module-body { max-height: 84px; }
-}
-
-/* The strip itself: only on a phone, and it wraps both rails. */
-@media (max-width: 720px) {
-  .scene-main { grid-template-areas: 'core' 'left' 'right' !important; grid-template-columns: minmax(0,1fr) minmax(0,1fr) !important; }
-  .scene-rail.left { grid-area: left; }
-  .scene-rail.right { grid-area: right; }
+  /* The Core must also be free to be smaller than its column content if the viewport is narrow: the
+     stage is min(46vh,56vw) so it is always inside 56% of the width, and spanning both columns gives
+     it 100% to sit in. */
+  .core-stage { justify-self: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -638,7 +652,30 @@ export const SCENE_CLIENT = `'use strict';
   var stageOverride = null;   // null = auto
   var running = true;
   var rafId = null;
-  var angles = layers.map(function () { return 0; });
+  // A6: the rings start at the SEEDED phases, not at zero.
+  //
+  // frozenFrame() in goldens.js documents this as "phase offsets drawn once, exactly as the client draws
+  // them at start-up" - and the client did not draw them. It started every ring at 0, so the golden
+  // compared a seeded model against a zeroed page and failed on all five rings at every viewport:
+  //   'ring outer rotation 260.112 vs 5.131'
+  // The mismatch was the golden being RIGHT and the page being wrong. A frozen-clock comparison is only
+  // meaningful if the thing it compares against starts where the model says it starts.
+  //
+  // The PRNG is the same mulberry32 the golden uses, so the two cannot drift; it is inlined rather than
+  // imported because this is a browser IIFE with no module loader.
+  var phaseSeed = ${GOLDEN_SEED} >>> 0;
+  function phaseRandom() {
+    phaseSeed = (phaseSeed + 0x6d2b79f5) >>> 0;
+    var t = phaseSeed;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  var angles = layers.map(function () { return phaseRandom() * 360; });
+  // The angles the page STARTED at. The walk re-applies these to compare a frozen frame against the
+  // golden snapshot; they are exposed rather than recomputed so the walk cannot disagree with the page
+  // about where t=0 was.
+  var startAngles = angles.slice();
 
 
   function frame(now) {
@@ -695,6 +732,7 @@ export const SCENE_CLIENT = `'use strict';
       return value;
     },
     angles: function () { return angles.slice(); },
+    startAngles: function () { return startAngles.slice(); },
     reducedMotion: reduced,
   };
 

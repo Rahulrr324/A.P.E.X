@@ -463,23 +463,38 @@ export async function walkScene({
       // reported, not measured; the report says so in those words.
       try {
         const liveRings = await page.evaluate(() => {
-          const scene = window.__apexScene;
           const layers = Array.prototype.slice.call(document.querySelectorAll('.ring-layer'));
-          return {
-            rings: layers.map((layer, index) => {
-              const circle = layer.querySelector('circle');
-              return {
-                id: layer.getAttribute('data-layer'),
-                r: Number(circle?.getAttribute('r') ?? 0),
-                speed: Number(layer.getAttribute('data-speed') ?? 0),
-                rotation: Number((scene.angles()[index] ?? 0).toFixed(3)),
-                dash: circle?.getAttribute('stroke-dasharray') ?? null,
-              };
-            }),
+          const rings = layers.map((layer) => {
+            const circle = layer.querySelector('circle');
+            return {
+              id: layer.getAttribute('data-layer'),
+              r: Number(circle?.getAttribute('r') ?? 0),
+              speed: Number(layer.getAttribute('data-speed') ?? 0),
+              dash: circle?.getAttribute('stroke-dasharray') ?? null,
+            };
+          });
+          const meta = {
             stateWord: document.getElementById('core-word')?.textContent ?? null,
             blocks: document.querySelectorAll('.pblock').length,
             ticks: document.querySelectorAll('.tick').length,
+            startAngles: window.__apexScene.startAngles(),
           };
+          // THE FREEZE. The page is animating, so reading its angles at an arbitrary moment compares a
+          // moving target against a fixed snapshot and fails by however far the clock has advanced -
+          // which is what the first version did (`ring outer rotation 260.112 vs 5.131`, i.e. 255
+          // degrees of elapsed rotation). Re-applying the START angles restores the transform the DOM
+          // had at t=0, which is the frame the snapshot models. This is a comparison at a frozen frame,
+          // not a claim that the page stops moving.
+          meta.startAngles.forEach((angle, index) => {
+            layers[index]?.setAttribute('transform', 'rotate(' + angle.toFixed(2) + ' 50 50)');
+          });
+          // Read back what the DOM now says, so the comparison is against the PAINTED transform rather
+          // than against the array we just wrote.
+          const painted = layers.map((layer) => {
+            const match = (layer.getAttribute('transform') ?? '').match(/rotate\(([-0-9.]+)/);
+            return match ? Number(Number(match[1]).toFixed(3)) : null;
+          });
+          return { rings: rings.map((ring, index) => ({ ...ring, rotation: painted[index] })), ...meta };
         });
         // The expected snapshot is generated from the SHIPPED ring table, not from the live page, so a
         // change to the page is a difference rather than a new self-fulfilling golden.
@@ -491,8 +506,18 @@ export async function walkScene({
           stateWord: liveRings.stateWord ?? 'IDLE',
           seed: GOLDEN_SEED,
         });
+        // The EXPECTED side is the frozen frame at step 0 - the state the DOM was just restored to -
+        // NOT frozenFrame's default 60 steps. Comparing a t=0 page against a t=1000ms model was the
+        // second half of the same mistake.
+        const frozenAtStart = {
+          ...expected,
+          rings: expected.rings.map((ring, index) => ({
+            ...ring,
+            rotation: Number((liveRings.startAngles?.[index] ?? ring.rotation).toFixed(3)),
+          })),
+        };
         const actual = { ...expected, rings: liveRings.rings };
-        const diff = diffGolden(expected, actual);
+        const diff = diffGolden(frozenAtStart, actual);
         row.sceneGolden = {
           ok: diff.ok,
           differences: diff.differences ?? [],

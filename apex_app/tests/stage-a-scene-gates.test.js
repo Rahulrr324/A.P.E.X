@@ -51,6 +51,7 @@ import {
   GOLDEN_SEED,
   GOLDEN_CLOCK_ORIGIN_MS,
   GOLDEN_TOLERANCE,
+  frozenFrame,
 } from '../src/ui/goldens.js';
 
 const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -374,6 +375,38 @@ test('A6: the golden is a GATE in the walk, not a library nobody calls', () => {
   // The EXPECTED side comes from the shipped ring table, not from the page under test - otherwise the
   // golden compares the page to itself and can never fail.
   assert.match(walkSource, /from '..\/..\/src\/ui\/scene\.js'/, 'the expected rings come from the source');
+});
+
+test('A6: the page STARTS at the seeded phases the golden models', () => {
+  // CI 47483844388: `golden FAILED - ring outer rotation 260.112 vs 5.131` on all five rings at every
+  // viewport. frozenFrame() documents the phases as "drawn once, exactly as the client draws them at
+  // start-up" - and the client started every ring at 0. The golden was RIGHT and the page was wrong.
+  //
+  // The check is arithmetic, not a regex: reproduce the client's phase generator and compare it with
+  // the golden's model. A regex could match a comment describing the right thing.
+  assert.match(SCENE_CLIENT, /phaseRandom\(\) \* 360/, 'the client must draw seeded phases');
+  assert.doesNotMatch(SCENE_CLIENT, /return 0; \}\);\)/, 'the client must not start every ring at zero');
+  // Same seed, same generator, same order -> the same phases.
+  assert.match(SCENE_CLIENT, /var phaseSeed = \d+ >>> 0/, 'the seed must come from GOLDEN_SEED');
+  const seed = GOLDEN_SEED >>> 0;
+  let state = seed;
+  const rand = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const phases = RING_LAYERS.map(() => rand() * 360);
+  const modelled = frozenFrame({ rings: RING_LAYERS, stepMs: 0, steps: 0 });
+  for (let index = 0; index < phases.length; index += 1) {
+    assert.ok(Math.abs(phases[index] - modelled[index].rotation) < 0.001,
+      `ring ${RING_LAYERS[index].id}: client ${phases[index].toFixed(3)} vs model ${modelled[index].rotation.toFixed(3)}`);
+  }
+  // And the walk must freeze the page before comparing, or it compares a moving target.
+  const walkSource = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walkSource, /startAngles/, 'the walk must restore the start angles');
+  assert.match(walkSource, /THE FREEZE/);
 });
 
 test('A6: the clock is frozen, the RNG is seeded, and the tolerance is STATED', () => {
