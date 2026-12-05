@@ -497,6 +497,56 @@ export function evaluateSceneInteractive(nodes, { max = T46_TARGETS.interactiveM
  * deliberate: an unmeasured fps is not a pass, and the charter's verdicts are pass / fail / NOT
  * DELIVERED - a gate that quietly passes on no data is how the fabricated numbers happened before.
  */
+/**
+ * STAGE A TIGHTENING (item 2): the Core's size SANITY BAND, and the room left for the modules.
+ *
+ * The area-ratio gate answers "is the Core the largest thing on screen". It does not answer "is the
+ * Core the right size", and those are different questions: a Core that filled the whole viewport would
+ * pass the ratio gate with the highest possible score.
+ *
+ * The band is the one the tightening names: min(40vh,28vw) .. min(60vh,42vw). The measured value is
+ * compared against BOTH ends, and the module area is measured separately because "modules around the
+ * Core" is a statement about how much of the band is left over.
+ *
+ * On the reference viewports the shipped stylesheet puts the Core exactly AT the top of the band -
+ * min(60vh,42vw) is 540px at 1600x900, which is 60.0% of the height. That is in range, and it is
+ * worth stating that it has ZERO headroom above it: any increase in the Core's size fails this gate
+ * immediately, which is the point of a band with a stated ceiling.
+ */
+export function evaluateSceneCoreSize({ box, viewport } = {}) {
+  const failures = [];
+  const width = Number(box?.width ?? 0);
+  const height = Number(box?.height ?? 0);
+  const vw = Number(viewport?.width ?? 0);
+  const vh = Number(viewport?.height ?? 0);
+  if (!(width > 0) || !(height > 0) || !(vw > 0) || !(vh > 0)) {
+    return { ok: false, failures: ['the Core or the viewport has no measurable box'], diameter: null, min: null, max: null, moduleAreaFraction: null };
+  }
+  const diameter = Math.min(width, height);
+  const min = Math.min(vh * 0.4, vw * 0.28);
+  const max = Math.min(vh * 0.6, vw * 0.42);
+  if (diameter < min) failures.push(`Core ${Math.round(diameter)}px is under the ${Math.round(min)}px floor`);
+  if (diameter > max) failures.push(`Core ${Math.round(diameter)}px is over the ${Math.round(max)}px ceiling`);
+  // What is left for the modules, as a fraction of the band the Core sits in. The band is the viewport
+  // minus the chrome the Core cannot use; the Core's own painted area is removed from it.
+  const chrome = 48 + 44; // header + command bar, both measured by their own gates
+  const bandArea = Math.max(vw * (vh - chrome), 1);
+  const coreArea = width * height;
+  const moduleAreaFraction = Math.max(0, (bandArea - coreArea) / bandArea);
+  if (moduleAreaFraction <= 0) failures.push('the Core leaves no area for the surrounding modules');
+  return {
+    ok: failures.length === 0,
+    failures,
+    diameter: Math.round(diameter),
+    min: Math.round(min),
+    max: Math.round(max),
+    heightFraction: Number((diameter / vh).toFixed(3)),
+    widthFraction: Number((diameter / vw).toFixed(3)),
+    moduleAreaFraction: Number(moduleAreaFraction.toFixed(3)),
+    headroomToCeilingPx: Math.round(max - diameter),
+  };
+}
+
 export function evaluateSceneAnimation({ ringLayers = 0, ticks = 0, blocks = 0, fps = null, minFps = 40 } = {}) {
   const failures = [];
   if (ringLayers < 5) failures.push(`${ringLayers} independent ring layers, need 5`);

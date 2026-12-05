@@ -218,7 +218,16 @@ test('A1: every scene measurement row reads a field its judge actually returns',
     },
     headerVerdict: { height: 48, ok: true, max: 48, rows: 1 },
     documentVerdict: { ok: true, bodyOverflowY: 'visible', htmlOverflowY: 'visible', clippedInside: 0 },
-    interactiveVerdict: { count: 3, railCount: 1, ok: true, max: 15, railMax: 12 },
+    interactiveVerdict: {
+      count: 3, railCount: 1, ok: true, max: 15, railMax: 12,
+      // Item 3 requires the SELECTOR LIST to be published, so the fixture carries one. A count with no
+      // list is what made "5 interactive elements" uncheckable in the first place.
+      counted: [
+        { tag: 'button', id: 'scene-sound', selector: 'button#scene-sound' },
+        { tag: 'input', id: 'scene-input', selector: 'input#scene-input' },
+        { tag: 'button', id: 'scene-send', selector: 'button#scene-send' },
+      ],
+    },
     scenePanels: panels,
     sceneHorizontal: { ok: true, overflowPx: 0, failing: [] },
     sceneAnimation: { ringLayers: 5, ticks: 72, blocks: 20, fps: 61 },
@@ -230,6 +239,10 @@ test('A1: every scene measurement row reads a field its judge actually returns',
       kind: 'geometry-snapshot', pixelComparison: 'NOT MEASURED - no rasteriser in this harness',
     },
     sceneStateWord: 'INITIALIZING',
+    // STAGE A TIGHTENING: the boot duration (item 1) and the selector list (item 3) travel on the same
+    // carrier. This guard caught both on the first run, exactly as it caught the golden row before -
+    // a new row without its fixture reads "not measured" for a gate that ran.
+    boot: { elapsedMs: 412.3, clock: 'performance.now', budgetMs: 4000, overBudget: false, attrMs: '412.3' },
   };
   const text = renderMeasurements({ viewports: [row], failures: [] }, { head: 'h', runId: 'r', timestamp: 't', stage: 'A (scene)' });
   const sceneRows = text.split('\n').filter((line) => /^scene_/.test(line));

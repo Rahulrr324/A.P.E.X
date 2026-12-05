@@ -175,6 +175,47 @@ test('A1 scene: the Core is fully visible with an 8px margin, hit at 9/9 points,
   }
 });
 
+test('ITEM 1: the boot duration is MEASURED and within budget on every viewport', async () => {
+  const result = await walk();
+  for (const row of result.rows) {
+    const boot = row.boot;
+    expect(boot, `${row.viewport.name}: the boot reading must travel on the row`).toBeTruthy();
+    // A deadline is not a substitute for elapsed time: the value must exist, have come from a clock,
+    // and agree with the attribute the page publishes.
+    expect(typeof boot.elapsedMs, `${row.viewport.name}: boot duration must be a number, got ${JSON.stringify(boot)}`).toBe('number');
+    expect(boot.elapsedMs).toBeGreaterThan(0);
+    expect(boot.clock, `${row.viewport.name}: the clock must be named`).toBe('performance.now');
+    expect(String(boot.attrMs), `${row.viewport.name}: the attribute and the API must agree`).toBe(String(boot.elapsedMs));
+    expect(boot.elapsedMs, `${row.viewport.name}: boot ${boot.elapsedMs}ms over ${boot.budgetMs}ms`).toBeLessThanOrEqual(boot.budgetMs);
+  }
+});
+
+test('ITEM 2: the Core is inside its size band, and leaves room for the modules', async () => {
+  const result = await walk();
+  for (const row of result.rows) {
+    const size = row.sceneCoreSize;
+    expect(size, `${row.viewport.name}: the size verdict must travel on the row`).toBeTruthy();
+    expect(size.ok, `${row.viewport.name}: ${(size.failures ?? []).join('; ')}`).toBe(true);
+    expect(size.diameter).toBeGreaterThanOrEqual(size.min);
+    expect(size.diameter).toBeLessThanOrEqual(size.max);
+    // "Modules around the Core" is a claim about leftover area, so it is measured, not asserted in prose.
+    expect(size.moduleAreaFraction, `${row.viewport.name}: modules need area to sit in`).toBeGreaterThan(0.5);
+  }
+});
+
+test('ITEM 3: the interactive selector list is published and matches the count', async () => {
+  const result = await walk();
+  for (const row of result.rows) {
+    const interactive = row.interactiveVerdict;
+    const counted = interactive.counted;
+    expect(Array.isArray(counted), `${row.viewport.name}: the selector list must be published`).toBe(true);
+    expect(counted.length, `${row.viewport.name}: the list must match the count`).toBe(interactive.count);
+    for (const entry of counted) {
+      expect(entry.selector, `${row.viewport.name}: every counted element must name its selector`).toBeTruthy();
+    }
+  }
+});
+
 test('A1 scene: the header is within 48px desktop and 44px phone, and does not wrap', async () => {
   const result = await walk();
   for (const row of result.rows) {
@@ -275,6 +316,8 @@ test('A1/A6 scene: the walk produced a measurements file with provenance', async
     'scene_header_height_px', 'scene_document_clamp', 'scene_interactive_visible',
     'scene_panel_reachability', 'scene_horizontal_overflow_px', 'scene_ring_layers', 'scene_ticks',
     'scene_progress_blocks', 'scene_fps', 'scene_state_word',
+    // STAGE A TIGHTENING: the three rows added for items 1, 3 and A6's golden.
+    'scene_boot_elapsed_ms', 'scene_interactive_selectors', 'scene_golden_geometry',
   ];
   const missing = GATES.filter((name) => !new RegExp(`^${name} \\|`, 'm').test(text));
   check('every scene gate row is present', missing.length === 0, missing.join(', ') || 'all 14 present');

@@ -1256,10 +1256,27 @@ jobs:
               inter = row.get('interactiveVerdict') or {}
               head = row.get('headerVerdict') or {}
               anim = row.get('sceneAnimation') or {}
+              boot = row.get('boot') or {}
+              # STAGE A TIGHTENING (items 1, 3, 5): the boot DURATION, the interactive SELECTOR LIST and
+              # the fps label are all published here, because an annotation is the only place in this
+              # environment where a number can be read without downloading an artifact.
+              boot_ms = boot.get('elapsedMs')
+              boot_txt = 'not measured' if boot_ms is None else f"{boot_ms}ms/{boot.get('budgetMs','?')}ms"
+              counted = inter.get('counted') or []
+              sel_txt = ', '.join([str(e.get('selector') or e.get('tag') or '?') for e in counted]) or 'none'
               parts.append(
                   f"{name}: core {core.get('diameter','?')}px ratio {core.get('areaRatio','?')} "
                   f"| hdr {head.get('height','?')} | int {inter.get('count','?')}/{inter.get('max','?')} "
-                  f"| fps {anim.get('fps','?')} | state {row.get('sceneStateWord','?')}")
+                  f"| fps {anim.get('fps','?')} [CI-only (software renderer)] "
+                  f"| boot {boot_txt} | state {row.get('sceneStateWord','?')}"
+                  f" | interactives: {sel_txt}")
+              # Item 2: the size band and the area left for the modules.
+              size = row.get('sceneCoreSize') or {}
+              if size:
+                  parts.append(
+                      f"{name} size: {size.get('diameter','?')}px in {size.get('min','?')}-{size.get('max','?')}px "
+                      f"({size.get('heightFraction',0):.1%} of height, headroom {size.get('headroomToCeilingPx','?')}px) "
+                      f"| modules get {size.get('moduleAreaFraction',0):.1%} of the band")
           failures = run.get('failures') or []
           if run.get('measurementsError'):
               parts.append(f"measurements: {run['measurementsError']}")

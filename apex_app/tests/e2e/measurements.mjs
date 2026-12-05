@@ -168,7 +168,12 @@ const SCENE_ROWS = [
   },
   {
     name: 'scene_fps',
-    threshold: '>=40 (measured by the page\'s own loop)',
+    // STAGE A TIGHTENING (item 5): the label is part of the VALUE, not a comment beside it.
+    //
+    // A bare "59" in a measurements file reads as a fact about the product. It is a fact about a
+    // headless Chromium on a CI runner using a software renderer. Until the same number is produced on
+    // the owner's hardware it is labelled in the cell, so it cannot be quoted without the caveat.
+    threshold: '>=40 (measured by the page\'s own loop) - CI-only (software renderer)',
     selector: 'window.__apexFps',
     read: (row) => {
       const v = row.sceneAnimation;
@@ -176,7 +181,48 @@ const SCENE_ROWS = [
       // An unmeasured fps is a FAIL, not a skip: the charter's rule is that a gate with no value does not pass.
       const fps = v.fps;
       const measured = typeof fps === 'number' && Number.isFinite(fps);
-      return { value: measured ? fps : 'not measured', ok: measured && fps >= 40 };
+      return {
+        value: measured ? `${fps} fps [CI-only (software renderer)]` : 'not measured',
+        ok: measured && fps >= 40,
+      };
+    },
+  },
+  {
+    // STAGE A TIGHTENING (item 1): the boot duration, MEASURED, in the file.
+    name: 'scene_boot_elapsed_ms',
+    threshold: '<=4000ms (measured by the page from performance.now() at boot start and end)',
+    selector: 'window.__apexScene.boot().elapsedMs / [data-boot-ms]',
+    read: (row) => {
+      const v = row.boot;
+      if (!v) return undefined;
+      const ms = v.elapsedMs;
+      const measured = typeof ms === 'number' && Number.isFinite(ms);
+      if (!measured) return { value: 'not measured', ok: false };
+      return {
+        value: `${ms} ms (clock ${v.clock ?? '?'}, budget ${v.budgetMs ?? '?'})`,
+        ok: ms <= (v.budgetMs ?? 4000),
+      };
+    },
+  },
+  {
+    // STAGE A TIGHTENING (item 3): the interactive SELECTOR LIST, published rather than summarised.
+    //
+    // "5 interactive elements" is not checkable, and the owner asked whether an expected control is
+    // missing from the count. The way to answer that is to print the list - every element that was
+    // counted, by selector - so the answer is in the file instead of in someone's confidence.
+    name: 'scene_interactive_selectors',
+    threshold: 'every counted interactive is listed by selector',
+    selector: 'button,select,input,textarea,a[href],summary,details (visible per F-03)',
+    read: (row) => {
+      const v = row.interactiveVerdict;
+      if (!v) return undefined;
+      const counted = Array.isArray(v.counted) ? v.counted : null;
+      if (!counted) return { value: 'selector list not published', ok: false };
+      const list = counted.map((entry) => entry.selector ?? entry.tag ?? '?');
+      return {
+        value: `${list.length}: ${list.join(', ')}`,
+        ok: list.length === v.count,
+      };
     },
   },
   {

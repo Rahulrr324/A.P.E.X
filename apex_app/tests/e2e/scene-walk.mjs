@@ -20,6 +20,7 @@ import { resolveBrowser, noBrowserDiagnostic } from '../../src/ui/browser-binary
 import { writeMeasurements } from './measurements.mjs';
 import {
   evaluateSceneCore,
+  evaluateSceneCoreSize,
   evaluateSceneDocumentFit,
   evaluateSceneInteractive,
   evaluateSceneAnimation,
@@ -32,7 +33,9 @@ import {
 // STAGE A6 (2026-12-01): the golden machinery, wired into the walk so it is a GATE and not a library.
 import { goldenSnapshot, serialiseGolden, diffGolden, GOLDEN_TOLERANCE, GOLDEN_SEED } from '../../src/ui/goldens.js';
 // The shipped ring table, so the golden's EXPECTED side is the source and not the page under test.
-import { RING_LAYERS } from '../../src/ui/scene.js';
+// The budget the page enforces, imported rather than repeated, so the walk and the page cannot disagree
+// about what "over budget" means.
+import { RING_LAYERS, BOOT_BUDGET_MS } from '../../src/ui/scene.js';
 
 export const VIEWPORTS = Object.freeze([
   { name: 'desktop', width: 1600, height: 900 },
@@ -421,7 +424,23 @@ export async function walkScene({
         while (Date.now() - started < budgetMs) {
           const state = document.documentElement.getAttribute('data-boot');
           if (state === 'done') {
-            return { state, ms: Date.now() - started, held: false };
+            // STAGE A TIGHTENING (item 1): the PAGE's own elapsed measurement, read from the page, not
+            // timed by the harness. The harness's own `Date.now()` delta includes the wait loop's 50ms
+            // poll granularity and Playwright's CDP round trip, so it is an upper bound on the boot
+            // rather than a measurement of it. What is asserted is the value the boot sequence itself
+            // took from performance.now() at its own start and end.
+            const api = window.__apexScene?.boot ? window.__apexScene.boot() : null;
+            return {
+              state,
+              ms: Date.now() - started,
+              held: false,
+              pageElapsedMs: api?.elapsedMs ?? null,
+              clock: api?.clock ?? null,
+              budgetMs: api?.budgetMs ?? null,
+              overBudget: api?.overBudget ?? null,
+              attrMs: document.documentElement.getAttribute('data-boot-ms'),
+              attrClock: document.documentElement.getAttribute('data-boot-clock'),
+            };
           }
           if (state === 'held') {
             return { state, ms: Date.now() - started, held: true, status: document.getElementById('boot-status')?.textContent ?? null };
@@ -453,6 +472,31 @@ export async function walkScene({
       const measured = await measureScene(page);
       const verdicts = judgeScene(measured);
       const row = toMeasurementRow(viewport, verdicts, measured);
+      // STAGE A TIGHTENING (item 1): the boot duration travels on the row so the writer and the
+      // annotation can publish it, and so a missing reading is a FAIL rather than a silent pass.
+      // STAGE A TIGHTENING (item 2): the size band and the module area, judged here so a violation
+      // fails the walk rather than only appearing in a file.
+      row.sceneCoreSize = evaluateSceneCoreSize({ box: measured.coreBox, viewport: measured.viewport });
+      if (!row.sceneCoreSize.ok) {
+        failures.push(`${viewport.name}: core size - ${row.sceneCoreSize.failures.join('; ')}`);
+      }
+      row.boot = {
+        elapsedMs: bootOutcome.pageElapsedMs,
+        clock: bootOutcome.clock,
+        budgetMs: bootOutcome.budgetMs,
+        overBudget: bootOutcome.overBudget,
+        attrMs: bootOutcome.attrMs,
+        attrClock: bootOutcome.attrClock,
+      };
+      // The html attribute and the API must agree. A page that publishes one number to a reader and a
+      // different one to its own attribute is two measurements wearing one name.
+      if (bootOutcome.pageElapsedMs === null || bootOutcome.pageElapsedMs === undefined) {
+        failures.push(`${viewport.name}: boot duration was not measured (no __apexScene.boot().elapsedMs)`);
+      } else if (String(bootOutcome.attrMs) !== String(bootOutcome.pageElapsedMs)) {
+        failures.push(`${viewport.name}: boot duration disagreed - attribute ${bootOutcome.attrMs} vs api ${bootOutcome.pageElapsedMs}`);
+      } else if (bootOutcome.pageElapsedMs > BOOT_BUDGET_MS) {
+        failures.push(`${viewport.name}: boot took ${bootOutcome.pageElapsedMs}ms, over the ${BOOT_BUDGET_MS}ms budget`);
+      }
       // STAGE A6: the golden comparison, in the browser, against the page that is actually served.
       //
       // WHAT THIS IS AND IS NOT. It is NOT a pixel diff of a rendered image - there is no rasteriser in

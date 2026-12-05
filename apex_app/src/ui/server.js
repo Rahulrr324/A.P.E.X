@@ -24,7 +24,7 @@ import { IMMUTABLE_BOUNDARY_CODE, governanceBoundaryPolicy } from '../evolution/
 import { hudStatus } from './hud.js';
 import { createDoctor } from '../system/doctor.js';
 // STAGE A1 (2026-12-01): the new scene, served at /scene behind staged replacement.
-import { SCENE_PAGE, SCENE_CSS, SCENE_CLIENT, resolveIdentity } from './scene.js';
+import { SCENE_PAGE, SCENE_CSS, SCENE_CLIENT, identitySignalsFrom, resolveIdentityWithSignals } from './scene.js';
 
 export const UI_LIMITS = Object.freeze({
   maxBodyBytes: 64 * 1024,
@@ -2274,7 +2274,33 @@ export function createUiServer({
         return;
       }
       const selected = (url.searchParams.get('selected') ?? '').trim() || null;
-      sendJson(res, 200, resolveIdentity({ selected }));
+      // The signals are read from the RUNNING app, not from a query parameter. A `?incident=1` would
+      // make the test easy and the feature meaningless: an identity that appears because it was asked
+      // for is a decoration, and the whole point of A4's state-driven rule is that the screen follows
+      // the machine. `readonly` is set out of caution: this route resolves a presentation and must not
+      // trigger a run as a side effect of being polled.
+      Promise.resolve()
+        .then(async () => {
+          const [stateBody, standingOrders] = await Promise.all([
+            // snapshot() is the server's own reader of the whole state; using it keeps this route
+            // reading exactly what /api/state reads, rather than a second partial view.
+            Promise.resolve().then(() => snapshot()).catch(() => null),
+            Promise.resolve().then(() => (app.standingOrders && typeof app.standingOrders.list === 'function'
+              ? app.standingOrders.list() : null)).catch(() => null),
+          ]);
+          const signals = identitySignalsFrom({ standingOrders, state: stateBody });
+          let lockdown = false;
+          try {
+            lockdown = app.registry?.controlPlane?.killSwitchStatus?.().active === true;
+          } catch (err) {
+            lockdown = false;
+          }
+          sendJson(res, 200, resolveIdentityWithSignals({ signals, selected, lockdown }));
+        })
+        .catch((err) => {
+          // A presentation that could not read the machine says so and is not silently a default.
+          sendJson(res, 503, { unavailable: true, error: `identity could not be resolved: ${err.message}` });
+        });
       return;
     }
     if (scenePath === '/scene.css' || scenePath === '/scene.js') {

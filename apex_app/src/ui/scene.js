@@ -36,6 +36,15 @@ import { GOLDEN_SEED } from './goldens.js';
 
 export const SCENE_SCHEMA = 'apex.scene/1';
 
+/**
+ * STAGE A TIGHTENING (item 1): the boot budget, exported.
+ *
+ * It was a `var` inside the client template, which meant the walk had to repeat "4000" as a literal -
+ * and a budget stated in two places is a budget that will disagree with itself. The client interpolates
+ * this constant into the page, and the walk imports it, so there is one number.
+ */
+export const BOOT_BUDGET_MS = 4000;
+
 /** The ladder as the page needs it: stage -> the layers that stage has dropped. */
 export const STEPDOWN_TABLE = Object.freeze(
   VISUAL_STAGES.map((entry) => Object.freeze({ stage: entry.stage, name: entry.name, dropped: entry.dropped })),
@@ -51,24 +60,53 @@ export { MAX_STAGE };
 // `presentationOnly: true` and `authorizesExecution: false`. This module renders them; it does not
 // decide what they say, and it may not gain the power to.
 //
-// The sixth state is not a sixth personality: it is ENGAGED, the standing-order-driven posture that
-// has no persona of its own. Naming it separately matters because an identity menu with five entries
-// and a status that reads "engaged" would otherwise be two different vocabularies for one screen.
+// THE SIXTH IDENTITY IS ULTRON, and there are two state-driven identities, not one.
+//
+// The first version of this table had five personas plus ENGAGED, and I recorded that as "the sixth
+// slot is a state, so it should not be filled with a personality". The owner's Stage A tightening
+// names the charter's actual requirement: ULTRON appears only while a standing-order routine runs, and
+// ENGAGED appears only on a critical incident. Those are DIFFERENT CONDITIONS, so they are different
+// identities - collapsing them into one word loses the distinction between "a routine is working" and
+// "something is wrong".
+//
+// ULTRON is also the one persona whose name the repository already carries: docs/APEX_V2_REQUIREMENTS.md
+// V2-0105. So the six are five presentation personas + ULTRON (standing order running) + ENGAGED
+// (critical incident), and the last two are driven by state and are not selectable.
 //
 // The fingerprint is the part that makes "presentation only" checkable. If two identities produced the
 // same fingerprint they would be the same screen with a different word on it, and a manual selector
 // that changes nothing would look like it worked.
 import { PERSONAS, EXEC_MODES } from '../cognition/persona-comms.js';
 
-/** The identity table: one entry per shipped framing, plus ENGAGED as a state rather than a persona. */
+/**
+ * The identity table: five shipped presentation personas + two state-driven identities.
+ *
+ * `drivenBy` names the CONDITION, not a flag to be set by hand. A state-driven identity is produced by
+ * `resolveIdentity` reading real data, and the selector is disabled while either is in force - a control
+ * that cannot take effect must not look like it can.
+ */
 export const IDENTITIES = Object.freeze([
   ...EXEC_MODES.map((mode) => Object.freeze({
     id: mode,
     persona: PERSONAS[mode].persona,
     framing: PERSONAS[mode].framing,
     stateDriven: false,
+    drivenBy: null,
   })),
-  Object.freeze({ id: 'engaged', persona: 'ENGAGED', framing: 'a standing order is running this', stateDriven: true }),
+  Object.freeze({
+    id: 'ultron',
+    persona: 'ULTRON',
+    framing: 'a standing-order routine is running under its own authority',
+    stateDriven: true,
+    drivenBy: 'standing-order-running',
+  }),
+  Object.freeze({
+    id: 'engaged',
+    persona: 'ENGAGED',
+    framing: 'a critical incident is in progress',
+    stateDriven: true,
+    drivenBy: 'critical-incident',
+  }),
 ]);
 
 /**
@@ -108,6 +146,9 @@ export const ACCENT_BY_IDENTITY = Object.freeze({
   overwatch: 'violet',
   synthesis: 'green',
   quiet: 'grey',
+  // ULTRON and ENGAGED must be distinguishable from each other at a glance, because they mean
+  // different things: a routine working (blue-white) versus something wrong (red).
+  ultron: 'ultron',
   engaged: 'red',
 });
 
@@ -118,8 +159,61 @@ export const SPEED_BY_IDENTITY = Object.freeze({
   overwatch: 0.7,
   synthesis: 1.2,
   quiet: 0.35,
+  ultron: 2.4,
+  // ENGAGED is 0: a critical incident freezes the decoration so the thing that is wrong is the only
+  // thing moving on the screen.
   engaged: 0,
 });
+
+/**
+ * The two state-driven conditions, read from REAL server-side data.
+ *
+ * This function exists so the mapping from "something is happening" to "which identity is showing" is
+ * one piece of code that a unit test can drive with a plain object, and so the route below cannot
+ * invent a condition the product does not publish.
+ *
+ * `standingOrderRunning` - an order exists, is enabled, is runnable, and has actually run at least once
+ *   in this data directory. That last clause is the honest one: `runnable` means "would fire", and an
+ *   order that has never fired is a configuration, not a routine that is running. A fresh data
+ *   directory therefore reports false, which is correct.
+ *
+ * `incident` - the shipped ResourceFabric pressure is at `critical`, or the Sentinel has raised a
+ *   critical advisory. Both are readings the app already produces and publishes; neither is a flag
+ *   that could be set for a screenshot.
+ */
+export function identitySignalsFrom({ standingOrders = null, state = null } = {}) {
+  const orders = Array.isArray(standingOrders?.orders) ? standingOrders.orders : [];
+  const ranOrders = orders.filter((order) => order && order.enabled === true
+    && order.runnable !== false
+    && Number(order.runCount) > 0);
+  const stepDown = state?.hud?.stepDown?.auto ?? null;
+  const advisories = Array.isArray(state?.perception?.advisories) ? state.perception.advisories : [];
+  const criticalAdvisory = advisories.find((entry) => entry && entry.critical === true) ?? null;
+  const pressureLevel = stepDown?.pressure?.level ?? null;
+  const pressureCritical = pressureLevel === 'critical';
+  return {
+    standingOrderRunning: ranOrders.length > 0,
+    standingOrderCount: ranOrders.length,
+    standingOrderTitles: ranOrders.map((order) => order.title ?? order.id ?? '(untitled)').slice(0, 5),
+    incident: pressureCritical || criticalAdvisory !== null,
+    incidentReason: pressureCritical
+      ? `resource pressure is critical (${stepDown?.pressure?.memoryUsedPercentFixed ?? pressureLevel})`
+      : (criticalAdvisory ? `critical advisory: ${criticalAdvisory.summary ?? criticalAdvisory.alertClass ?? 'unnamed'}` : null),
+    pressureLevel,
+    criticalAdvisories: advisories.filter((entry) => entry && entry.critical === true).length,
+  };
+}
+
+/** The resolved identity plus the signals that produced it, in one object for the route to return. */
+export function resolveIdentityWithSignals({ signals, selected = null, lockdown = false }) {
+  const resolved = resolveIdentity({
+    lockdown,
+    incident: signals.incident === true,
+    standingOrderRunning: signals.standingOrderRunning === true,
+    selected,
+  });
+  return { ...resolved, signals };
+}
 
 /**
  * Which identity the screen should show.
@@ -129,17 +223,43 @@ export const SPEED_BY_IDENTITY = Object.freeze({
  * manual selection apply - and a manual selection is ALWAYS tagged PREVIEW, because a choice made in
  * a menu is a preview of a presentation, never an instruction to the machine.
  */
-export function resolveIdentity({ lockdown = false, engaged = false, selected = null } = {}) {
-  if (lockdown) return { id: 'overwatch', reason: 'lockdown: the latch overrides every selection', preview: false, locked: true };
-  if (engaged) return { id: 'engaged', reason: 'a standing order is running', preview: false, locked: true };
-  if (selected === 'engaged') {
-    // A manual request for the STATE cannot be granted by a selector: states are read, not chosen.
-    return { id: 'classic', reason: 'engaged is a state, not a selectable identity', preview: true, locked: false };
+export function resolveIdentity({
+  lockdown = false,
+  incident = false,
+  standingOrderRunning = false,
+  selected = null,
+} = {}) {
+  // 1. A lockdown is the safety latch and outranks every other consideration, including an incident.
+  if (lockdown) {
+    return { id: 'overwatch', reason: 'lockdown: the latch overrides every selection', preview: false, locked: true, drivenBy: 'lockdown' };
   }
+  // 2. A critical incident is ENGAGED, and it outranks a routine: something being wrong is more urgent
+  //    than something being busy.
+  if (incident) {
+    return { id: 'engaged', reason: 'critical incident in progress', preview: false, locked: true, drivenBy: 'critical-incident' };
+  }
+  // 3. A running standing order is ULTRON - routine work under its own authority.
+  if (standingOrderRunning) {
+    return { id: 'ultron', reason: 'a standing-order routine is running', preview: false, locked: true, drivenBy: 'standing-order-running' };
+  }
+  // 4. A request for a state-driven identity cannot be granted by a selector: states are read, not
+  //    chosen. The selection falls back to the default AND still shows PREVIEW, because a person did
+  //    choose something and the tag records that a choice was made.
+  const stateDriven = IDENTITIES.find((entry) => entry.id === selected && entry.stateDriven);
+  if (stateDriven) {
+    return {
+      id: 'classic',
+      reason: `${stateDriven.id} is a state, not a selectable identity`,
+      preview: true,
+      locked: false,
+      drivenBy: null,
+    };
+  }
+  // 5. A manual selection of a real persona is always a PREVIEW.
   if (selected && IDENTITIES.some((entry) => entry.id === selected && !entry.stateDriven)) {
-    return { id: selected, reason: 'preview of a manual selection', preview: true, locked: false };
+    return { id: selected, reason: 'preview of a manual selection', preview: true, locked: false, drivenBy: null };
   }
-  return { id: 'classic', reason: 'default', preview: false, locked: false };
+  return { id: 'classic', reason: 'default', preview: false, locked: false, drivenBy: null };
 }
 
 /**
@@ -356,13 +476,13 @@ ${CORE_SVG}
 
 export const SCENE_CSS = `/* STAGE A1 (2026-12-01): the new scene's stylesheet.
    Geometry is stated in numbers because the gates measure numbers: a 48px header, a Core that is
-   min(60vh,42vw), and a main band with min-height:0 so its children can scroll inside it instead of
+   min(56vh,40vw), and a main band with min-height:0 so its children can scroll inside it instead of
    pushing the page taller. There is NO overflow:hidden on html or body - the page not scrolling is a
    property to be measured, not a clamp applied to hide the measurement. */
 :root {
   --ink: #e8eef7; --muted: #9fb0c6; --line: rgba(120, 170, 220, 0.22);
   --cyan: #35d0ff; --amber: #ffb000; --red: #ff5a4d;
-  --violet: #a98bff; --green: #4de3a0; --grey: #8d99a8;
+  --violet: #a98bff; --green: #4de3a0; --grey: #8d99a8; --ultron: #bfe4ff;
   --accent: var(--cyan);
   --bg: #04070d;
 }
@@ -463,14 +583,19 @@ body {
 .module-empty { margin: 0; color: var(--muted); font-style: italic; font-size: .72rem; }
 
 /* A1/A2: the Core region. No border, no shadow, no background - the containment and card-free gates
-   read this box and its ancestors. */
+   read this box and its ancestors.
+   STAGE A TIGHTENING (item 2): the Core was min(60vh,42vw), which is EXACTLY the top of the sanity
+   band min(40vh,28vw)..min(60vh,42vw) - 540px at 1600x900, 0px of headroom. Being at the limit is not
+   the same as being oversized, but a layout pinned to its own ceiling passes for the wrong reason and
+   fails the moment anything changes. min(56vh,40vw) is 504px at 1600x900 (36px of headroom) and 403px
+   at 1280x720 (29px), still the largest thing on screen, and leaves 77%+ of the band for the modules. */
 .scene-core-region {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   border: 0; background: transparent; box-shadow: none;
   min-width: 0; min-height: 0;
 }
 .core-stage {
-  width: min(60vh, 42vw); height: min(60vh, 42vw);
+  width: min(56vh, 40vw); height: min(56vh, 40vw);
   border: 0; background: transparent; box-shadow: none;
   display: flex; align-items: center; justify-content: center;
 }
@@ -1093,9 +1218,47 @@ export const SCENE_CLIENT = `'use strict';
         else window.localStorage.removeItem(MODE_KEY);
       } catch (error) { /* storage unavailable - the selection still applies to this page */ }
       document.documentElement.setAttribute('data-identity-source', resolved.reason);
+      document.documentElement.setAttribute('data-identity-driven-by', resolved.drivenBy ?? 'none');
       return applyIdentity(resolved);
     });
   }
+
+  // STAGE A TIGHTENING (item 4): IDENTITY IS POLLED, not fetched once.
+  //
+  // A4 resolved the identity on load and on a manual change, which meant a standing-order routine that
+  // started while the page was open never turned the screen to ULTRON. A state-driven identity that only
+  // changes when you reload is not state-driven - it is a reading of the state at page load.
+  //
+  // This is a separate timer from the 3s state poll, with its own cadence, because the two read
+  // different things and a slow identity read must not stall the state word.
+  var identityTimer = null;
+  function refreshIdentity() {
+    return resolveIdentityRemote(selectedIdentity).then(function (applied) {
+      if (identitySelect) {
+        identitySelect.value = applied.preview ? applied.id : '';
+        identitySelect.disabled = applied.locked === true;
+      }
+      return applied;
+    }).catch(function (error) {
+      document.documentElement.setAttribute('data-identity-error', String(error && error.message ? error.message : error));
+      return null;
+    });
+  }
+  window.__apexScene.refreshIdentity = refreshIdentity;
+  function startIdentityPolling() {
+    if (identityTimer !== null) return;
+    identityTimer = window.setInterval(refreshIdentity, 2000);
+  }
+  function stopIdentityPolling() {
+    if (identityTimer === null) return;
+    window.clearInterval(identityTimer);
+    identityTimer = null;
+  }
+  // Poll only while the tab is visible: a background tab polling an endpoint it cannot show is a
+  // needless load on the server that serves the foreground one.
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) stopIdentityPolling(); else startIdentityPolling();
+  });
 
   // --- A3: the boot sequence --------------------------------------------------------------------
   //
@@ -1114,7 +1277,7 @@ export const SCENE_CLIENT = `'use strict';
   // A failed read turns that line RED, the status becomes DEGRADED, and the sequence HOLDS: it does not
   // continue to the next line and it does not remove the overlay. Holding is the point - a boot that
   // continues past a failure is a boot that reports success for a machine it never checked.
-  var BOOT_BUDGET_MS = 4000;
+  var BOOT_BUDGET_MS = ${BOOT_BUDGET_MS};
   var bootStartedAt = (window.performance && window.performance.now) ? window.performance.now() : Date.now();
   var bootOverlay = document.getElementById('boot-overlay');
   var bootChecksEl = document.getElementById('boot-checks');
@@ -1150,11 +1313,26 @@ export const SCENE_CLIENT = `'use strict';
     });
   }
 
+  // STAGE A TIGHTENING (item 1): the elapsed boot duration is a MEASURED VALUE, not a derived one.
+  //
+  // 'data-boot-ms' already held a number, but nothing read it and no gate asserted it - so "A3 <= 4000ms"
+  // was structural only. The charter's point is that a deadline is not a substitute for elapsed time.
+  // The reading is taken from 'performance.now()' at the same two instants the sequence uses (the
+  // measurement start below and the finish here), kept at millisecond precision including the fraction
+  // so a sub-millisecond boot is 0.4ms rather than a rounded 0 that looks like "not measured".
+  var bootElapsedMs = null;
+  var bootClockSource = (window.performance && window.performance.now) ? 'performance.now' : 'Date.now';
+  var bootFinishedAt = null;
+
   function bootFinish(reason) {
     if (bootFinished) return;
     bootFinished = true;
-    var elapsed = ((window.performance && window.performance.now) ? window.performance.now() : Date.now()) - bootStartedAt;
-    document.documentElement.setAttribute('data-boot-ms', String(Math.round(elapsed)));
+    bootFinishedAt = bootClockSource === 'performance.now' ? window.performance.now() : Date.now();
+    var elapsed = bootFinishedAt - bootStartedAt;
+    bootElapsedMs = Number(elapsed.toFixed(3));
+    document.documentElement.setAttribute('data-boot-ms', String(bootElapsedMs));
+    document.documentElement.setAttribute('data-boot-clock', bootClockSource);
+    document.documentElement.setAttribute('data-boot-over-budget', String(bootElapsedMs > BOOT_BUDGET_MS));
     document.documentElement.setAttribute('data-boot', 'done');
     if (bootOverlay) {
       // The hidden ATTRIBUTE rather than removal: the walk reads the element to prove it went away,
@@ -1208,7 +1386,7 @@ export const SCENE_CLIENT = `'use strict';
       BOOT_LINES.forEach(function (line) { states[line.id] = 'skipped'; });
       bootRender(states);
       bootFinish('skipped by ?quick=1');
-      return Promise.resolve({ skipped: true });
+      return Promise.resolve({ skipped: true, elapsed: bootElapsedMs });
     }
 
     function step(id, promise, judge) {
@@ -1288,29 +1466,34 @@ export const SCENE_CLIENT = `'use strict';
       })
       .then(function () {
         if (bootFinished || bootHeld) return null;
-        var elapsed = ((window.performance && window.performance.now) ? window.performance.now() : Date.now()) - bootStartedAt;
-        if (elapsed > BOOT_BUDGET_MS) {
-          // Over budget is a DEGRADED boot, not a failed one: every check passed, the machine was slow.
-          // The overlay is removed and the fact is recorded.
-          document.documentElement.setAttribute('data-boot-over-budget', String(Math.round(elapsed)));
-        }
+        // bootFinish() takes the reading; this block no longer computes a second, differently rounded
+        // one. Two elapsed values in one function is how a published number and an asserted number
+        // drift apart.
         bootFinish('ready');
-        return { skipped: false, elapsed: Math.round(elapsed) };
+        return { skipped: false, elapsed: bootElapsedMs };
       });
   }
-  window.__apexScene.boot = function () { return { finished: bootFinished, held: bootHeld, quick: bootQuick }; };
+  window.__apexScene.boot = function () {
+    return {
+      finished: bootFinished,
+      held: bootHeld,
+      quick: bootQuick,
+      // The measured duration and the clock it came from, so a reader never has to assume which.
+      elapsedMs: bootElapsedMs,
+      clock: bootClockSource,
+      budgetMs: BOOT_BUDGET_MS,
+      overBudget: bootElapsedMs === null ? null : bootElapsedMs > BOOT_BUDGET_MS,
+      startedAt: bootStartedAt,
+      finishedAt: bootFinishedAt,
+    };
+  };
 
   // --- initial paint ---------------------------------------------------------------------------
   migrateStoredMode();
   setState('INITIALIZING', 'reading the machine');
   // A4: paint the identity the server resolves for the first load. A page that shows its default
   // persona before asking has already told the owner something that may be wrong.
-  resolveIdentityRemote(selectedIdentity).then(function (applied) {
-    if (identitySelect) {
-      identitySelect.value = applied.preview ? applied.id : '';
-      identitySelect.disabled = applied.locked === true;
-    }
-  }).catch(function () { /* the default accent is already painted */ });
+  refreshIdentity().then(function () { startIdentityPolling(); });
   runBoot().then(function () {
     // The scene's own read starts immediately either way. The boot sequence measures readiness; it does
     // not gate the scene behind itself, because a page that shows nothing until it is "ready" has no way

@@ -19,6 +19,7 @@ import {
   evaluateHorizontalOverflow,
   evaluatePanels,
   SCENE_GATES,
+  evaluateSceneCoreSize,
   CORE_SAFE_MARGIN_PX,
   CORE_OVERLAP_POINTS,
 } from '../src/ui/layout-gates.js';
@@ -459,6 +460,61 @@ test('A5: the phone Core is ~220px, which is what the charter names', () => {
   assert.match(SCENE_CSS, /\.core-stage \{ width: min\(46vh, 56vw\); height: min\(46vh, 56vw\); \}/);
 });
 
+// ---------------------------------------------------------------------------------------------
+// STAGE A TIGHTENING, item 2 - the Core's size sanity band and the room left for the modules.
+// ---------------------------------------------------------------------------------------------
+test('ITEM 2: the Core diameter is inside min(40vh,28vw)..min(60vh,42vw) at every viewport', () => {
+  // The area-ratio gate answers "is the Core the largest thing". It does not answer "is it the right
+  // size" - a Core filling the viewport would win the ratio gate outright. This is that second gate.
+  const cases = [
+    { name: 'desktop', width: 1600, height: 900, css: [0.56, 0.40] },
+    { name: 'laptop', width: 1280, height: 720, css: [0.56, 0.40] },
+  ];
+  for (const c of cases) {
+    const core = Math.min(c.height * c.css[0], c.width * c.css[1]);
+    const verdict = evaluateSceneCoreSize({ box: { width: core, height: core }, viewport: { width: c.width, height: c.height } });
+    assert.equal(verdict.ok, true, `${c.name}: ${verdict.failures.join('; ')}`);
+  }
+  // The shipped stylesheet must declare the size the arithmetic above assumes.
+  // The rule spans two lines in the served stylesheet, so the assertion tolerates the newline rather
+  // than demanding a formatting the file does not use.
+  assert.match(SCENE_CSS, /\.core-stage \{\s*width: min\(56vh, 40vw\); height: min\(56vh, 40vw\);/);
+});
+
+test('ITEM 2: the Core is NOT pinned to the ceiling of its own band', () => {
+  // The stylesheet used min(60vh,42vw) - exactly the top of the band. 540px at 1600x900 is IN range,
+  // and it has ZERO headroom, which is a layout that passes for the wrong reason: any increase fails.
+  const H = 900, W = 1600;
+  const ceiling = Math.min(H * 0.6, W * 0.42);
+  const shipped = Math.min(H * 0.56, W * 0.40);
+  assert.ok(ceiling - shipped >= 24, `at least 24px of headroom under the ceiling, got ${ceiling - shipped}`);
+  // And it is still large: at least 50% of the band's height.
+  assert.ok(shipped / H >= 0.5, `the Core is still dominant, got ${(shipped / H * 100).toFixed(1)}% of height`);
+});
+
+test('ITEM 2 BROKEN FIXTURE: an oversized Core FAILS, and so does an undersized one', () => {
+  const viewport = { width: 1600, height: 900 };
+  const over = evaluateSceneCoreSize({ box: { width: 700, height: 700 }, viewport });
+  assert.equal(over.ok, false);
+  assert.match(over.failures.join(' '), /over the 540px ceiling/);
+  const under = evaluateSceneCoreSize({ box: { width: 200, height: 200 }, viewport });
+  assert.equal(under.ok, false);
+  assert.match(under.failures.join(' '), /under the 360px floor/);
+});
+
+test('ITEM 2: the area left for the modules is MEASURED, not asserted by assertion', () => {
+  // "Modules around the Core" is a claim about leftover area. It is published per viewport so the
+  // owner can see the number rather than take the phrase on trust.
+  const verdict = evaluateSceneCoreSize({
+    box: { width: 504, height: 504 },
+    viewport: { width: 1600, height: 900 },
+  });
+  assert.equal(verdict.ok, true);
+  assert.ok(verdict.moduleAreaFraction > 0.7,
+    `at least 70% of the band must be left for the modules, got ${(verdict.moduleAreaFraction * 100).toFixed(1)}%`);
+  // The goldens row and the annotation both carry it; the row is asserted by the collected test.
+});
+
 test('A5: the phone header is 44px', () => {
   assert.match(SCENE_CSS, /@media \(max-width: 720px\) \{\s*\.scene-header \{ height: 44px; min-height: 44px; max-height: 44px;/);
 });
@@ -529,25 +585,39 @@ test('A3/WALK: the scene walk WAITS for boot to settle before measuring', () => 
   assert.match(walkSource, /budgetMs = 8000/);
 });
 
-test('A4: there are six identities, and five of them are the shipped personas', () => {
-  assert.equal(IDENTITIES.length, 6, 'six identities');
-  const personas = IDENTITIES.map((entry) => entry.persona);
-  // The five personas are the SHIPPED ones from persona-comms.js - not names invented here.
-  for (const expected of ['JARVIS', 'FRIDAY', 'EDITH', 'Vision', 'Her']) {
-    assert.ok(personas.includes(expected), `${expected} must be a shipped persona`);
-  }
-  // The sixth is a STATE, not a personality.
-  const engaged = IDENTITIES.find((entry) => entry.id === 'engaged');
-  assert.equal(engaged.persona, 'ENGAGED');
-  assert.equal(engaged.stateDriven, true, 'engaged is a state, so it must be marked as one');
+test('A4: five selectable personas, plus ULTRON and ENGAGED as two distinct state-driven identities', () => {
+  // Stage A's first pass had five personas plus ENGAGED and called ENGAGED "the sixth". The owner's
+  // tightening names the charter correctly: ULTRON and ENGAGED are two DIFFERENT state-driven
+  // identities, because "a routine is working" and "something is critical" are different conditions.
+  //
+  // This test was WRONG on its first run: I assumed ULTRON would be a selectable sixth persona. It is
+  // not, and it should not be - the charter says ULTRON appears only while a standing-order routine
+  // runs, which makes it state-driven, which makes it unselectable. So the table is 5 selectable +
+  // 2 state-driven = 7 entries, and the assertion follows the code rather than my first guess.
+  const selectable = IDENTITIES.filter((entry) => entry.stateDriven === false);
+  assert.equal(selectable.length, 5, 'five selectable personas');
+  assert.deepEqual(selectable.map((entry) => entry.persona).sort(), ['EDITH', 'FRIDAY', 'Her', 'JARVIS', 'Vision']);
+
+  const driven = IDENTITIES.filter((entry) => entry.stateDriven === true);
+  assert.deepEqual(driven.map((entry) => entry.persona).sort(), ['ENGAGED', 'ULTRON'],
+    'ULTRON and ENGAGED are both state-driven');
+  // Each names the condition that drives it, and the two conditions are different.
+  const byPersona = Object.fromEntries(driven.map((entry) => [entry.persona, entry.drivenBy]));
+  assert.equal(byPersona.ULTRON, 'standing-order-running');
+  assert.equal(byPersona.ENGAGED, 'critical-incident');
+  assert.equal(IDENTITIES.length, 7, '5 selectable + 2 state-driven');
 });
 
-test('A4: all six fingerprints DIFFER', () => {
+test('A4: every fingerprint DIFFERS', () => {
   // This is the gate that stops "six identities" from being six labels over one screen. The
   // fingerprint is built from rendered values - accent, ring directions, motion scale - so identical
   // rendering produces identical fingerprints and fails here.
   const keys = IDENTITIES.map((entry) => fingerprintKey(identityFingerprint(entry.id)));
-  assert.equal(new Set(keys).size, 6, `six distinct fingerprints, got: ${keys.join(' / ')}`);
+  assert.equal(new Set(keys).size, IDENTITIES.length,
+    `${IDENTITIES.length} distinct fingerprints, got: ${keys.join(' / ')}`);
+  // ULTRON and ENGAGED are the pair most at risk of colliding, because both are state-driven and both
+  // freeze or accelerate the decoration. Assert them against each other explicitly.
+  assert.notEqual(fingerprintKey(identityFingerprint('ultron')), fingerprintKey(identityFingerprint('engaged')));
 });
 
 test('A4 BROKEN FIXTURE: two identities rendering identically WOULD collide', () => {
@@ -572,13 +642,30 @@ test('A4: a LOCKDOWN overrides every manual selection', () => {
   }
 });
 
-test('A4: ENGAGED is state-driven and cannot be selected', () => {
-  const driven = resolveIdentity({ engaged: true });
-  assert.equal(driven.id, 'engaged');
-  assert.equal(driven.locked, true);
-  const manual = resolveIdentity({ selected: 'engaged' });
-  assert.notEqual(manual.id, 'engaged', 'a selector may not put the machine into a state');
-  assert.match(manual.reason, /a state, not a selectable identity/);
+test('A4: ULTRON is standing-order-driven; ENGAGED is incident-driven; neither is selectable', () => {
+  const routine = resolveIdentity({ standingOrderRunning: true });
+  assert.equal(routine.id, 'ultron', 'a running standing order is ULTRON');
+  assert.equal(routine.locked, true);
+  assert.equal(routine.drivenBy, 'standing-order-running');
+
+  const incident = resolveIdentity({ incident: true });
+  assert.equal(incident.id, 'engaged', 'a critical incident is ENGAGED');
+  assert.equal(incident.locked, true);
+  assert.equal(incident.drivenBy, 'critical-incident');
+
+  // An incident outranks a routine: something wrong beats something busy.
+  assert.equal(resolveIdentity({ incident: true, standingOrderRunning: true }).id, 'engaged');
+  // And a lockdown outranks both.
+  assert.equal(resolveIdentity({ lockdown: true, incident: true, standingOrderRunning: true }).id, 'overwatch');
+
+  for (const id of ['ultron', 'engaged']) {
+    const manual = resolveIdentity({ selected: id });
+    assert.notEqual(manual.id, id, `a selector may not put the machine into ${id}`);
+    assert.match(manual.reason, /a state, not a selectable identity/);
+  }
+  // With neither condition, ULTRON and ENGAGED must not appear at all.
+  assert.equal(resolveIdentity({}).id, 'classic');
+  assert.equal(resolveIdentity({ selected: 'tactical' }).id, 'tactical');
 });
 
 test('A4: a manual selection is ALWAYS tagged PREVIEW', () => {

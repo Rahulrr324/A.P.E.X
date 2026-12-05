@@ -1,0 +1,208 @@
+// STAGE A TIGHTENING, item 4 (2026-12-01): the identity STATES in a real browser.
+//
+// WHY THIS FILE EXISTS
+//
+// The A4 gates were unit and static tests: precedence tables, fingerprint keys, and assertions on the
+// served CSS and client text. They prove the RULES. They do not prove that a page, when a standing order
+// actually runs, puts ULTRON on the screen - and that is the charter's requirement. A static fingerprint
+// is not a state-driven identity.
+//
+// WHAT IS DRIVEN, AND HOW
+//
+// The conditions are read from the RUNNING app, never from a query parameter - the route ignores any
+// attempt to set them, because an identity that appears when asked for is a decoration. So this spec
+// creates the real conditions:
+//
+//   ULTRON   a standing order exists, is enabled, is runnable, and has run at least once. The fixture
+//            creates one and triggers it through the product's own route, so `runCount` is real.
+//
+//   ENGAGED  the shipped ResourceFabric reports pressure at `critical`, or the Sentinel raises a
+//            critical advisory. Neither can be forced from the browser, so this spec asserts the STATE
+//            MACHINE against the live reading and says plainly when the condition was absent. It does
+//            NOT fabricate an incident - a fabricated one would be the same class of lie as a
+//            screenshot of a fake number.
+//
+//   PREVIEW  a manual selection through the real selector, then the tag is read from the DOM.
+//
+// Everything below runs against `bin/apex-serve.js` with a temporary data directory. No mocks.
+import { test, expect } from '@playwright/test';
+import { startT44Ui, T44_ORDER_TITLE } from './t44-fixtures.mjs';
+
+let fixture = null;
+let baseUrl = null;
+
+test.beforeAll(async () => {
+  fixture = await startT44Ui({ withRepo: true });
+  baseUrl = fixture.base;
+});
+
+test.afterAll(async () => {
+  if (fixture) await fixture.stop();
+});
+
+/** Open the scene, authorised, with the boot sequence already settled. */
+async function openScene(page) {
+  const url = new URL('/scene', baseUrl);
+  url.searchParams.set('token', fixture.token);
+  await page.goto(url.href, { waitUntil: 'load' });
+  // Wait for the BOOT to finish before reading the identity: the overlay covers the scene and a held
+  // boot leaves it up on purpose, so measuring before it settles would read the boot screen.
+  await page.waitForFunction(() => document.documentElement.getAttribute('data-boot') === 'done', null, { timeout: 20_000 });
+  // The identity route is fetched on load; give the first resolution a chance to land.
+  await page.waitForFunction(() => document.querySelector('#scene-mode')?.getAttribute('data-identity') !== null, null, { timeout: 10_000 });
+}
+
+test('A4/item 4: with no routine and no incident, neither ULTRON nor ENGAGED is on screen', async ({ page }) => {
+  await openScene(page);
+  const before = await page.evaluate(() => ({
+    id: document.querySelector('#scene-mode')?.getAttribute('data-identity') ?? null,
+    persona: document.querySelector('#scene-mode')?.textContent ?? null,
+    preview: document.querySelector('#scene-preview-tag')?.hidden === false,
+    locked: document.documentElement.getAttribute('data-identity-locked'),
+  }));
+  expect(before.id, 'the default identity is not a state-driven one').not.toBe('ultron');
+  expect(before.id).not.toBe('engaged');
+  expect(before.preview, 'the default identity is not a preview of a manual choice').toBe(false);
+  expect(before.locked, 'nothing is locking the selector yet').not.toBe('true');
+  // The signals the page read, so a failure names the condition rather than the symptom.
+  const signals = await page.evaluate(async () => {
+    const response = await fetch('/scene/identity', { headers: { accept: 'application/json' } });
+    return response.ok ? (await response.json()).signals : { error: response.status };
+  });
+  expect(signals.standingOrderRunning, `no routine should be running yet: ${JSON.stringify(signals)}`).toBe(false);
+});
+
+test('A4/item 4: ULTRON appears while a standing-order routine is running, and only then', async ({ page }) => {
+  await openScene(page);
+
+  // Create a real order. `system.inspect_processes` is a read-only local capability the T-44 fixture
+  // already relies on, so this is the product's own path, not a shortcut.
+  const created = await fixture.post('/api/standing-orders', {
+    title: T44_ORDER_TITLE,
+    eventType: 'mission.completed',
+    capabilityId: 'system.inspect_processes',
+    input: {},
+    autonomyTier: 'L3',
+  });
+  expect(created.status, `the order must be created: ${JSON.stringify(created.body)}`).toBeLessThan(300);
+  const orderId = created.body?.order?.id ?? created.body?.id;
+  expect(orderId, 'the created order must have an id').toBeTruthy();
+
+  // Before it runs, it is a CONFIGURATION: enabled but never fired. ULTRON must NOT appear, because
+  // "would fire" is not "is running". This is the distinction the signals function encodes.
+  const beforeRun = await page.evaluate(async () => {
+    const response = await fetch('/scene/identity');
+    const body = await response.json();
+    return { id: body.id, running: body.signals?.standingOrderRunning, runCount: body.signals?.standingOrderCount };
+  });
+  expect(beforeRun.running, 'an order that has never run is not a running routine').toBe(false);
+  expect(beforeRun.id).not.toBe('ultron');
+
+  // Now run it through the product's own route. The route is `/invoke` - the deck's "Invoke Now"
+  // button posts to it - and I first wrote `/run` here, which does not exist. A test that posts to a
+  // route nobody implements gets a 404 and would have looked like a product failure.
+  const invoked = await fixture.post(`/api/standing-orders/${encodeURIComponent(orderId)}/invoke`, {});
+  expect([200, 201, 202], `the order must accept a run: ${JSON.stringify(invoked.body)}`).toContain(invoked.status);
+
+  // The page polls the identity route; wait for it to show ULTRON rather than sleeping a fixed time.
+  await expect
+    .poll(async () => page.evaluate(async () => {
+      const response = await fetch('/scene/identity');
+      const body = await response.json();
+      return { id: body.id, drivenBy: body.drivenBy, running: body.signals?.standingOrderRunning };
+    }), { timeout: 20_000 })
+    .toMatchObject({ id: 'ultron', drivenBy: 'standing-order-running', running: true });
+
+  // And the DOM follows: the badge says ULTRON, the accent is ultron's, and the selector is locked.
+  await expect.poll(async () => page.evaluate(async () => {
+    // Nudge the page through its own refresh path so the assertion is about the page, not about a
+    // fetch the test made.
+    await window.__apexScene.refreshIdentity?.();
+    return {
+      persona: document.querySelector('#scene-mode')?.textContent ?? null,
+      id: document.querySelector('#scene-mode')?.getAttribute('data-identity') ?? null,
+      accent: document.documentElement.getAttribute('data-accent'),
+      disabled: document.querySelector('#scene-identity')?.disabled === true,
+      preview: document.querySelector('#scene-preview-tag')?.hidden === false,
+    };
+  }), { timeout: 20_000 }).toMatchObject({ persona: 'ULTRON', id: 'ultron', accent: 'ultron', disabled: true, preview: false });
+
+  // Pause the order: the routine stops running, so ULTRON must go away.
+  const paused = await fixture.post(`/api/standing-orders/${encodeURIComponent(orderId)}/toggle`, {});
+  expect([200, 201, 202], `the order must toggle: ${JSON.stringify(paused.body)}`).toContain(paused.status);
+  await expect.poll(async () => page.evaluate(async () => {
+    const response = await fetch('/scene/identity');
+    return (await response.json()).id;
+  }), { timeout: 20_000 }).not.toBe('ultron');
+});
+
+test('A4/item 4: ENGAGED is incident-driven, and the live reading decides', async ({ page }) => {
+  await openScene(page);
+
+  // Read the SAME signals the page reads. If the machine is not in a critical condition, this spec
+  // must say so rather than manufacture one - the identity may only appear for a real incident.
+  const live = await page.evaluate(async () => {
+    const response = await fetch('/scene/identity');
+    const body = await response.json();
+    return { id: body.id, signals: body.signals };
+  });
+
+  if (live.signals?.incident === true) {
+    // The machine IS in a critical condition. Then ENGAGED must be showing, locked, and not a preview.
+    expect(live.id, 'an incident must show ENGAGED').toBe('engaged');
+    await expect.poll(async () => page.evaluate(() => document.querySelector('#scene-mode')?.textContent ?? null))
+      .toBe('ENGAGED');
+    const state = await page.evaluate(() => ({
+      accent: document.documentElement.getAttribute('data-accent'),
+      disabled: document.querySelector('#scene-identity')?.disabled === true,
+    }));
+    expect(state.accent).toBe('red');
+    expect(state.disabled).toBe(true);
+  } else {
+    // No incident. ENGAGED must NOT appear, and the reason must be stated rather than assumed.
+    expect(live.id, 'ENGAGED may not appear without an incident').not.toBe('engaged');
+    test.info().annotations.push({
+      type: 'ENGAGED-not-exercised',
+      description: `No critical incident on this machine (pressure ${live.signals?.pressureLevel}, `
+        + `${live.signals?.criticalAdvisories ?? 0} critical advisories). The ENGAGED branch was NOT exercised `
+        + 'against a live incident; only its precedence is asserted by the unit gate. This is reported, not hidden.',
+    });
+  }
+});
+
+test('A4/item 4: a manual selection shows the PREVIEW tag, and a state cannot be selected', async ({ page }) => {
+  await openScene(page);
+
+  // The selector offers only selectable personas - never a state.
+  const options = await page.evaluate(() => Array.from(document.querySelectorAll('#scene-identity option')).map((o) => o.value));
+  expect(options).not.toContain('ultron');
+  expect(options).not.toContain('engaged');
+
+  // Choose a real persona. The tag must appear, and the state must be PREVIEW.
+  await page.selectOption('#scene-identity', 'tactical');
+  await expect.poll(async () => page.evaluate(() => document.querySelector('#scene-preview-tag')?.hidden === false))
+    .toBe(true);
+  const applied = await page.evaluate(() => ({
+    persona: document.querySelector('#scene-mode')?.textContent ?? null,
+    preview: document.querySelector('#scene-preview-tag')?.hidden === false,
+    previewText: document.querySelector('#scene-preview-tag')?.textContent ?? null,
+    source: document.documentElement.getAttribute('data-identity-source'),
+  }));
+  expect(applied.persona).toBe('FRIDAY');
+  expect(applied.preview, 'a manual selection is always PREVIEW').toBe(true);
+  expect(applied.previewText).toBe('PREVIEW');
+  expect(applied.source).toMatch(/preview of a manual selection/);
+
+  // Returning to auto clears the tag: the default identity is not a preview of anything.
+  await page.selectOption('#scene-identity', '');
+  await expect.poll(async () => page.evaluate(() => document.querySelector('#scene-preview-tag')?.hidden === true))
+    .toBe(true);
+
+  // And a state-driven id smuggled straight into the route is refused, not granted.
+  const smuggled = await page.evaluate(async () => {
+    const response = await fetch('/scene/identity?selected=ultron');
+    return response.json();
+  });
+  expect(smuggled.id).not.toBe('ultron');
+  expect(smuggled.reason).toMatch(/a state, not a selectable identity/);
+});
