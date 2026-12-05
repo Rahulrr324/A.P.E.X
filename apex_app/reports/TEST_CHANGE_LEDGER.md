@@ -406,3 +406,27 @@ cheapest fix each time was one command against the running product.
 
 **Verification.** `stage-a-scene-gates` 85/85; the create -> invoke -> ULTRON -> toggle -> classic flow
 driven end to end against the T-44 fixture.
+
+### L-73 - A flag that was published but never returned
+
+**Reason.** CI `47518064637` (commit `d3208ae`) failed exactly one identity test - the one that asserts
+ULTRON LOCKS the menu - and this time the cause was in the product, not the test.
+
+`applyIdentity()` returned `{ id, persona, accent, preview }` and set
+`data-identity-locked="true"` on the document. Both callers then did
+`identitySelect.disabled = applied.locked === true`. `locked` was not in the returned object, so that
+comparison was always `=== undefined` and the selector stayed OPERABLE while the page announced it was
+locked. Every static test passed, because the attribute was correct. A state that is published but not
+consumed is exactly the class of defect this item was written to catch, and only a browser test that
+checks the CONTROL (not the attribute) could see it.
+
+**Verification.** `stage-a-scene-gates` 86/86, including a test that asserts `locked` is returned and
+that both call sites consume it.
+
+### L-74 - T-40 failed once and is NOT related to this change
+
+CI `47518064637` also failed `t40-changeset-drift-command-help.spec.mjs`. It passed in the three
+preceding runs (`47507273226`, `47510831238`, `47514607505`), nothing in this change touches the
+changeset, drift or command-reference paths, and its Node gate is 15/15 here. Recorded as an
+intermittent browser failure with no diagnosis rather than quietly re-run: if it recurs it needs its
+own investigation, and if it does not, this row is the evidence that it happened once.

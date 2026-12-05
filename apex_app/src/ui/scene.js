@@ -1169,7 +1169,18 @@ export const SCENE_CLIENT = `'use strict';
     }
     if (previewTag) previewTag.hidden = resolved.preview !== true;
     document.documentElement.style.setProperty('--accent', 'var(--' + accent + ')');
-    return { id: entry.id, persona: entry.persona, accent: accent, preview: resolved.preview === true };
+    // STAGE A TIGHTENING (item 4), found in CI 47518064637 by the assertion that ULTRON locks the
+    // selector: 'locked' was NOT in this return, so both callers evaluated applied.locked === true
+    // against undefined and never disabled the select. The attribute on <html> was always right
+    // (data-identity-locked), which is why every static test passed - the page SAID it was locked while
+    // the menu stayed operable. A flag that is published but not returned is a flag nobody consumes.
+    return {
+      id: entry.id,
+      persona: entry.persona,
+      accent: accent,
+      preview: resolved.preview === true,
+      locked: resolved.locked === true,
+    };
   }
   window.__apexScene.applyIdentity = applyIdentity;
 

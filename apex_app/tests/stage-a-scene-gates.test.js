@@ -533,6 +533,18 @@ test('ITEM 2: the area left for the modules is MEASURED, not asserted by asserti
   // The goldens row and the annotation both carry it; the row is asserted by the collected test.
 });
 
+test('ITEM 4: a locked identity actually disables the selector', () => {
+  // CI 47518064637 failed the one test that asserts ULTRON locks the menu, and the cause was real:
+  // applyIdentity() returned { id, persona, accent, preview } WITHOUT `locked`, while both callers did
+  // `identitySelect.disabled = applied.locked === true`. That comparison is always false when the
+  // property is missing, so the page published data-identity-locked="true" and left the menu operable.
+  // Every static test passed, because the ATTRIBUTE was correct - which is exactly why this is asserted
+  // on the return value of the function the page runs.
+  assert.match(SCENE_CLIENT, /locked: resolved\.locked === true/, 'applyIdentity must return the lock state it published');
+  const callers = SCENE_CLIENT.match(/identitySelect\.disabled = applied\.locked === true/g) ?? [];
+  assert.ok(callers.length >= 2, 'both the manual path and the poll must consume it');
+});
+
 test('ITEM 4: the identity spec reads the create response the route actually returns', () => {
   // CI 47514607505: three of the four identity tests passed once t48 had a real browser, and the one
   // that failed did so because it read `created.body.order.id`. The standing-order create route answers
