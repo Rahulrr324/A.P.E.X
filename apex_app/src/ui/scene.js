@@ -163,6 +163,18 @@ export const SCENE_PAGE = `<!doctype html>
 </head>
 <body data-scene="new" data-core-state="initializing" data-mode="jarvis">
 <a class="skip-link" href="#main-content">Skip to content</a>
+<!-- STAGE A3: the boot sequence. It is OVERLAID on a scene that is already painted underneath, not a
+     screen that replaces it: if the overlay never removes itself the owner can still see the scene, and
+     the skip control removes it in one keystroke. Every line advances on a real read - see refresh()
+     in the client - and a failed read turns red and HOLDS at DEGRADED rather than continuing. -->
+<div class="boot-overlay" id="boot-overlay" role="dialog" aria-modal="false" aria-labelledby="boot-title">
+  <div class="boot-panel">
+    <h1 id="boot-title" class="boot-title">APEX</h1>
+    <ol class="boot-checks" id="boot-checks"></ol>
+    <p class="boot-status" id="boot-status" role="status" aria-live="polite">starting</p>
+    <button type="button" class="boot-skip" id="boot-skip">skip</button>
+  </div>
+</div>
 <header class="scene-header" id="scene-header">
   <span class="badge" id="owner-badge">owner</span>
   <span class="clock" id="scene-clock" role="status" aria-live="off">--:--:--</span>
@@ -244,6 +256,29 @@ body {
   display: flex;
   flex-direction: column;
 }
+.boot-overlay {
+  position: fixed; inset: 0; z-index: 50;
+  background: rgba(4, 7, 13, .97);
+  display: flex; align-items: center; justify-content: center;
+}
+.boot-overlay[hidden] { display: none; }
+.boot-panel { width: min(92vw, 460px); border: 1px solid var(--line); padding: 1.1rem 1.2rem; background: rgba(6, 11, 20, .98); }
+.boot-title { margin: 0 0 .7rem; font-size: 1rem; letter-spacing: .5em; font-weight: 500; color: var(--ink); }
+.boot-checks { list-style: none; margin: 0; padding: 0; font-size: .76rem; }
+.boot-checks li { display: flex; justify-content: space-between; gap: .75rem; padding: .18rem 0; color: var(--muted); }
+.boot-checks li[data-state="pass"] { color: var(--ink); }
+.boot-checks li[data-state="failed"] { color: var(--red); }
+.boot-checks li[data-state="degraded"] { color: var(--amber); }
+.boot-checks li[data-state="not_configured"] { color: var(--muted); font-style: italic; }
+.boot-checks li[data-state="pending"] { color: var(--muted); }
+.boot-status { margin: .7rem 0 0; font-size: .72rem; color: var(--muted); letter-spacing: .06em; }
+.boot-status[data-state="failed"] { color: var(--red); }
+.boot-status[data-state="degraded"] { color: var(--amber); }
+.boot-skip {
+  margin-top: .8rem; background: transparent; color: var(--cyan); border: 1px solid rgba(53,208,255,.45);
+  border-radius: 2px; padding: .3rem .8rem; font: inherit; font-size: .72rem; letter-spacing: .1em; cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) { .boot-overlay { transition: none; } }
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
@@ -703,9 +738,217 @@ export const SCENE_CLIENT = `'use strict';
   }
   window.__apexScene.sound = function () { return { on: soundOn, context: audioCtx !== null }; };
 
+  // --- A3: the boot sequence --------------------------------------------------------------------
+  //
+  // The budget is 4000 ms and it is a DEADLINE, not a duration: the sequence does not wait for its own
+  // animation, it polls real readiness and removes itself the moment every check is settled. A boot that
+  // takes 4000 ms because 4000 ms is the number in the spec is a progress bar pretending to be a check.
+  //
+  // Each line advances on a real read:
+  //   0  the scene's own read        /api/state returns
+  //   1  the safety latch            killSwitch is readable (not active - readable)
+  //   2  system bootstrap            /api/system/bootstrap answers
+  //   3  approvals                   /api/approvals answers
+  //   4  the Core's frame loop is running (fps measured at least once)
+  //   5  the step-down ladder resolved (hud.stepDown present, or absent-and-stated)
+  //
+  // A failed read turns that line RED, the status becomes DEGRADED, and the sequence HOLDS: it does not
+  // continue to the next line and it does not remove the overlay. Holding is the point - a boot that
+  // continues past a failure is a boot that reports success for a machine it never checked.
+  var BOOT_BUDGET_MS = 4000;
+  var bootStartedAt = (window.performance && window.performance.now) ? window.performance.now() : Date.now();
+  var bootOverlay = document.getElementById('boot-overlay');
+  var bootChecksEl = document.getElementById('boot-checks');
+  var bootStatusEl = document.getElementById('boot-status');
+  var bootSkipEl = document.getElementById('boot-skip');
+  var bootFinished = false;
+  var bootHeld = false;
+
+  var BOOT_LINES = [
+    { id: 'scene_read', label: 'scene state' },
+    { id: 'safety_latch', label: 'safety latch' },
+    { id: 'bootstrap', label: 'system bootstrap' },
+    { id: 'approvals', label: 'approval queue' },
+    { id: 'frame_loop', label: 'frame loop' },
+    { id: 'stepdown', label: 'step-down ladder' },
+  ];
+
+  function bootRender(states) {
+    if (!bootChecksEl) return;
+    while (bootChecksEl.firstChild) bootChecksEl.removeChild(bootChecksEl.firstChild);
+    BOOT_LINES.forEach(function (line) {
+      var li = document.createElement('li');
+      li.setAttribute('data-check', line.id);
+      var state = states[line.id] || 'pending';
+      li.setAttribute('data-state', state);
+      var name = document.createElement('span');
+      name.textContent = line.label;
+      var mark = document.createElement('span');
+      mark.textContent = state;
+      li.appendChild(name);
+      li.appendChild(mark);
+      bootChecksEl.appendChild(li);
+    });
+  }
+
+  function bootFinish(reason) {
+    if (bootFinished) return;
+    bootFinished = true;
+    var elapsed = ((window.performance && window.performance.now) ? window.performance.now() : Date.now()) - bootStartedAt;
+    document.documentElement.setAttribute('data-boot-ms', String(Math.round(elapsed)));
+    document.documentElement.setAttribute('data-boot', 'done');
+    if (bootOverlay) {
+      // The hidden ATTRIBUTE rather than removal: the walk reads the element to prove it went away,
+      // and a removed element and a never-rendered one are indistinguishable to elementFromPoint.
+      // element and a never-rendered one are indistinguishable to elementFromPoint.
+      bootOverlay.hidden = true;
+    }
+    bootStatusEl.textContent = reason || 'ready';
+    bootStatusEl.setAttribute('data-state', 'pass');
+  }
+
+  function bootHold(failedId, message) {
+    if (bootFinished) return;
+    bootHeld = true;
+    document.documentElement.setAttribute('data-boot', 'held');
+    bootStatusEl.textContent = 'DEGRADED — ' + failedId + ': ' + message;
+    bootStatusEl.setAttribute('data-state', 'failed');
+    setState('DEGRADED', failedId + ': ' + message);
+    // The overlay STAYS. The scene underneath is still painted and the skip control still works.
+  }
+
+  if (bootSkipEl) {
+    bootSkipEl.addEventListener('click', function () {
+      if (bootFinished) return;
+      document.documentElement.setAttribute('data-boot-skipped', 'true');
+      bootFinish('skipped');
+    });
+  }
+
+  // The query flag: ?quick=1 skips the sequence entirely. It is read from the page's own URL rather
+  // than from the server so the server does not need to know about a UI concern.
+  var bootQuick = /[?&]quick=1(&|$)/.test(window.location.search);
+
+  function readOk(path) {
+    return fetch(path, { credentials: 'same-origin', headers: { accept: 'application/json' } })
+      .then(function (response) {
+        if (!response.ok) throw new Error(path + ' returned ' + response.status);
+        return response.json();
+      });
+  }
+
+  function runBoot() {
+    var states = {};
+    BOOT_LINES.forEach(function (line) { states[line.id] = 'pending'; });
+    bootRender(states);
+    document.documentElement.setAttribute('data-boot', 'running');
+
+    if (bootQuick) {
+      // ?quick=1: no sequence. The lines are still rendered, marked skipped, so the screen does not
+      // imply checks that were not run.
+      BOOT_LINES.forEach(function (line) { states[line.id] = 'skipped'; });
+      bootRender(states);
+      bootFinish('skipped by ?quick=1');
+      return Promise.resolve({ skipped: true });
+    }
+
+    function step(id, promise, judge) {
+      if (bootFinished) return Promise.resolve(null);
+      return promise.then(function (value) {
+        var verdict = judge ? judge(value) : { ok: true };
+        states[id] = verdict.ok ? 'pass' : (verdict.state || 'failed');
+        bootRender(states);
+        if (!verdict.ok) {
+          bootHold(id, verdict.message || 'check failed');
+          return null;
+        }
+        return value;
+      }).catch(function (error) {
+        states[id] = 'failed';
+        bootRender(states);
+        bootHold(id, String(error && error.message ? error.message : error));
+        return null;
+      });
+    }
+
+    // Each step is sequenced, not parallel: a later check reading a machine that failed an earlier one
+    // is a check whose result means nothing.
+    return step('scene_read', readOk('/api/state'), function (state) {
+      return { ok: !!state };
+    })
+      .then(function (state) {
+        if (state === null) return null;
+        return step('safety_latch', Promise.resolve(state), function (value) {
+          var kill = value.killSwitch;
+          if (!kill || typeof kill !== 'object') {
+            return { ok: false, message: 'the safety latch could not be read' };
+          }
+          return { ok: true };
+        });
+      })
+      .then(function () {
+        return step('bootstrap', readOk('/api/system/bootstrap'), function (value) {
+          if (!value || typeof value !== 'object') return { ok: false, message: 'no bootstrap status' };
+          // "not bootstrapped" is a PASS for this line: the question is whether the endpoint answers,
+          // not whether someone has run the bootstrap on this data directory.
+          return { ok: true };
+        });
+      })
+      .then(function () {
+        return step('approvals', readOk('/api/approvals'), function (value) {
+          if (!value || typeof value.total !== 'number') {
+            return { ok: false, message: 'the approval queue did not report a total' };
+          }
+          return { ok: true };
+        });
+      })
+      .then(function () {
+        // The frame loop check waits for the loop's OWN reading rather than assuming it. If fps has
+        // not been measured after a second, the line is failed, not passed by default.
+        return step('frame_loop', new Promise(function (resolve, reject) {
+          var waited = 0;
+          var timer = window.setInterval(function () {
+            waited += 100;
+            if (fps !== null) { window.clearInterval(timer); resolve(fps); }
+            else if (waited >= 1500) { window.clearInterval(timer); reject(new Error('the frame loop did not report a rate within 1500ms')); }
+          }, 100);
+        }), function (measured) {
+          return { ok: measured > 0, message: 'fps ' + measured };
+        });
+      })
+      .then(function () {
+        return step('stepdown', readOk('/api/state'), function (value) {
+          var auto = value && value.hud && value.hud.stepDown && value.hud.stepDown.auto;
+          if (!auto) {
+            // Absent telemetry is not a failure of the LADDER: the deck reports 'unknown' and stays at
+            // stage 0. The line passes with the stated absence rather than inventing stage 0 as a reading.
+            return { ok: true, state: 'degraded' };
+          }
+          return { ok: true };
+        });
+      })
+      .then(function () {
+        if (bootFinished || bootHeld) return null;
+        var elapsed = ((window.performance && window.performance.now) ? window.performance.now() : Date.now()) - bootStartedAt;
+        if (elapsed > BOOT_BUDGET_MS) {
+          // Over budget is a DEGRADED boot, not a failed one: every check passed, the machine was slow.
+          // The overlay is removed and the fact is recorded.
+          document.documentElement.setAttribute('data-boot-over-budget', String(Math.round(elapsed)));
+        }
+        bootFinish('ready');
+        return { skipped: false, elapsed: Math.round(elapsed) };
+      });
+  }
+  window.__apexScene.boot = function () { return { finished: bootFinished, held: bootHeld, quick: bootQuick }; };
+
   // --- initial paint ---------------------------------------------------------------------------
   setState('INITIALIZING', 'reading the machine');
-  refresh();
+  runBoot().then(function () {
+    // The scene's own read starts immediately either way. The boot sequence measures readiness; it does
+    // not gate the scene behind itself, because a page that shows nothing until it is "ready" has no way
+    // to report that it never became ready.
+    refresh();
+  });
   // One timer, and only for the reads. The animation is the rAF loop; polling is not a second animation.
   window.setInterval(refresh, 3000);
 

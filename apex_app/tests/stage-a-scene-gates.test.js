@@ -313,9 +313,14 @@ test('A2: the state word is DERIVED from real reads, not left at its initial val
 });
 
 test('A2 BROKEN FIXTURE: the state word is never IDLE on a failed read', () => {
-  // Proof the DEGRADED branch is load-bearing: strip it and the client no longer satisfies the gate.
-  const doctored = SCENE_CLIENT.replace(/setState\('DEGRADED'[^;]*;/, '');
-  assert.doesNotMatch(doctored, /setState\('DEGRADED'/);
+  // This fixture was WRONG when first written: it stripped ONE `setState('DEGRADED'` call and asserted
+  // none remained - but there are two (the failed-read branch and the boot hold), so the doctored copy
+  // still matched and the assertion failed against a correct client. A broken fixture that does not
+  // break the thing is not proof of anything. It now strips ALL of them, which is the only version of
+  // this that demonstrates the gate depends on them.
+  const doctored = SCENE_CLIENT.replace(/setState\('DEGRADED'[^;]*;/g, '');
+  assert.doesNotMatch(doctored, /setState\('DEGRADED'/, 'with every DEGRADED call removed the gate must not match');
+  assert.match(SCENE_CLIENT, /setState\('DEGRADED'/, 'and the real client must still have them');
 });
 
 test('A2: the progress arc is bound to real work or explicitly n/a', () => {
@@ -324,6 +329,85 @@ test('A2: the progress arc is bound to real work or explicitly n/a', () => {
   assert.match(SCENE_CLIENT, /closedApprovals \/ seenApprovals/, 'progress is a ratio of real work');
   assert.match(SCENE_CLIENT, /seenApprovals > 0 \?/);
   assert.match(SCENE_CLIENT, /no approvals observed yet/, 'an empty arc states why');
+});
+
+// ---------------------------------------------------------------------------------------------
+// A3 - boot: a deadline that advances on real checks, and a failure that holds.
+// ---------------------------------------------------------------------------------------------
+test('A3: the boot budget is 4000ms and it is a deadline, not a duration', () => {
+  assert.match(SCENE_CLIENT, /BOOT_BUDGET_MS = 4000/);
+  // A deadline is only a deadline if exceeding it is RECORDED. A boot that silently overruns and
+  // reports "ready" is a boot whose budget is decoration.
+  assert.match(SCENE_CLIENT, /data-boot-over-budget/);
+});
+
+test('A3: every boot line advances on a REAL read, named one by one', () => {
+  // The lines, and the endpoint each one reads. If a line is ever added without a read behind it, this
+  // test is where that shows up.
+  const required = [
+    ['scene_read', "/api/state"],
+    ['bootstrap_bootstrap', "/api/system/bootstrap"],
+    ['approvals', "/api/approvals"],
+  ];
+  assert.match(SCENE_CLIENT, /BOOT_LINES = \[/);
+  for (const id of ['scene_read', 'safety_latch', 'bootstrap', 'approvals', 'frame_loop', 'stepdown']) {
+    assert.match(SCENE_CLIENT, new RegExp(`id: '${id}'`), `boot line ${id} must exist`);
+  }
+  for (const [, endpoint] of required) {
+    assert.ok(SCENE_CLIENT.includes(endpoint), `boot must read ${endpoint}`);
+  }
+  // The frame-loop line waits for the loop's OWN measurement rather than assuming one.
+  assert.match(SCENE_CLIENT, /if \(fps !== null\)/);
+});
+
+test('A3 BROKEN FIXTURE: a boot that continues past a failure would be caught', () => {
+  // Same defect as the A2 fixture above, caught the same way: 'check failed' is only the FALLBACK
+  // message. The load-bearing thing is the call, in both branches - the judged-failure branch and the
+  // thrown-error branch. A hold that only covers one of them lets a thrown read continue the boot.
+  const holdCalls = (SCENE_CLIENT.match(/bootHold\(id,/g) || []).length;
+  assert.equal(holdCalls, 2, 'a failure must hold in BOTH the judged and the thrown path');
+  const doctored = SCENE_CLIENT.replace(/bootHold\(id,[^;]*;/g, '');
+  assert.doesNotMatch(doctored, /bootHold\(id,/, 'with every hold removed, nothing must remain to hold the boot');
+});
+
+test('A3: a failed check turns RED and HOLDS at DEGRADED - it does not continue', () => {
+  assert.match(SCENE_CLIENT, /bootStatusEl\.setAttribute\('data-state', 'failed'\)/);
+  assert.match(SCENE_CLIENT, /setState\('DEGRADED'/, 'a held boot must show DEGRADED on the Core itself');
+  // The overlay must stay. The way to prove it stays is that nothing in the failure path touches it.
+  const holdBlock = SCENE_CLIENT.slice(SCENE_CLIENT.indexOf('function bootHold'), SCENE_CLIENT.indexOf('if (bootSkipEl)'));
+  assert.doesNotMatch(holdBlock, /bootOverlay\.hidden/, 'the hold path must not dismiss the overlay');
+  assert.match(SCENE_CSS, /\.boot-checks li\[data-state="failed"\] \{ color: var\(--red\)/);
+});
+
+test('A3: the sequence is skippable by control and by ?quick=1', () => {
+  assert.match(SCENE_PAGE, /id="boot-skip"/, 'a skip control must exist');
+  assert.match(SCENE_CLIENT, /addEventListener\('click', function \(\) \{\s*if \(bootFinished\) return;\s*document\.documentElement\.setAttribute\('data-boot-skipped'/);
+  assert.match(SCENE_CLIENT, /\[\?&\]quick=1\(&\|\$\)/, '?quick=1 must be recognised');
+  // Skipping is RECORDED, not silent, and the lines are marked skipped rather than left to imply checks.
+  assert.match(SCENE_CLIENT, /states\[line\.id\] = 'skipped'/);
+});
+
+test('A3: the overlay is overlaid, not a replacement, and the scene is painted underneath', () => {
+  // The overlay comes FIRST in the document and covers the scene that is already painted underneath it.
+  // This assertion was originally written the other way round and failed against a correct page: the
+  // order in the SOURCE is not what makes an overlay an overlay, the `position: fixed` in the CSS is.
+  // What the source order does buy is that the scene, the skip link and the command line are all parsed
+  // before the overlay can trap an early focus, so the page is never briefly empty.
+  const overlayAt = SCENE_PAGE.indexOf('id="boot-overlay"');
+  const mainAt = SCENE_PAGE.indexOf('id="main-content"');
+  assert.ok(overlayAt > 0 && mainAt > 0, 'both the overlay and the scene must be in the document');
+  assert.ok(overlayAt < mainAt, 'the overlay is parsed first so the scene is never briefly absent');
+  assert.match(SCENE_CSS, /\.boot-overlay \{[^}]*position: fixed;[^}]*inset: 0;/);
+  assert.match(SCENE_CSS, /\.boot-overlay\[hidden\] \{ display: none; \}/);
+});
+
+test('A3: "not bootstrapped" is a pass for the bootstrap LINE, and the line says so', () => {
+  // The distinction this protects: the boot line asks whether the endpoint answers, not whether someone
+  // has run the bootstrap on this data directory. A fresh data directory is a normal state, and a boot
+  // that treats it as a failure would refuse to start on every new machine.
+  const block = SCENE_CLIENT.slice(SCENE_CLIENT.indexOf("step('bootstrap'"), SCENE_CLIENT.indexOf("step('approvals'"));
+  assert.match(block, /return \{ ok: true \}/);
+  assert.match(SCENE_CLIENT, /not bootstrapped/);
 });
 
 test('A2/A1: the served stylesheet declares no overflow clamp on html or body', () => {
