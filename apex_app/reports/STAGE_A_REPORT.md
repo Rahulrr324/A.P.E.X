@@ -1,11 +1,15 @@
 # STAGE A — the scene: report and mandatory stop
 
-- **Head at the time of writing:** `978e6d7` on `arena/c4691a2f-a-p-e-x`
-- **Last CI-verified head:** `3c9a1b6` — run `47487294315`, **success**. `978e6d7` untracks the
-  measurements file and adds one test; its run is listed at the end of this report.
+- **Head at the time of writing:** `9dc70cd` on `arena/c4691a2f-a-p-e-x`
+- **CI:** run `47490810493` at `9dc70cd` — **success**. Every measured number in this report is read from
+  that run's annotation.
+- **Note on `978e6d7`:** its CI run was **cancelled** (superseded by the next push, which is how the
+  workflow's concurrency group behaves). It is not a failure and it is not a pass; `9dc70cd` contains all
+  of its changes and is the run this report cites.
 - **Stage A sub-steps committed:** A1, A1-phone, A2, A3, A4, A5, A6, plus four fix commits. Each is a
   separate commit, and each was pushed before the next began.
 - **Tests:** `npm test` **4629 tests / 4629 pass / 0 fail / 2 skipped**. `npm run test:syntax` **45/45**.
+- **These numbers are from `9dc70cd`**, the last commit that changes code or tests.
 
 ---
 
@@ -31,12 +35,12 @@ annotation for a named commit, or (b) a unit-test result reproducible here. Wher
 measured, the line says **NOT DELIVERED** or **NOT MEASURED** in those words. There is no "looks like",
 no "matches the reference", and no "should work".
 
-**60 fps is UNVERIFIED on owner hardware.** The measured range here is 57–61 fps, on CI runners, in a
+**60 fps is UNVERIFIED on owner hardware.** The measured range here is 59–61 fps, on CI runners, in a
 headless Chromium. That is a measurement of a CI runner, not of the owner's machine.
 
 ---
 
-## 3. Measured results — CI run `47487294315` at `3c9a1b6`
+## 3. Measured results — CI run `47490810493` at `9dc70cd`
 
 | Gate | desktop 1600×900 | laptop 1280×720 | phone 390×844 | Threshold |
 | --- | --- | --- | --- | --- |
@@ -44,14 +48,15 @@ headless Chromium. That is a measurement of a CI runner, not of the owner's mach
 | Core area ratio vs largest other box | **3.938** | **3.175** | **1.901** | ≥ 1.0 |
 | Header height | **48 px** | **48 px** | **44 px** | ≤48 desktop / ≤44 phone |
 | Interactive elements | **5** | **5** | **8** | ≤15 (≤12 in rail) |
-| Frame rate | **57 fps** | **57 fps** | **59 fps** | ≥40 measured |
+| Frame rate | **59 fps** | **61 fps** | **60 fps** | ≥40 measured |
 | State word | **IDLE** | **IDLE** | **IDLE** | one of the seven |
 
 Supporting, from the same annotation:
 
 - **`provenance 9/9 checks ok`** — the measurements file was written by the walk, from this run, and
   every scene gate row carries a verdict.
-- **`3 viewport images, 202513 bytes, manifest + one contact sheet`** — the `stage-a-review` artifact.
+- **`3 viewport images, 202575 bytes, manifest + one contact sheet`** — the `stage-a-review` artifact
+  (135,357 B compressed).
 - **`gates 138/138 passed`** on the T-46 deck suite, which still gates the old deck unchanged.
 
 ### 3.1 Gates whose measured value is within 10 % of its threshold
@@ -176,7 +181,7 @@ stated for a future image comparison and reported as unmeasured rather than omit
 | A2 ~20-block arc bound to real progress or n/a | **PASS** | 20 blocks; `closed/seen` or n/a with reason |
 | A2 seven state words | **PASS** | `STATE_WORDS`; IDLE measured |
 | A2 one rAF loop | **PASS** | one arming site, asserted |
-| A2 fps measured | **PASS** | 57 / 57 / 59 |
+| A2 fps measured | **PASS** | 59 / 61 / 60 |
 | A2 5-stage step-down | **PASS** | shipped ladder imported, not copied |
 | A2 reduced motion | **PASS** | `prefers-reduced-motion` + paused rotation |
 | A2 output-only sound, off, mute control | **PASS** | `aria-pressed="false"`, one AudioContext, no capture |
@@ -198,7 +203,7 @@ stated for a future image comparison and reported as unmeasured rather than omit
 | A6 seeded RNG | **PASS** | mulberry32, `0x5eed`, one constant |
 | A6 in-browser pixel diff | **NOT DELIVERED** | no rasteriser; geometry diff instead |
 | A6 stated tolerance | **PASS** | 2.0 / 0.02 / 0.05, with a note |
-| A6 review artifact | **PASS (NOT VIEWED)** | `stage-a-review`, 202,513 B, 3 images + manifest + contact sheet |
+| A6 review artifact | **PASS (NOT VIEWED)** | `stage-a-review`, 202,575 B, 3 images + manifest + contact sheet |
 | A6 measurements file | **PASS** | generated per run; now untracked, artifact only |
 | **L-19 restored to a live gate** | **PASS** | live `gate()` on the scene via `evaluatePanels` (L-34) |
 
@@ -211,7 +216,7 @@ stated for a future image comparison and reported as unmeasured rather than omit
 | **A6 in-browser pixel diff** | No rasteriser in this harness. A geometry diff runs as a gate instead, and the row states `pixelComparison: NOT MEASURED - no rasteriser in this harness`. Calling the geometry comparison a pixel diff would be a false claim. |
 | **A3 elapsed boot time (≤4000 ms)** | The deadline is enforced and recorded in `data-boot-over-budget`, but no assertion reads an elapsed duration and no annotation publishes one. **The budget is verified as a rule, not as a measured time.** |
 | **A4 identity behaviour in a browser** | The `t47` walk does not assert the identity accent, the PREVIEW tag, or the lockdown-disabled selector against a rendered page. Those are static assertions on served CSS and client text. |
-| **60 fps on owner hardware** | Measured 57–61 fps on CI runners, headless. That is a fact about a runner. **60 fps remains UNVERIFIED** until run on the owner's machine. |
+| **60 fps on owner hardware** | Measured 59–61 fps on CI runners, headless. That is a fact about a runner. **60 fps remains UNVERIFIED** until run on the owner's machine. |
 | **Screenshots viewed** | The review set exists and is uploaded. **It was NOT VIEWED.** |
 | **Windows / macOS** | Nothing was run on either. |
 | **Cutover (deleting the old deck)** | Deliberately not done. The charter says cut over only when the new scene passes every enforced gate, and that is an owner decision at this stop. Both scenes are live: `/` is the deck, `/scene` is the new one. |
@@ -220,11 +225,11 @@ stated for a future image comparison and reported as unmeasured rather than omit
 
 ## 7. The review set
 
-Produced by the walk, uploaded by CI as **`stage-a-review`** from run `47487294315`:
+Produced by the walk, uploaded by CI as **`stage-a-review`** from run `47490810493`:
 
 - **3 viewport images** (desktop 1600×900, laptop 1280×720, phone 390×844), JPEG quality ≈70.
 - **1 `manifest.json`**, and **1 contact sheet** (viewport × identity).
-- **202,513 bytes total**, within the 2.5 MB cap.
+- **202,575 bytes total**, within the 2.5 MB cap.
 - **NOT VIEWED.** No human or model in this environment opened these images. They are listed so the owner
   can open them; they are not evidence that anything looks correct.
 
