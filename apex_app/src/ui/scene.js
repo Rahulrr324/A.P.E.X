@@ -416,7 +416,23 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
   .scene-rail.right { grid-area: right; }
   .scene-core-region { grid-area: core; }
   .core-stage { width: min(46vh, 56vw); height: min(46vh, 56vw); }
-  .module-body { max-height: 22vh; }
+
+  /* A2/A5 PHONE RAILS: side by side, not stacked.
+     Measured CI failure that this fixes: phone core area ratio 0.535 < 1.0 against "<aside>".
+     The Core is 218px on a 390px viewport (47,699px2). A rail is 374px wide, so ANY aside taller than
+     127.5px beats the Core on area - and a stacked module with a 22vh body measured ~206px, i.e. 1.9x
+     over. Stacking cannot work at this width; the fix is geometric, not a threshold change.
+     Two rails at 50% each put every aside at ~187px wide, so a 120px module is 22,440px2 and the Core
+     stays the largest painted box by a wide margin. The bodies also get shorter, because a 90px panel
+     on a phone shows 2-3 rows and scrolls - which the F-02 rule allows because it is a real scroller. */
+  .scene-main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+    grid-template-areas: 'core core' 'left right' !important;
+    gap: .4rem;
+  }
+  .scene-rail { min-width: 0; }
+  .module h2 { font-size: .6rem; letter-spacing: .12em; margin-bottom: .25rem; }
+  .module-body { max-height: 84px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

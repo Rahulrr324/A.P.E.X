@@ -334,6 +334,49 @@ test('A2: the progress arc is bound to real work or explicitly n/a', () => {
 // ---------------------------------------------------------------------------------------------
 // A3 - boot: a deadline that advances on real checks, and a failure that holds.
 // ---------------------------------------------------------------------------------------------
+test('A2/A3 SOURCE GUARD: no backtick may appear inside the served templates', () => {
+  // This is not a style rule. SCENE_PAGE, SCENE_CSS and SCENE_CLIENT are template literals, so a single
+  // backtick inside their text ends the literal early and the module stops parsing - which it did, three
+  // times, on a comment that quoted `?quick=1`, on one that quoted `unknown`, and on one that quoted a CI
+  // message. Each time the failure surfaced as a SyntaxError in an unrelated test file. The guard is here
+  // because the mistake is invisible in a diff and the error message points at the wrong place.
+  const source = readFileSync(join(appRoot, 'src', 'ui', 'scene.js'), 'utf8');
+  for (const name of ['SCENE_PAGE', 'SCENE_CSS', 'SCENE_CLIENT']) {
+    const start = source.indexOf(`export const ${name} = \``);
+    assert.ok(start > 0, `${name} must exist`);
+    const body = source.slice(start + `export const ${name} = \``.length);
+    const end = body.indexOf('\n`;');
+    assert.ok(end > 0, `${name} must be terminated`);
+    const text = body.slice(0, end);
+    const stray = text.split('\n').findIndex((line) => line.includes('`'));
+    assert.equal(stray, -1, `${name} contains a backtick at line ${stray + 1} of the template: ${(text.split('\n')[stray] ?? '').trim().slice(0, 100)}`);
+  }
+});
+
+test('A1 PHONE: the phone layout makes the Core the largest painted box (regression: ratio 0.535)', () => {
+  // CI measured `phone: core area ratio 0.535 < 1.0 against "<aside>"` on the A2 commit. The cause was
+  // geometric and is worth encoding as arithmetic so it cannot come back by a stylesheet edit that
+  // "looks fine": on a 390px viewport the Core is min(46vh,56vw) = 218px, area 47,699px2. A rail is
+  // 374px wide if it spans the full content width, so ANY stacked aside taller than 127.5px is bigger
+  // than the Core. A 22vh module body measured ~206px - 1.9x over the limit.
+  const W = 390, H = 844, pad = 8, gap = 6.4;
+  const core = Math.min(H * 0.46, W * 0.56);
+  const stackedRail = W - pad * 2;
+  const stackedAside = H * 0.22 + 20 + 17; // 22vh body + heading + padding, as measured
+  assert.ok(
+    core * core / (stackedRail * stackedAside) < 1,
+    'the arithmetic must reproduce the CI failure, or this test is not testing the thing that broke',
+  );
+  // The fix: the two rails sit side by side at half width each, with 84px bodies.
+  const sideRail = (W - pad * 2 - gap) / 2;
+  const sideAside = 84 + 17 + 20;
+  const ratio = core * core / (sideRail * sideAside);
+  assert.ok(ratio > 1.5, `the phone layout must clear the gate with margin, got ${ratio.toFixed(2)}`);
+  // And the served stylesheet must actually declare that shape.
+  assert.match(SCENE_CSS, /grid-template-areas: 'core core' 'left right'/);
+  assert.match(SCENE_CSS, /\.module-body \{ max-height: 84px; \}/);
+});
+
 test('A3: the boot budget is 4000ms and it is a deadline, not a duration', () => {
   assert.match(SCENE_CLIENT, /BOOT_BUDGET_MS = 4000/);
   // A deadline is only a deadline if exceeding it is RECORDED. A boot that silently overruns and
