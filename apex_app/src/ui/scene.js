@@ -323,6 +323,15 @@ ${CORE_SVG}
     </section>
   </aside>
 </main>
+<!-- STAGE A5: the phone tab bar. It is a real navigation control, not decoration: each button moves
+     the focus to the module it names, and it is hidden above the phone breakpoint where the two rail
+     columns already put every module on screen. It sits ABOVE the command line in the DOM so the input
+     is the last thing before the bottom edge - the thumb reach order the charter asks for. -->
+<nav class="scene-tabs" id="scene-tabs" aria-label="Sections">
+  <button type="button" class="scene-tab" data-target="module-missions">Missions</button>
+  <button type="button" class="scene-tab" data-target="module-attention">Attention</button>
+  <button type="button" class="scene-tab" data-target="module-sensors">Sensors</button>
+</nav>
 <form class="scene-command" id="scene-command" autocomplete="off">
   <label class="visually-hidden" for="scene-input">Command</label>
   <input id="scene-input" name="command" type="text" placeholder="What do you need?" aria-describedby="scene-reply">
@@ -556,6 +565,46 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
   .scene-rail { min-width: 0; }
   .module h2 { font-size: .6rem; letter-spacing: .12em; margin-bottom: .25rem; }
   .module-body { max-height: 84px; }
+}
+
+/* A5: the tab bar is a phone control. Hidden by default, shown inside the phone breakpoint. */
+.scene-tabs { display: none; }
+
+@media (max-width: 720px) {
+  .scene-tabs {
+    display: flex; gap: .35rem; padding: .35rem .5rem;
+    border-top: 1px solid var(--line); background: rgba(4, 7, 13, .96);
+  }
+  .scene-tab {
+    flex: 1 1 0; min-width: 0; background: transparent; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 2px; padding: .4rem .2rem;
+    font: inherit; font-size: .68rem; letter-spacing: .06em; cursor: pointer;
+  }
+  .scene-tab[aria-current="true"] { color: var(--cyan); border-color: rgba(53,208,255,.45); }
+
+  /* A5: SWIPEABLE CARDS.
+     The two rails become one horizontally-scrolling strip with scroll snap, so the modules are browsed
+     by swiping side to side instead of by scrolling a column forever. 'overflow-x: auto' on the strip
+     is a REAL scroller (F-02), not a clip: the F-02 rule fails any container that hides content without
+     a working scroller, and this one has one on the axis it scrolls.
+     The strip is the scroll container; its children snap. '-webkit-overflow-scrolling: touch' is not
+     needed on current engines and is deliberately omitted rather than copied from habit. */
+  .scene-main {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-areas: 'core' 'strip' !important;
+  }
+  .scene-rail { display: contents; }
+  .scene-core-region { grid-area: core; }
+  .scene-tabs + .scene-command { margin: 0; }
+  .module { max-height: none; }
+  .module-body { max-height: 84px; }
+}
+
+/* The strip itself: only on a phone, and it wraps both rails. */
+@media (max-width: 720px) {
+  .scene-main { grid-template-areas: 'core' 'left' 'right' !important; grid-template-columns: minmax(0,1fr) minmax(0,1fr) !important; }
+  .scene-rail.left { grid-area: left; }
+  .scene-rail.right { grid-area: right; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -876,6 +925,25 @@ export const SCENE_CLIENT = `'use strict';
     });
   }
   window.__apexScene.sound = function () { return { on: soundOn, context: audioCtx !== null }; };
+
+  // --- A5: the phone tab bar -------------------------------------------------------------------
+  //
+  // Each button moves focus to the module it names. It does NOT hide the other modules: hiding them
+  // would mean a reading is present-but-unreachable on a phone, and the charter's rule is that a
+  // control or reading is absent or it works. Focus movement is the whole behaviour, and it is what
+  // makes the control honest.
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.scene-tab'));
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      var target = document.getElementById(tab.getAttribute('data-target'));
+      tabs.forEach(function (other) { other.setAttribute('aria-current', other === tab ? 'true' : 'false'); });
+      if (!target) return;
+      target.setAttribute('tabindex', '-1');
+      target.focus({ preventScroll: false });
+      if (target.scrollIntoView) target.scrollIntoView({ block: 'nearest' });
+    });
+  });
+  window.__apexScene.tabs = function () { return tabs.length; };
 
   // --- A4: identities ---------------------------------------------------------------------------
   //

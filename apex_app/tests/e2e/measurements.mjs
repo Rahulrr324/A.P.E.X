@@ -180,6 +180,22 @@ const SCENE_ROWS = [
     },
   },
   {
+    // STAGE A6: the golden. It is reported as geometry, and the pixel figures are reported as unmeasured
+    // rather than omitted - an absent pixel line would let a reader assume it passed.
+    name: 'scene_golden_geometry',
+    threshold: 'geometry matches the frozen-clock, seeded snapshot within the stated tolerance',
+    selector: 'SVG ring transforms vs src/ui/goldens.js',
+    read: (row) => {
+      const v = row.sceneGolden;
+      if (!v) return undefined;
+      return {
+        value: `${v.ringsCompared ?? 0} ring(s), seed ${v.seed}`,
+        ok: v.ok === true,
+        detail: v.ok ? `${v.kind}; pixel comparison ${v.pixelComparison}` : (v.differences ?? []).join('; '),
+      };
+    },
+  },
+  {
     name: 'scene_state_word',
     threshold: 'one of the seven',
     selector: '#core-word',

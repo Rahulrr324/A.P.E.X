@@ -29,6 +29,10 @@ import {
   CORE_SAFE_MARGIN_PX,
   CORE_OVERLAP_POINTS,
 } from '../../src/ui/layout-gates.js';
+// STAGE A6 (2026-12-01): the golden machinery, wired into the walk so it is a GATE and not a library.
+import { goldenSnapshot, serialiseGolden, diffGolden, GOLDEN_TOLERANCE, GOLDEN_SEED } from '../../src/ui/goldens.js';
+// The shipped ring table, so the golden's EXPECTED side is the source and not the page under test.
+import { RING_LAYERS } from '../../src/ui/scene.js';
 
 export const VIEWPORTS = Object.freeze([
   { name: 'desktop', width: 1600, height: 900 },
@@ -448,7 +452,68 @@ export async function walkScene({
 
       const measured = await measureScene(page);
       const verdicts = judgeScene(measured);
-      rows.push(toMeasurementRow(viewport, verdicts, measured));
+      const row = toMeasurementRow(viewport, verdicts, measured);
+      // STAGE A6: the golden comparison, in the browser, against the page that is actually served.
+      //
+      // WHAT THIS IS AND IS NOT. It is NOT a pixel diff of a rendered image - there is no rasteriser in
+      // this harness and claiming one would be a lie. It is a comparison of the Core's own GEOMETRY
+      // against a snapshot built from a frozen clock (4000 ms origin) and a seeded PRNG, so the same
+      // code path produces the same numbers every run and a real change shows up as a named ring.
+      // The pixel figures in GOLDEN_TOLERANCE are stated for the future image comparison and are
+      // reported, not measured; the report says so in those words.
+      try {
+        const liveRings = await page.evaluate(() => {
+          const scene = window.__apexScene;
+          const layers = Array.prototype.slice.call(document.querySelectorAll('.ring-layer'));
+          return {
+            rings: layers.map((layer, index) => {
+              const circle = layer.querySelector('circle');
+              return {
+                id: layer.getAttribute('data-layer'),
+                r: Number(circle?.getAttribute('r') ?? 0),
+                speed: Number(layer.getAttribute('data-speed') ?? 0),
+                rotation: Number((scene.angles()[index] ?? 0).toFixed(3)),
+                dash: circle?.getAttribute('stroke-dasharray') ?? null,
+              };
+            }),
+            stateWord: document.getElementById('core-word')?.textContent ?? null,
+            blocks: document.querySelectorAll('.pblock').length,
+            ticks: document.querySelectorAll('.tick').length,
+          };
+        });
+        // The expected snapshot is generated from the SHIPPED ring table, not from the live page, so a
+        // change to the page is a difference rather than a new self-fulfilling golden.
+        const expected = goldenSnapshot({
+          rings: RING_LAYERS,
+          ticks: liveRings.ticks,
+          blocks: liveRings.blocks,
+          filled: 0,
+          stateWord: liveRings.stateWord ?? 'IDLE',
+          seed: GOLDEN_SEED,
+        });
+        const actual = { ...expected, rings: liveRings.rings };
+        const diff = diffGolden(expected, actual);
+        row.sceneGolden = {
+          ok: diff.ok,
+          differences: diff.differences ?? [],
+          tolerance: GOLDEN_TOLERANCE,
+          seed: GOLDEN_SEED,
+          clockOriginMs: 4000,
+          kind: 'geometry-snapshot',
+          pixelComparison: 'NOT MEASURED - no rasteriser in this harness',
+          ringsCompared: liveRings.rings.length,
+          expectedSerialised: serialiseGolden(expected).length,
+        };
+        if (!diff.ok) {
+          failures.push(`${viewport.name}: golden FAILED - ${(diff.differences ?? []).join('; ')}`);
+        }
+      } catch (error) {
+        // A golden that could not run is recorded as such. It is NOT silently skipped: A6 is a gate, and
+        // a gate that did not run must not read as a pass.
+        row.sceneGolden = { ok: false, differences: [`the comparison could not run: ${error.message}`] };
+        failures.push(`${viewport.name}: golden could not run - ${error.message}`);
+      }
+      rows.push(row);
 
       for (const [name, verdict] of Object.entries(verdicts)) {
         if (!verdict.ok) {

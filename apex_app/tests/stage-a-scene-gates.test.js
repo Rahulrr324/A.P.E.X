@@ -42,6 +42,7 @@ import {
   resolveIdentity,
 } from '../src/ui/scene.js';
 import { VISUAL_STAGES } from '../src/ui/hud.js';
+
 import {
   goldenSnapshot,
   serialiseGolden,
@@ -357,6 +358,125 @@ test('A2/A3 SOURCE GUARD: no backtick may appear inside the served templates', (
     const stray = text.split('\n').findIndex((line) => line.includes('`'));
     assert.equal(stray, -1, `${name} contains a backtick at line ${stray + 1} of the template: ${(text.split('\n')[stray] ?? '').trim().slice(0, 100)}`);
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// A6 - goldens: frozen clock, seeded RNG, stated tolerance, wired as a GATE.
+// ---------------------------------------------------------------------------------------------
+test('A6: the golden is a GATE in the walk, not a library nobody calls', () => {
+  // A golden module that no walk calls is a description of an intention. This is the assertion that
+  // makes it a gate - the walk must import it, run it per viewport, and push a failure when it differs.
+  const walkSource = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walkSource, /from '..\/..\/src\/ui\/goldens\.js'/, 'the walk must import the golden machinery');
+  assert.match(walkSource, /diffGolden\(/, 'the walk must actually diff');
+  assert.match(walkSource, /golden FAILED/, 'a difference must push a FAILURE');
+  assert.match(walkSource, /golden could not run/, 'a golden that could not run must not read as a pass');
+  // The EXPECTED side comes from the shipped ring table, not from the page under test - otherwise the
+  // golden compares the page to itself and can never fail.
+  assert.match(walkSource, /from '..\/..\/src\/ui\/scene\.js'/, 'the expected rings come from the source');
+});
+
+test('A6: the clock is frozen, the RNG is seeded, and the tolerance is STATED', () => {
+  assert.equal(GOLDEN_CLOCK_ORIGIN_MS, 4000, 'the frozen clock origin');
+  assert.equal(typeof GOLDEN_SEED, 'number');
+  // Stated, not implied by a magic number at the call site.
+  assert.equal(typeof GOLDEN_TOLERANCE.meanChannelDelta, 'number');
+  assert.equal(typeof GOLDEN_TOLERANCE.differingPixelFraction, 'number');
+  assert.equal(typeof GOLDEN_TOLERANCE.rotationDegrees, 'number');
+  assert.match(GOLDEN_TOLERANCE.note ?? '', /stated rather than implied/);
+});
+
+test('A6: the pixel comparison is reported as NOT MEASURED, in those words', () => {
+  // There is no rasteriser in this harness. The row must say so rather than let a reader assume the
+  // stated pixel tolerances were exercised.
+  const walkSource = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walkSource, /NOT MEASURED - no rasteriser/);
+  assert.match(walkSource, /kind: 'geometry-snapshot'/);
+});
+
+test('A6: a drifted ring fails the diff AND is named', () => {
+  const expected = goldenSnapshot({ rings: RING_LAYERS, seed: GOLDEN_SEED });
+  const drifted = {
+    ...expected,
+    rings: expected.rings.map((ring, index) => (index === 2 ? { ...ring, rotation: ring.rotation + 10 } : { ...ring })),
+  };
+  const diff = diffGolden(expected, drifted);
+  assert.equal(diff.ok, false);
+  assert.ok(diff.differences.some((line) => /ring mid rotation/.test(line)), `the ring must be named: ${diff.differences}`);
+});
+
+test('A6 BROKEN FIXTURE: a rotation inside the stated tolerance passes', () => {
+  // The tolerance has to mean something in both directions. If it only ever rejected, it would be 0.
+  const expected = goldenSnapshot({ rings: RING_LAYERS, seed: GOLDEN_SEED });
+  const nudged = {
+    ...expected,
+    rings: expected.rings.map((ring, index) => (index === 1 ? { ...ring, rotation: ring.rotation + GOLDEN_TOLERANCE.rotationDegrees / 2 } : { ...ring })),
+  };
+  assert.equal(diffGolden(expected, nudged).ok, true);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A5 - the phone layout.
+// ---------------------------------------------------------------------------------------------
+test('A5: the phone Core is ~220px, which is what the charter names', () => {
+  // 390x844 is the phone viewport the walk uses. min(46vh, 56vw) = min(388, 218) = 218.
+  const W = 390, H = 844;
+  const core = Math.min(H * 0.46, W * 0.56);
+  assert.ok(core >= 210 && core <= 230, `the phone Core must be ~220px, got ${core.toFixed(0)}`);
+  assert.match(SCENE_CSS, /\.core-stage \{ width: min\(46vh, 56vw\); height: min\(46vh, 56vw\); \}/);
+});
+
+test('A5: the phone header is 44px', () => {
+  assert.match(SCENE_CSS, /@media \(max-width: 720px\) \{\s*\.scene-header \{ height: 44px; min-height: 44px; max-height: 44px;/);
+});
+
+test('A5: the input is the LAST thing before the bottom edge, below the tab bar', () => {
+  // Thumb reach is the requirement, and it is a DOM-order requirement as much as a visual one: the tab
+  // bar must come before the command line so the input sits closest to the bottom edge.
+  const tabsAt = SCENE_PAGE.indexOf('id="scene-tabs"');
+  const formAt = SCENE_PAGE.indexOf('id="scene-command"');
+  assert.ok(tabsAt > 0, 'the tab bar must exist');
+  assert.ok(formAt > 0, 'the command line must exist');
+  assert.ok(tabsAt < formAt, 'the tab bar comes BEFORE the input, putting the input nearest the thumb');
+});
+
+test('A5: the tab bar is a phone control only, and its buttons really move focus', () => {
+  assert.match(SCENE_CSS, /\.scene-tabs \{ display: none; \}/, 'hidden above the phone breakpoint');
+  assert.match(SCENE_CSS, /\.scene-tabs \{\s*display: flex;/, 'shown inside the phone breakpoint');
+  // Every button names a module that exists. A tab pointing at nothing is a dead control.
+  const targets = [...SCENE_PAGE.matchAll(/data-target="([^"]+)"/g)].map((match) => match[1]);
+  assert.ok(targets.length >= 3, `the bar must have at least three sections, got ${targets.length}`);
+  for (const id of targets) {
+    assert.ok(SCENE_PAGE.includes(`id="${id}"`), `tab target #${id} must exist in the markup`);
+  }
+  // The handler focuses the target. It must NOT hide the other modules - a reading that is present but
+  // unreachable is the failure the charter names.
+  assert.match(SCENE_CLIENT, /target\.setAttribute\('tabindex', '-1'\)/);
+  assert.match(SCENE_CLIENT, /target\.focus\(/);
+  assert.doesNotMatch(SCENE_CLIENT, /classList\.add\('hidden'\)/, 'tabs may not hide modules to fake a section switch');
+});
+
+test('A5: no overflow clamp on the document or the main band', () => {
+  // 0 horizontal overflow is an A5 gate, and the one way a stylesheet can HIDE an overflow rather than
+  // fix it is `overflow: hidden` on an ancestor. This assertion was first written against the WHOLE
+  // stylesheet and failed on `.scene-header { overflow: hidden }`, which is correct and unrelated: a
+  // header that must not wrap legitimately clips its own overflow. The clamp that matters is on the
+  // document and the layout band, because those are what the A1/A5 document gates measure.
+  const blocks = [...SCENE_CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)];
+  const clamped = [];
+  for (const [, selector, body] of blocks) {
+    if (!/overflow(-x)?:\s*(hidden|clip)/.test(body)) continue;
+    const sel = selector.trim();
+    // Only these selectors would hide a PAGE-level overflow. Anything else is scoped to its own box.
+    if (/(^|,)\s*(html|body|html,\s*body|\.scene-main)\s*(,|$)/.test(sel)) clamped.push(`${sel} -> ${body.trim()}`);
+  }
+  assert.deepEqual(clamped, [], `no document-level clamp may exist: ${clamped.join(' ; ')}`);
+  // And specifically: the walk reads computed overflow-y on html and body, so neither may be hidden.
+  assert.doesNotMatch(SCENE_CSS, /html,\s*body \{[^}]*overflow:\s*(hidden|clip)/);
+});
+
+test('A5: the phone modules keep a REAL scroller (F-02), not a clip', () => {
+  assert.match(SCENE_CSS, /\.module-body \{ list-style: none; margin: 0; padding: 0; overflow-y: auto;/);
 });
 
 // ---------------------------------------------------------------------------------------------

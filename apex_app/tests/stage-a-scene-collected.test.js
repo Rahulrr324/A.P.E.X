@@ -222,6 +222,13 @@ test('A1: every scene measurement row reads a field its judge actually returns',
     scenePanels: panels,
     sceneHorizontal: { ok: true, overflowPx: 0, failing: [] },
     sceneAnimation: { ringLayers: 5, ticks: 72, blocks: 20, fps: 61 },
+    // STAGE A6: the golden row travels on the same carrier as every other scene verdict. Adding a row
+    // without adding it here is exactly what this test exists to catch - it failed on first run with
+    // `scene_golden_geometry | not measured`, which is the guard doing its job rather than a nuisance.
+    sceneGolden: {
+      ok: true, differences: [], ringsCompared: 5, seed: 0x5eed,
+      kind: 'geometry-snapshot', pixelComparison: 'NOT MEASURED - no rasteriser in this harness',
+    },
     sceneStateWord: 'INITIALIZING',
   };
   const text = renderMeasurements({ viewports: [row], failures: [] }, { head: 'h', runId: 'r', timestamp: 't', stage: 'A (scene)' });
