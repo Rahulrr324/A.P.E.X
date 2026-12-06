@@ -272,7 +272,15 @@ jobs:
           HARD = re.compile(r'(\u2718|\u00d7)')
           SUMMARY = re.compile(r'(\d+\s+failed|\d+\s+did not run|\d+\s+flaky|\d+\s+passed)')
           SITE = re.compile(r'spec\.mjs:\d+')
-          OTHER = re.compile(r'(Error:|error:|Expected|Received|Timeout|waiting for|locator)')
+          # STAGE A RESIDUAL (item 4): Playwright prints an assertion failure as
+          #   "  38 |   expect(tag.hidden, 'the state tag must be visible').toBe(false);"
+          #   "       |   ^"
+          # with the message on the same line as the expect call. The old filter matched none of that
+          # unless the word "Expected" appeared, so a failed expectation arrived as a title and nothing
+          # else - which is how I spent a round guessing at a header height. Assertion syntax is now a
+          # hard-ish signal in its own right.
+          ASSERTION = re.compile(r'(expect\(|\.toBe\(|\.toEqual\(|\.toContain\(|\.toMatch\(|\.toMatchObject\(|\^)')
+          OTHER = re.compile(r'(Error:|error:|Expected|Received|Timeout|waiting for|locator|assert)')
           hard, summary, sites, other = [], [], [], []
           for raw in text.splitlines():
             line = ' '.join(raw.split())
@@ -284,6 +292,8 @@ jobs:
               line = line[:400] + '...'
             if HARD.search(line):
               hard.append(line)
+            elif ASSERTION.search(line):
+              summary.append(line)
             elif SUMMARY.search(line):
               summary.append(line)
             elif SITE.search(line):

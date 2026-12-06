@@ -660,7 +660,13 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
    text in the title attribute for a pointer. The colour follows the accent, so ULTRON reads cool and
    ENGAGED reads red without any per-state CSS. */
 .state-tag { color: var(--accent) !important; border-color: currentColor !important;
-  max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* It must SHRINK, not just be capped. Every child of the header is flex: 0 0 auto (the header is a
+     nowrap row and nothing in it may reflow), so a tag with only a max-width keeps its full intrinsic
+     width and pushes the badges after it out of a 48px box that has overflow:hidden. The fix is to make
+     this one item the flex item that yields: basis 0, allowed to shrink, capped at 34ch. Measured by
+     t48's "ENGAGED renders ... with its limits shown", which asserts no horizontal overflow. */
+  flex: 0 1 auto; min-width: 0; max-width: 34ch;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scene-reply { flex: 0 1 auto; max-width: 40%; margin: 0; color: var(--muted); font-size: .74rem;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
