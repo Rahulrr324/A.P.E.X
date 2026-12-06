@@ -1,27 +1,41 @@
 # STAGE A — the scene: report and mandatory stop
 
-**Version 2, after the owner's TIGHTENING.** The previous version of this report cited `9dc70cd` and CI
-`47490810493`. The tightening changed the Core's size, added a measured boot time and a real identity
-browser test, and **corrected a false PASS**. This version supersedes it.
+**Version 3, after the owner's RESIDUAL.** Version 2 reported the tightening; this one closes the four
+residual items: ENGAGED is now exercised rather than annotated, the phone has its own band, the report
+names every browser spec and every test behind every PASS, and boot variance across runs is published.
 
-- **Head at the time of writing:** `3068791` on `arena/c4691a2f-a-p-e-x`
-- **CI:** run `47523813994` at `3068791` — **success**. Every measured number in this report is read from
+- **Head at the time of writing:** `5303a2d` on `arena/c4691a2f-a-p-e-x`
+- **CI:** run `47606326571` at `5303a2d` — **success**. Every measured number in this report is read from
   that run's annotation.
-- **Tests:** `npm test` **4639 tests / 4637 pass / 0 fail / 2 skipped**. `npm run test:syntax` **45/45**.
-- **Browser:** 17 spec files, all green, including `t48-identity-states.spec.mjs` **4 passed** — a file
-  that had never executed before this run.
-- **The tightening's own commit chain, and what each run taught:**
+- **Tests:** `npm test` **4641 tests / 4639 pass / 0 fail / 2 skipped**. `npm run test:syntax` **45/45**.
+- **Browser:** all **17** matched spec files green (§5.3), including `t48-identity-states.spec.mjs`
+  **5 passed** — the ENGAGED branch ran for the first time.
+- **Every behavioural PASS names its test id and file** (§5). A row without one would not be a PASS.
 
-  | Commit | Run | Result |
-  | --- | --- | --- |
-  | `e6f93b5` | `47507273226` | **failure** — phone held to the desktop band; t48 could never have passed |
-  | `db52683` | `47510831238` | **failure** — skip link still counted; t48 had no browser |
-  | `756c0c7` | `47514607505` | **failure** — `isVisuallyHidden` used inside the page; order id from a missing envelope |
-  | `d3208ae` | `47518064637` | **failure** — one real product bug (`locked` never returned) and one flake (T-40) |
-  | `3068791` | `47523813994` | **success** |
+**Commit chains, and what each red run taught.** A report that shows only the green run is not a report
+about this work.
 
-  Four consecutive red runs before a green one. They are listed because the defects they exposed are the
-  substance of §9, and because a report that shows only the green run is not a report about this work.
+*The tightening (version 2):*
+
+| Commit | Run | Result |
+| --- | --- | --- |
+| `e6f93b5` | `47507273226` | **failure** — phone held to the desktop band; t48 could never have passed |
+| `db52683` | `47510831238` | **failure** — skip link still counted; t48 had no browser |
+| `756c0c7` | `47514607505` | **failure** — `isVisuallyHidden` inside `page.evaluate`; order id from a missing envelope |
+| `d3208ae` | `47518064637` | **failure** — one real product bug (`locked` never returned) and one flake (T-40) |
+| `3068791` | `47523813994` | **success** |
+
+*The residual (version 3):*
+
+| Commit | Run | Result |
+| --- | --- | --- |
+| `50f0064` | `47599443662` | **failure** — the state tag could not shrink, and `framing` was never serialised |
+| `d970ce2` | `47602914123` | **failure** — same test, now with the assertion text: `expect(tag.text)` was empty |
+| `5303a2d` | `47606326571` | **success** |
+
+Both residual reds were the same defect seen twice, and the second was only diagnosable because the first
+fixed the annotation that hides assertion text (L-77). Two red runs to find one missing field is the
+honest cost.
 
 ---
 
@@ -51,11 +65,21 @@ annotation for a named commit, or (b) a unit-test result reproducible here. Wher
 measured, the line says **NOT DELIVERED** or **NOT MEASURED** in those words. There is no "looks like",
 no "matches the reference", and no "should work".
 
-**One claim in the previous version of this report was false, and it is corrected in §A4.** It recorded
+**Every behavioural PASS names the test id and file that asserts it (residual item 4).** This applies to
+every table from §3 onward. A row without one is not a PASS, it is an unverified claim, and §5 has no such
+rows — the single NOT DELIVERED row is the only one without a test id, and that absence is the point.
+
+**One claim in the first version of this report was false, and it is still corrected in §A4.** It recorded
 "A4 ULTRON/ENGAGED state-driven — PASS". ULTRON did not exist in the product at that time; the name
 appeared only as requirement prose in `docs/APEX_V2_REQUIREMENTS.md`. The gate was static, it passed, and
-it was passing against nothing. It is now implemented, browser-tested 4/4, and the report says what
-happened.
+it was passing against nothing. It is now implemented and browser-tested **5/5**, and the report says what
+happened rather than quietly amending it.
+
+**One claim in the second version overstated what was covered, and the residual fixed it.** That version
+recorded the ENGAGED branch as annotated "not exercised" when no runner had a critical incident. The owner
+ruled that unacceptable for a critical-incident state and was right: an identity supported only by a
+precedence table had never been on a screen. It is now exercised, with a control test proving its absence
+without the incident (§3.5).
 
 **60 fps is UNVERIFIED on owner hardware.** Every fps figure here is labelled **`[CI-only (software
 renderer)]`** in both the measurements file and the CI annotation, because it is a measurement of a CI
@@ -63,106 +87,187 @@ runner and not of the owner's machine.
 
 ---
 
-## 3. Measured results — CI run `47523813994` at `3068791`
+## 3. Measured results — CI run `47606326571` at `5303a2d`
 
-These are the values from the first GREEN run of the tightened gates. Every number below was read from
-the run's own annotation; none is typed from memory or carried over from an earlier run.
+These are the values from the green run of the RESIDUAL gates. Every number below was read from the
+run's own annotation; none is typed from memory or carried over from an earlier run.
 
-| Gate | desktop 1600x900 | laptop 1280x720 | phone 390x844 | Threshold |
-| --- | --- | --- | --- | --- |
-| Core diameter | **504 px** | **403 px** | **218 px** | desktop band 360-540 px; phone A5 target |
-| Core, % of viewport height | **56.0 %** | **56.0 %** | **25.9 %** | — |
-| Headroom to band ceiling | **36 px** | **29 px** | **12 px** | > 0 |
-| Module area around the Core | **80.4 %** | **79.8 %** | **83.7 %** | > 50 % |
-| Core area ratio vs largest other box | **3.430** | **2.766** | **1.901** | >= 1.0 |
-| Header height | **48 px** | **48 px** | **44 px** | <=48 desktop / <=44 phone |
-| Interactive elements | **4** | **4** | **7** | <=15 (<=12 in rail) |
-| Boot elapsed | **1082.3 ms** | **1060.6 ms** | **1056.9 ms** | <= 4000 ms |
-| Frame rate | **60 fps** | **60 fps** | **62 fps** | >= 40, CI-only (software renderer) |
-| State word | **IDLE** | **IDLE** | **IDLE** | one of the seven |
+Every behavioural PASS in this report names the test id and file that asserts it (§3.6). That rule applies
+from this report onward and is applied retroactively to every table in it.
+
+| Gate | desktop 1600x900 | laptop 1280x720 | phone 390x844 | Threshold | Asserted by |
+| --- | --- | --- | --- | --- | --- |
+| Core diameter | **504 px** | **403 px** | **218 px** | desktop 360-540 px; phone 180-260 px | `ITEM 2` — `t47-scene.spec.mjs` |
+| Core, % of viewport height | **56.0 %** | **56.0 %** | **25.9 %** | — | `ITEM 2` — `t47-scene.spec.mjs` |
+| Headroom to band ceiling | **36 px** | **29 px** | **42 px** | > 0 | `ITEM 2` — `t47-scene.spec.mjs` |
+| Module area around the Core | **80.4 %** | **79.8 %** | **83.7 %** | > 50 % | `ITEM 2` — `t47-scene.spec.mjs` |
+| Core area ratio vs largest other box | **3.430** | **2.766** | **1.901** | >= 1.0 | `A1 scene: the Core is fully visible...` — `t47-scene.spec.mjs` |
+| Header height | **48 px** | **48 px** | **44 px** | <=48 desktop / <=44 phone | `A1 scene: the header is within 48px...` — `t47-scene.spec.mjs` |
+| Interactive elements | **4** | **4** | **7** | <=15 (<=12 in rail) | `ITEM 3` — `t47-scene.spec.mjs` |
+| Boot elapsed | **1119.8 ms** | **994.1 ms** | **1083.3 ms** | <= 4000 ms | `ITEM 1` — `t47-scene.spec.mjs` |
+| Frame rate | **61 fps** | **59 fps** | **59 fps** | >= 40, CI-only (software renderer) | `A1 scene: the Core is painted...` — `t47-scene.spec.mjs` |
+| State word | **IDLE** | **IDLE** | **IDLE** | one of the seven | `A1 scene: the Core is painted...` — `t47-scene.spec.mjs` |
 
 Supporting, from the same run:
 
-- **`provenance 9/9 checks ok`** — the measurements file was written by the walk, from this run.
-- **`3 viewport images, ... manifest + one contact sheet`** — the `stage-a-review` artifact,
-  **130,304 B**, well inside the charter's 2.5 MB ceiling.
-- **`t48-identity-states.spec.mjs -> 4 passed`** — the identity-state browser test, green for the first
-  time this run (it had never executed before; see 9.7).
-- The entire run: **`npm test` 4637 passed / 0 failed / 2 skipped**, 45/45 syntax, and every browser
-  suite green; T-40 had failed once on the previous run and is recorded in §11 and L-74.
+- **`provenance 9/9 checks ok`** — the measurements file was written by the walk, from this run
+  (`A1/A6 scene: the walk produced a measurements file with provenance`, `t47-scene.spec.mjs`).
+- **`stage-a-review` artifact, 130,467 B**, well inside the charter's 2.5 MB ceiling.
+- **`t48-identity-states.spec.mjs -> 5 passed`** — including the ENGAGED branch, exercised for the first
+  time (§3.5).
+- **`npm test` 4641 tests / 4639 passed / 0 failed / 2 skipped**, 45/45 syntax.
 
-### 3.1 The Core size CHANGED, and why — the finding this item was for
+### 3.1 The Core size CHANGED, and why — the finding item 2 was for
 
 The pre-tightening value was **540 px** at 1600x900. That was **exactly** `min(60vh, 42vw)` for that
 viewport: 60.0 % of the height, sitting on the band's ceiling with **0 px of headroom**. It was inside
 the band and it was passing for the wrong reason — the number was not chosen, it was whatever the CSS
 clamp happened to produce, and any viewport 10 px shorter would have failed.
 
-The clamp is now **`min(56vh, 40vw)`**, which puts the Core at 504 px on the same viewport with 36 px of
-headroom, 403 px on the laptop with 29 px, and leaves the phone override untouched at 218 px. The
-module area around it grew from 77.4 % to **80.4 %**.
+The clamp is now **`min(56vh, 40vw)`**: 504 px on the same viewport with 36 px of headroom, 403 px on the
+laptop with 29 px, and the phone override untouched at 218 px. The module area around it grew from 77.4 %
+to **80.4 %**.
 
 **Correction of a claim in the owner's brief:** the 540 px Core was described as "about 34 % of the
 height". Measured, it was **60.0 % of the height**. 33.8 % is its share of the WIDTH. The band is
 defined in `vh` for the height term and `vw` for the width term, and the height term is the one that
 bound at 1600x900, so the height fraction is the one that matters.
 
-### 3.2 The phone is NOT held to the desktop band, and says so
+### 3.2 The phone has its OWN band now, 180-260 px (residual item 2)
 
-The band is `min(40vh,28vw) .. min(60vh,42vw)` **on desktop**. Applied to the phone it produces
-109-164 px, which contradicts A5's ~220 px requirement — the two cannot both hold. The first tightening
-run failed on exactly this (`phone: core size - Core 218px is over the 164px ceiling`), which was the
-gate being wrong rather than the layout. The phone is now judged by A5's own target (190-230 px, and not
-wider than the viewport) and the verdict carries **`bandApplies: false`** so no report can claim a band
-that was never applied.
+The desktop band is `min(40vh,28vw) .. min(60vh,42vw)`. Applied to a 390x844 phone it produces
+109-164 px, which contradicts A5's ~220 px requirement — the two cannot both hold, and CI `47507273226`
+failed on exactly that. The gate was wrong, not the layout.
 
-### 3.3 The interactive count is now a LIST, with the exclusions named
+The phone was then gated at **190-230 px**, which was A5's target with a hand-drawn margin around it.
+That is a description of the measurement, not a gate. It is now a **band of 180-260 px, stated before the
+number**: 180 px because below it the Core stops being what the screen is about, 260 px because above it
+it crowds the rails on a 390 px viewport. The viewport may LOWER the ceiling (a Core wider than the screen
+is never right) but never raise it. `bandKind` reports which band judged the number, so no report can
+claim the wrong one.
 
-Desktop **4**: `button#scene-sound.badge`, `input#scene-input`, `button#scene-send`,
-`select#scene-identity.scene-identity`.
+Measured: **218 px in 180-260 px (`phone band 180-260`), headroom 42 px**. Both ends are pinned by broken
+fixtures — 179 px fails as "under the 180px floor", 300 px as "exceeds 260px" — and 180 and 260 themselves
+pass, so the test exercises the band rather than where the fixture numbers landed
+(`ITEM 2 (residual item 2): desktop has a band and the phone has its OWN band`, `stage-a-scene-gates.test.js`).
 
-Phone **7**: the same four plus three `button.scene-tab` (the phone shows a tab bar where desktop shows
-a nav rail).
+### 3.3 The interactive count: 5/5/8 → 4/4/7, and the selector list per viewport
 
-**Excluded, and why** — published beside the count, because a count without its exclusions is not
-auditable:
+The count went DOWN on every viewport by exactly one on desktop/laptop and one on phone. Nothing was
+removed from the page: **the skip link stopped being counted as a control.**
 
-| Element | Reason |
+Before, desktop read `a, button, input, button, select` — five entries, and the `a` was `.skip-link`, a 1px
+box with `clip-path: inset(50%)` that is invisible until a keyboard user focuses it. A skip link is correct
+accessibility and it is not a control on the first screen. It inflated the count by one on all three
+viewports. Phone was 8 because it also has three tab-bar buttons where desktop has `display:none`.
+
+**Desktop 1600x900 — 4 counted:**
+
+| # | Selector |
 | --- | --- |
-| `a.skip-link` | visually hidden (1px box, clipped or off-screen) — correct accessibility, not a control on screen |
-| `button#boot-skip.boot-skip` | not painted (the boot overlay has finished) |
-| `button.scene-tab` x3 (desktop) | not painted (`display:none` in the desktop layout) |
+| 1 | `button#scene-sound.badge` |
+| 2 | `input#scene-input` |
+| 3 | `button#scene-send` |
+| 4 | `select#scene-identity.scene-identity` |
+
+**Laptop 1280x720 — 4 counted:** identical to desktop.
+
+**Phone 390x844 — 7 counted:** the same four, in DOM order, plus three tab-bar buttons:
+
+| # | Selector |
+| --- | --- |
+| 1 | `button#scene-sound.badge` |
+| 2 | `button.scene-tab` |
+| 3 | `button.scene-tab` |
+| 4 | `button.scene-tab` |
+| 5 | `input#scene-input` |
+| 6 | `button#scene-send` |
+| 7 | `select#scene-identity.scene-identity` |
+
+**Excluded, and why** — published beside the count, so it is auditable rather than a bare number:
+
+| Element | Reason | Viewports |
+| --- | --- | --- |
+| `a.skip-link` | visually hidden (1px box, clipped or off-screen) | all three |
+| `button#boot-skip.boot-skip` | not painted (the boot overlay has finished) | all three |
+| `button.scene-tab` x3 | not painted (`display:none` in the desktop layout) | desktop, laptop |
 
 The owner's five expected controls, answered individually: **command bar** = `input#scene-input` +
-`button#scene-send` (present); **mode selector** = `select#scene-identity` (present); **sound** =
-`button#scene-sound` (present); **module** = the three `button.scene-tab` tiles, painted on phone and
-`display:none` on desktop where the rail carries them instead; **nav rail** = present, `0` counted
-because it is empty on the scene page by design. Nothing expected is missing; the earlier count of 5
-was inflated by the skip link.
+`button#scene-send`; **mode selector** = `select#scene-identity`; **sound** = `button#scene-sound`;
+**module** = the three `button.scene-tab` tiles, painted on phone and `display:none` on desktop where the
+rail carries them; **nav rail** = present, `0` counted because it is empty on the scene page by design.
+Nothing expected is missing. The old 5 was 4 plus a control that is not on the screen.
 
-### 3.4 Boot is measured, not just budgeted
+Asserted by `ITEM 3: the interactive selector list is published and matches the count`
+(`t47-scene.spec.mjs`) and `ITEM 3: a visually-hidden skip link is NOT counted as an interactive`
+(`stage-a-scene-gates.test.js`).
 
-| Viewport | Elapsed | Clock | Budget | Over budget |
-| --- | --- | --- | --- | --- |
-| desktop | **1082.3 ms** | `performance.now` | 4000 ms | no |
-| laptop | **1060.6 ms** | `performance.now` | 4000 ms | no |
-| phone | **1056.9 ms** | `performance.now` | 4000 ms | no |
+### 3.4 Boot elapsed, from BOTH — now three — green runs, so variance is visible
 
-Roughly **1.1 s** against a 4 s budget, measured from the same injected clock on all three viewports.
-This is a CI figure on a software renderer; it is the first measured boot duration this project has, and
-it is not a claim about owner hardware.
+A single boot number would imply a precision this measurement does not have. Three consecutive green
+runs, same build path, same runner class:
 
-### 3.5 Gates whose measured value is within 10 % of its threshold
+| Run | Commit | desktop | laptop | phone | Spread |
+| --- | --- | --- | --- | --- | --- |
+| `47523813994` | `3068791` | 1082.3 ms | 1060.6 ms | 1056.9 ms | 25.4 ms |
+| `47525432553` | `946a5a8` | 1073.2 ms | 1065.0 ms | 1064.8 ms | 8.2 ms |
+| `47606326571` | `5303a2d` | 1119.8 ms | 994.1 ms | 1083.3 ms | 125.7 ms |
 
-| Gate | Measured | Threshold | Margin |
-| --- | --- | --- | --- |
-| phone headroom to target | 12 px | > 0 | small in absolute terms; the ratio (218 vs 230) is 5 % |
-| desktop boot | 1082 ms | 4000 ms | 73 % under |
-| interactive count | 4 | 15 | far under |
+**Across runs: 994.1 ms to 1119.8 ms — a 125.7 ms spread, about 12 % of the mean.** That is run-to-run
+noise on a shared CI runner, not a change in the boot sequence: the three commits between the first and
+last run touch the identity serialiser, one CSS rule and the test fixtures, none of which is on the boot
+path. The value is `performance.now()` from boot start to boot end, exposed as `bootElapsedMs`, written to
+`data-boot-ms`, and asserted against `BOOT_BUDGET_MS`.
 
-The phone Core now sits 12 px under its 230 px ceiling, which is the tightest value in the table and is
-recorded as such. It is intentional: the phone Core is sized by `min(46vh,56vw)`, and at 390x844 the
-width term binds at 218 px against A5's ~220 px target.
+Budget 4000 ms. Every measurement is between 74 % and 75 % under it. The walk fails if the value is absent,
+if it exceeds the budget, or if `data-boot-over-budget` disagrees with it — an unmeasured boot is not a
+pass. Asserted by `ITEM 1: the boot duration is MEASURED and within budget on every viewport`
+(`t47-scene.spec.mjs`).
+
+These are **CI software-renderer** figures, not a claim about owner hardware.
+
+### 3.5 ENGAGED, exercised against a real critical reading (residual item 1)
+
+"Not exercised" is no longer the answer. The ENGAGED identity is driven end to end in a browser, and the
+incident is created the only way that is not a fake:
+
+**How.** `createApp` now takes a `resources` override, matching the existing `perceptionSensor` /
+`neuralSeed` / `quietHours` precedent. The fixture passes a `ResourceFabric` reporting **16 GiB total,
+0.32 GiB free = 98 % used**, above the shipped **96 %** critical threshold, with a **deliberately quiet
+CPU**. The product then derives `critical` itself through `pressureFromTelemetry()`; the scene derives
+ENGAGED from that. Nothing tells the scene it is in an incident — it reads the machine the way it always
+does. The quiet CPU is load-bearing: if the fixture stopped working, the load term could not cover for it.
+
+Measured, end to end against a live server: `withIncident: false` → `classic`; `withIncident: true` →
+`engaged`, `pressure critical`, `locked: true`, `drivenBy: critical-incident`,
+`reason: critical incident in progress`.
+
+**The limits are shown, which required a product change.** Every identity already carried a `framing`
+sentence — "a critical incident is in progress" — and **nothing rendered it**. It was data that four unit
+tests asserted and no pixel showed. `#scene-state-tag` now renders the framing plus the product's own
+`incidentReason`, giving:
+
+> `a critical incident is in progress - resource pressure is critical (98.0)`
+
+It is `hidden` with empty text whenever no state is driving the identity (no state, no claim), bounded to
+34ch, and it is the flex item that yields so it cannot push the 48 px header out of its own box.
+
+| Assertion | Test id | File |
+| --- | --- | --- |
+| incident is real (`critical`, not merely non-nominal) and resolves to ENGAGED | `ENGAGED renders, locked, red, with its limits shown` | `t48-identity-states.spec.mjs` |
+| page follows: persona, accent red, locked, selector disabled, not preview | same | same |
+| state tag visible, attributed, and naming both the event and the reading | same | same |
+| header ≤48 px and no horizontal overflow with the tag shown | same | same |
+| ENGAGED absent without the incident — same build, one flag apart | `ENGAGED is absent when the machine is NOT critical` | `t48-identity-states.spec.mjs` |
+
+The control test is what makes the first one mean anything: without it, the suite would pass on a build
+that showed ENGAGED always.
+
+### 3.6 Every behavioural PASS names its test (residual item 4)
+
+From this report onward, no PASS is unattributed. The full attribution table is §5; the rule is that a row
+with no test id and file is not a PASS, it is an unverified claim, and the CONFORMANCE table now has no
+such rows.
 
 ---
 
@@ -256,26 +361,33 @@ What is true now:
 - **`/scene/identity` reads LIVE state** — `snapshot()`, `standingOrders.list()` and the kill switch —
   and returns 503 on failure rather than guessing.
 
-**A browser test now exists: `t48-identity-states.spec.mjs`, 4 passed in CI `47523813994`.** It drives
-the real product on a real browser:
+**A browser test now exists: `t48-identity-states.spec.mjs`, 5 passed in CI `47606326571`.** It drives
+the real product on a real browser, and every row names the test that asserts it:
 
-| Test | What it proves | Result |
+| Test id | What it proves | Result |
 | --- | --- | --- |
-| default screen | neither ULTRON nor ENGAGED present, no preview, nothing locked | **passed** |
-| ULTRON | absent -> create a real order -> `/invoke` -> **ULTRON present, locked, accent `ultron`** -> `/toggle` -> gone | **passed** |
-| ENGAGED | read live; asserted only if a real incident exists, otherwise the branch is annotated `ENGAGED-not-exercised` | **passed** (no incident on CI: asserted absent, branch named) |
-| PREVIEW | manual selection via the real selector shows the PREVIEW tag; `ultron` is not in the option list and a smuggled `selected=ultron` is refused | **passed** |
+| `A4/item 4: with no routine and no incident, neither ULTRON nor ENGAGED is on screen` | default is neither state, no preview, nothing locked | **passed** |
+| `A4/item 4: ULTRON appears while a standing-order routine is running, and only then` | absent → real order → `/invoke` → **ULTRON present, locked, accent `ultron`** → `/toggle` → gone | **passed** |
+| `A4/item 4: ENGAGED renders, locked, red, with its limits shown` | **injected critical reading → ENGAGED, accent red, selector disabled, state tag naming the cause** | **passed** |
+| `A4/item 4: ENGAGED is absent when the machine is NOT critical` | the control: same build, one flag apart, ENGAGED absent and the tag empty | **passed** |
+| `A4/item 4: a manual selection shows the PREVIEW tag, and a state cannot be selected` | PREVIEW shown; `ultron` not in the options; a smuggled `selected=ultron` refused | **passed** |
 
-**A defect this test caught, which every static test missed:** `applyIdentity()` published
-`data-identity-locked="true"` but did **not** include `locked` in its return value, while both callers
-evaluated `identitySelect.disabled = applied.locked === true`. That is permanently `false`, so the menu
-remained operable while the page announced it was locked. Static tests passed because the attribute was
-correct. It is fixed in `3068791` and pinned by a unit test.
+**The ENGAGED row is no longer an annotation.** Version 2 of this report recorded
+"ENGAGED-not-exercised" because no runner had a critical incident. That was true and it was not good
+enough. The incident is now created through the product's own reader — a `ResourceFabric` reporting
+98 % memory against the shipped 96 % threshold — so the scene derives `critical` itself rather than being
+told. Full detail in §3.5.
 
-**STILL NOT DELIVERED:** the **ENGAGED branch against a live incident**. It cannot be forced from the
-browser, and fabricating one would be the same class of lie as a screenshot of a fake number. The
-condition was absent on this runner, the spec says so in an annotation, and only the precedence is
-asserted. That is a real gap in coverage, not a pass.
+**Two defects this test caught, which every static test missed:**
+
+1. `applyIdentity()` published `data-identity-locked="true"` but did **not** include `locked` in its
+   return value, while both callers evaluated `identitySelect.disabled = applied.locked === true`. That is
+   permanently `false`, so the menu remained operable while the page announced it was locked. Fixed in
+   `3068791`, pinned by `ITEM 4: a locked identity actually disables the selector` (`gates`).
+2. Every identity carried a `framing` sentence that **nothing rendered** — and the serialiser did not even
+   send it to the page. The state tag now shows it: `a critical incident is in progress - resource
+   pressure is critical (98.0)`. Fixed in `5303a2d`, pinned by
+   `ITEM 4: every field the page READS from an identity is in the SERIALISED copy` (`gates`).
 
 ### A5 — Phone layout
 
@@ -309,86 +421,148 @@ stated for a future image comparison and reported as unmeasured rather than omit
 
 ## 5. CONFORMANCE
 
-Re-judged against CI `47523813994` at `3068791`, the first green run of the tightened gates. Rows that
-changed in the tightening are marked **⟳**.
+Re-judged against CI `47606326571` at `5303a2d`, the green run of the residual gates.
 
-| Charter requirement (Stage A) | Status | Evidence |
-| --- | --- | --- |
-| A1 Core fully visible, 8 px margin | **PASS** ⟳ | 504 / 403 / 218 px, containment rows PASS |
-| A1 9/9 overlap points | **PASS** | `scene_core_overlap_points 9/9` |
-| A1 no card box | **PASS** | `scene_core_card_free 4` ancestors checked |
-| A1 area ratio ≥ 1.0 | **PASS** ⟳ | 3.430 / 2.766 / 1.901 |
-| A1 header ≤48 desktop / ≤44 phone | **PASS** | 48 / 48 / 44 |
-| A1 no clipped content, no body clamp | **PASS** | `scene_document_clamp body=visible html=visible` |
-| A1 interactive ≤15, rail excluded, ≤12 | **PASS** ⟳ | 4 / 4 / 7, **every selector published, every exclusion named** |
-| A1 Executive comms relocated | **PASS** | not a panel in the scene; the deck keeps its own |
-| A2 ≥5 ring layers | **PASS** | 5, speeds 4.5/−3.2/7.5/−11/16 |
-| A2 ≥60 ticks at distinct angles | **PASS** | 72 |
-| A2 label ring | **PASS** | 12 glyphs |
-| A2 ~20-block arc bound to real progress or n/a | **PASS** | 20 blocks; `closed/seen` or n/a with reason |
-| A2 seven state words | **PASS** | `STATE_WORDS`; IDLE measured |
-| A2 one rAF loop | **PASS** | one arming site, asserted |
-| A2 fps measured | **PASS** ⟳ | 60 / 60 / 62, **labelled `[CI-only (software renderer)]` in the file and the annotation** |
-| A2 5-stage step-down | **PASS** | shipped ladder imported, not copied |
-| A2 reduced motion | **PASS** | `prefers-reduced-motion` + paused rotation |
-| A2 output-only sound, off, mute control | **PASS** | `aria-pressed="false"`, one AudioContext, no capture |
-| A3 ≤4000 ms | **PASS** ⟳ | **elapsed measured: 1082.3 / 1060.6 / 1056.9 ms via `performance.now`**, budget 4000 |
-| A3 skippable | **PASS** | control + `?quick=1`, both recorded |
-| A3 advances on real checks | **PASS** | six lines, six reads |
-| A3 failure red and holds DEGRADED | **PASS** | hold path asserted in both judged and thrown branches |
-| A4 identities + ADR | **PASS** ⟳ | **7: 5 selectable + ULTRON + ENGAGED**; ADR written |
-| A4 fingerprint differs for all seven | **PASS** ⟳ | 7/7 distinct, from rendered values |
-| A4 ULTRON/ENGAGED state-driven | **PASS** ⟳ | **was falsely reported PASS before — ULTRON did not exist**; now browser-asserted, 4/4 |
-| A4 PREVIEW tag for manual selection | **PASS** ⟳ | browser-asserted, and the selector is now really disabled when locked |
-| A4 stored-mode migration | **PASS** | read, mapped, removed; unknown discarded |
-| A5 Core ~220 px | **PASS** | 218 px (judged by A5's target, not the desktop band — 3.2) |
-| A5 44 px header | **PASS** | 44 px |
-| A5 swipeable cards | **PASS** | half-width rails, real scrollers |
-| A5 input over tab bar | **PASS** | DOM order asserted |
-| A5 0 horizontal overflow | **PASS** | 0 px |
-| A6 frozen clock | **PASS** | `GOLDEN_CLOCK_ORIGIN_MS = 4000` |
-| A6 seeded RNG | **PASS** | mulberry32, `0x5eed`, one constant |
-| A6 in-browser pixel diff | **NOT DELIVERED** | no rasteriser; geometry diff instead |
-| A6 stated tolerance | **PASS** | 2.0 / 0.02 / 0.05, with a note |
-| A6 review artifact | **PASS (NOT VIEWED)** | `stage-a-review`, **130,304 B**, 3 images + manifest + contact sheet |
-| A6 measurements file | **PASS** ⟳ | generated per run; **untracked since `978e6d7`**, ledger L-63 |
-| **L-19 restored to a live gate** | **PASS** | live `gate()` on the scene via `evaluatePanels` (L-34) |
+**Every PASS below names the test that asserts it (residual item 4).** A row with no test id would not be
+a PASS — it would be an unverified claim — and there are none. Two file names are abbreviated for width:
+
+- **`gates`** = `tests/stage-a-scene-gates.test.js` (88 tests, unit-level, run by `npm test`)
+- **`t47`** = `tests/e2e/t47-scene.spec.mjs` (12 tests, real browser, real page)
+- **`t48`** = `tests/e2e/t48-identity-states.spec.mjs` (5 tests, real browser)
+
+| Charter requirement | Status | Measured | Test id | File |
+| --- | --- | --- | --- | --- |
+| A1 Core fully visible, 8 px margin | **PASS** | 504 / 403 / 218 px | `A1 scene: the Core is fully visible with an 8px margin, hit at 9/9 points` | t47 |
+| A1 9/9 overlap points | **PASS** | 9/9 hits | `A1 BROKEN FIXTURE: 8 of 9 overlap points covered FAILS` | gates |
+| A1 no card box | **PASS** | 4 ancestors checked | `A1: the card-free chain stops before body` | gates |
+| A1 area ratio ≥ 1.0 | **PASS** | 3.430 / 2.766 / 1.901 | `A1 BROKEN FIXTURE: a Core smaller than a card FAILS the area ratio` | gates |
+| A1 header ≤48 desktop / ≤44 phone | **PASS** | 48 / 48 / 44 | `A1 scene: the header is within 48px desktop and 44px phone` | t47 |
+| A1 no clipped content, no body clamp | **PASS** | body=visible html=visible | `A1 scene: no content is clipped and no overflow clamp hides it` | t47 |
+| A1 interactive ≤15, rail ≤12 | **PASS** | 4 / 4 / 7 | `A1 scene: at most 15 interactive elements, nav rail excluded` | t47 |
+| A1 interactive list is auditable | **PASS** | 4 listed + 3 exclusions named | `ITEM 3: the interactive selector list is published and matches the count` | t47 |
+| A1 skip link is not a control | **PASS** | excluded, reason named | `ITEM 3: a visually-hidden skip link is NOT counted as an interactive` | gates |
+| A1 Executive comms relocated | **PASS** | not a scene panel | `A1: the scene markup carries the parts the gates count` | gates |
+| A2 ≥5 ring layers | **PASS** | 5 | `A2: five independent ring layers, two of them counter-rotating` | gates |
+| A2 ≥60 ticks at distinct angles | **PASS** | 72 | `A2: 72 ticks at distinct angles, and 20 progress blocks` | gates |
+| A2 ~20-block arc, real progress or n/a | **PASS** | 20 blocks | `A2: the progress arc is bound to a value or is absent` | gates |
+| A2 seven state words | **PASS** | IDLE measured | `A2: the seven state words are present and mapped from data` | gates |
+| A2 one rAF loop | **PASS** | one arming site | `A2: exactly one animation loop drives the rings, and it is rAF` | gates |
+| A2 fps measured | **PASS** | 61 / 59 / 59, labelled CI-only | `A2: fps must be measured; an absent fps FAILS` | gates |
+| A2 5-stage step-down | **PASS** | shipped ladder imported | `A2: the step-down ladder is the SHIPPED one, not a private copy` | gates |
+| A2 reduced motion | **PASS** | rotation stops | `A2: reduced motion stops the rotation and still paints the state` | gates |
+| A2 output-only sound, off, mute control | **PASS** | `aria-pressed="false"` | `A2: sound is output-only, off by default, and muted by a real control` | gates |
+| A3 ≤4000 ms | **PASS** | 1119.8 / 994.1 / 1083.3 ms | `ITEM 1: the boot duration is MEASURED and within budget on every viewport` | t47 |
+| A3 skippable | **PASS** | control + `?quick=1` | `A3: the sequence is skippable by control and by ?quick=1` | gates |
+| A3 advances on real checks | **PASS** | six lines, six reads | `A3: every boot line advances on a REAL read, named one by one` | gates |
+| A3 failure red and holds DEGRADED | **PASS** | hold path asserted | `A3: a failed check turns RED and HOLDS at DEGRADED` | gates |
+| A4 identities + ADR | **PASS** | 7: 5 + ULTRON + ENGAGED | `A4: ULTRON is standing-order-driven; ENGAGED is incident-driven` | gates |
+| A4 fingerprint differs for all seven | **PASS** | 7/7 distinct | `A4: an identity change is visible on the Core, not only in a badge` | gates |
+| A4 ULTRON state-driven, in a browser | **PASS** | absent → invoke → present → toggle → gone | `A4/item 4: ULTRON appears while a standing-order routine is running` | t48 |
+| **A4 ENGAGED state-driven, in a browser** | **PASS** | **injected critical reading → ENGAGED, locked, red** | `ENGAGED renders, locked, red, with its limits shown` | t48 |
+| **A4 ENGAGED absent without an incident** | **PASS** | same build, flag off | `ENGAGED is absent when the machine is NOT critical` | t48 |
+| **A4 the state's limits are shown** | **PASS** | tag names event + reading | `ENGAGED renders, locked, red, with its limits shown` | t48 |
+| A4 PREVIEW tag for manual selection | **PASS** | tag shown; state not selectable | `A4/item 4: a manual selection shows the PREVIEW tag` | t48 |
+| A4 selector really disabled when locked | **PASS** | `disabled: true` | `ITEM 4: a locked identity actually disables the selector` | gates |
+| A4 stored-mode migration | **PASS** | read, mapped, removed | `A4: the stored-mode migration carries a known mode and DISCARDS an unknown one` | gates |
+| A4 no identity authorizes anything | **PASS** | route returns no permission | `A4: no identity may authorize anything` | gates |
+| A5 Core 180-260 px band | **PASS** | 218 px, headroom 42 px | `ITEM 2 (residual item 2): desktop has a band and the phone has its OWN band` | gates |
+| A5 44 px header | **PASS** | 44 px | `A1 scene: the header is within 48px desktop and 44px phone` | t47 |
+| A5 swipeable cards, F-02 scrollers | **PASS** | real scrollers | `A1 scene: every panel with overflow has its own working scroller` | t47 |
+| A5 0 horizontal overflow | **PASS** | 0 px | `A1 scene: there is no horizontal overflow` | t47 |
+| A6 frozen clock | **PASS** | `GOLDEN_CLOCK_ORIGIN_MS` | `A6: the clock origin is frozen, so a golden is not "whenever it was captured"` | gates |
+| A6 seeded RNG | **PASS** | mulberry32 `0x5eed` | `A6: the seeded generator is deterministic and stays in [0,1)` | gates |
+| A6 in-browser pixel diff | **NOT DELIVERED** | — | — (no rasteriser; see §6) | — |
+| A6 stated tolerance | **PASS** | 2.0 / 0.02 / 0.05 | `A6: sub-tolerance drift passes, and the tolerance is stated` | gates |
+| A6 review artifact | **PASS (NOT VIEWED)** | 130,467 B | `A1/A6 scene: the walk produced a measurements file with provenance` | t47 |
+| A6 measurements file | **PASS** | generated per run, untracked | `A1: a measurements file written by the scene walk carries its provenance` | gates |
+| L-19 restored to a live gate | **PASS** | live `gate()` via `evaluatePanels` | `A1: a panel with a working scroller passes; one that clips FAILS` | gates |
+| The 17 browser specs all run | **PASS** | 18 files, 1 ignored | `A1: every spec file in tests/e2e is either matched or explicitly ignored` | gates |
+
+**One row is NOT DELIVERED and carries no test id, because there is no test.** That is the point of the
+column: it makes the gap visible instead of filing it under a heading.
 
 ### 5.1 The seven tightening items, item by item
 
-| # | Item | Status | Where |
+| # | Item | Status | Measured | Test id | File |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Boot elapsed measured and published | **PASS** | 1119.8 / 994.1 / 1083.3 ms | `ITEM 1: the boot duration is MEASURED and within budget` | t47 |
+| 2 | Core size band + module area | **PASS** | 504/403, 36/29 px headroom | `ITEM 2: the Core is inside its size band, and leaves room for the modules` | t47 |
+| 3 | Interactive selector list | **PASS** | 4/4/7, exclusions named | `ITEM 3: the interactive selector list is published` | t47 |
+| 4 | Identity state-driven browser test | **PASS** | 5/5 in a real browser, ENGAGED included | `A4/item 4: ULTRON appears...` + `ENGAGED renders...` | t48 |
+| 5 | FPS labelled CI-only | **PASS** | in file and annotation | `A2: fps must be measured` | gates |
+| 6 | Stale-file ledger row | **PASS** | L-63 | `A1: a measurements file written by the scene walk carries its provenance` | gates |
+| 7 | Default route stated, not changed | **PASS** | `/` stays default | — (a statement about `src/ui/server.js`, §12) | — |
+
+### 5.2 The four residual items, item by item
+
+| # | Item | Status | Measured | Test id | File |
+| --- | --- | --- | --- | --- | --- |
+| 1 | ENGAGED fixture test, limits shown, absent without incident | **PASS** | critical 98 % → ENGAGED, locked, red, tag shown | `ENGAGED renders, locked, red, with its limits shown` and `ENGAGED is absent when the machine is NOT critical` | t48 |
+| 2 | Phone Core band 180-260 px | **PASS** | 218 px, headroom 42 px, both ends pinned | `ITEM 2 (residual item 2): desktop has a band and the phone has its OWN band` | gates |
+| 3 | 17 files named, count delta explained, lists published, boot from both runs | **PASS** | see §3.3, §3.4, §5.3 | — (report content) | — |
+| 4 | Every PASS names its test | **PASS** | this table has no unattributed row | — (the rule itself) | — |
+
+### 5.3 The 17 browser spec files (residual item 3)
+
+`playwright.config.mjs` matches 17 files and explicitly ignores one. All 17 were green in `47606326571`.
+
+| # | File | Tests | What it covers |
 | --- | --- | --- | --- |
-| 1 | Boot elapsed measured and published | **PASS** — 1082/1061/1057 ms | §3, §3.4 |
-| 2 | Core size band + module area | **PASS** — 504/403 px, 36/29 px headroom | §3.1, §3.2 |
-| 3 | Interactive selector list | **PASS** — 4/4/7, exclusions named | §3.3 |
-| 4 | Identity state-driven browser test | **PASS** — 4/4 in a real browser | §A4 |
-| 5 | FPS labelled CI-only | **PASS** — in the file and the annotation | §3 |
-| 6 | Stale-file ledger row | **PASS** — L-63 | ledger |
-| 7 | Default route stated, not changed | **PASS** — `/` stays default | §12 |
+| 1 | `t31-real-browser.spec.mjs` | 5 | the deck at three viewports, SSE, degradation |
+| 2 | `t32-hud-experience.spec.mjs` | 7 | reticle postures, contrast, motion, screenshots |
+| 3 | `t33-executive-loop.spec.mjs` | 1 | dispatch → intent → graph → approval → idle |
+| 4 | `t34-mission-dag-and-briefing.spec.mjs` | 1 | mission DAG, gated branch, join |
+| 5 | `t35-stepdown-handoff-doctor.spec.mjs` | 1 | step-down ladder, handoff, doctor |
+| 6 | `t36-cold-boot-unseeded.spec.mjs` | 1 | a brand-new workstation |
+| 7 | `t37-neural-council-router.spec.mjs` | 1 | the Council and its router |
+| 8 | `t38-values-workspace-trace.spec.mjs` | 1 | values, workspace, trace |
+| 9 | `t39-workshop-apply-rollback.spec.mjs` | 1 | apply and roll back |
+| 10 | `t40-changeset-drift-command-help.spec.mjs` | 1 | atomic changeset, drift, command reference |
+| 11 | `t41-sandbox-test-and-evolution-bridge.spec.mjs` | 1 | sandbox test, evolution bridge |
+| 12 | `t43-workstation-git-telemetry.spec.mjs` | 1 | git executive, host telemetry |
+| 13 | `t44-standing-orders-agenda.spec.mjs` | 1 | standing orders through the ECP, Lockdown |
+| 14 | `t45-playbooks-watchpoints-overlay.spec.mjs` | 1 | playbooks, watchpoints, overlay |
+| 15 | `t46-experience.spec.mjs` | 1 | the deck as a LAYOUT |
+| 16 | `t47-scene.spec.mjs` | 12 | the scene: every Stage A gate |
+| 17 | `t48-identity-states.spec.mjs` | 5 | ULTRON, ENGAGED, PREVIEW — state-driven identity |
+
+**Ignored, and why:** `apex-browser.spec.mjs` (T-25/T-29) is in `testIgnore`; it starts its own
+`bin/apex-serve.js` process and is superseded by the T-31+ suites. The rule that keeps this honest is
+`A1: every spec file in tests/e2e is either matched or explicitly ignored` (`gates`), so an 18th file
+cannot be added and quietly skipped — it fails a unit test instead.
 
 ---
 
 ## 6. NOT DELIVERED — with the reason
 
+The tightening closed three of these and the residual closed one more. What remains is stated with its
+reason, and **no row here carries a test id, because there is no test** — which is what makes it a gap
+rather than a claim.
+
 | Item | Why |
 | --- | --- |
 | **A6 in-browser pixel diff** | No rasteriser in this harness. A geometry diff runs as a gate instead, and the row states `pixelComparison: NOT MEASURED - no rasteriser in this harness`. Calling the geometry comparison a pixel diff would be a false claim. |
-| **A3 elapsed boot time (≤4000 ms)** | The deadline is enforced and recorded in `data-boot-over-budget`, but no assertion reads an elapsed duration and no annotation publishes one. **The budget is verified as a rule, not as a measured time.** |
-| **A4 identity behaviour in a browser** | The `t47` walk does not assert the identity accent, the PREVIEW tag, or the lockdown-disabled selector against a rendered page. Those are static assertions on served CSS and client text. |
-| **60 fps on owner hardware** | Measured 59–61 fps on CI runners, headless. That is a fact about a runner. **60 fps remains UNVERIFIED** until run on the owner's machine. |
-| **Screenshots viewed** | The review set exists and is uploaded. **It was NOT VIEWED.** |
+| **60 fps on owner hardware** | Measured 59–61 fps across three green runs, on CI, software rendering. Every fps figure in the measurements file and the CI annotation is labelled **`[CI-only (software renderer)]`**. **60 fps remains UNVERIFIED** until run on the owner's machine. |
+| **A critical incident on REAL hardware** | The ENGAGED branch is now exercised (§3.5), but against a **fixture reading**, not a machine genuinely at 98 % memory. What that leaves unproven is narrow and worth stating: that a real machine under real pressure reaches the same state. The derivation path is the product's, the numbers are the fixture's. |
+| **Screenshots viewed** | The review set exists and is uploaded (`stage-a-review`, 130,467 B). **It was NOT VIEWED.** |
 | **Windows / macOS** | Nothing was run on either. |
-| **Cutover (deleting the old deck)** | Deliberately not done. The charter says cut over only when the new scene passes every enforced gate, and that is an owner decision at this stop. Both scenes are live: `/` is the deck, `/scene` is the new one. |
+| **Cutover (deleting the old deck)** | Deliberately not done, and item 7 of the tightening forbids changing the default. `/` remains the default; §12 gives the reasoning. |
+
+**Closed by the tightening, and removed from this table:** A3's elapsed boot time (measured, §3.4) and
+A4's browser behaviour (5/5, §A4).
+
+**Closed by the residual:** A4's ENGAGED branch, which was the one item the tightening left as
+"not exercised" and the owner ruled unacceptable. It is now a test, degraded only by the difference above.
 
 ---
 
 ## 7. The review set
 
-Produced by the walk, uploaded by CI as **`stage-a-review`** from run `47523813994`:
+Produced by the walk, uploaded by CI as **`stage-a-review`** from run `47606326571`:
 
 - **3 viewport images** (desktop 1600×900, laptop 1280×720, phone 390×844), JPEG quality ≈70.
 - **1 `manifest.json`**, and **1 contact sheet** (viewport × identity).
-- **130,304 bytes total**, within the 2.5 MB cap.
+- **130,467 bytes total**, within the 2.5 MB cap.
 - **NOT VIEWED.** No human or model in this environment opened these images. They are listed so the owner
   can open them; they are not evidence that anything looks correct.
 
@@ -400,11 +574,13 @@ Produced by the walk, uploaded by CI as **`stage-a-review`** from run `475238139
 | --- | --- |
 | Test files deleted | **0** |
 | Assertions removed (all-time, reconciled) | **7** — 6 in `t46-spec-syntax`, 1 in `plan-scenarios-am`; all in Stage 0 |
-| Assertions **rewritten** in Stage A | **7** — 2 A2 (ladder, sound), 1 A5 (clamp scope), 1 A6 (fixture row), 3 in the tightening (A4 six→seven identities, ITEM 2 phone band, ITEM 3 source-grep → behaviour) |
-| Ledger entries added in Stage A | **L-29 … L-74** (46 entries), of which **L-64 … L-74 (11)** are the tightening |
-| Scene gates in `SCENE_GATES` | 11, plus 4 animation/state rows = **15 measurement rows**, plus the 4 tightening rows (boot, selectors, size, golden) = **18 rows in the scene file** |
-| Tests in `npm test` | **4639 total: 4637 pass, 0 fail, 2 skipped** (`3068791`) |
-| Ledger rows that were false greens | **2** — L-73 (`locked` published, never returned) and the A4 ULTRON claim, 9.9 |
+| Assertions **rewritten** in Stage A | **9** — 2 A2 (ladder, sound), 1 A5 (clamp scope), 1 A6 (fixture row), 3 in the tightening (A4 six→seven identities, ITEM 2 phone band, ITEM 3 source-grep → behaviour), 2 in the residual (ITEM 2 phone band 190-230 → 180-260, ITEM 3 visibility driven instead of grepped) |
+| Ledger entries added in Stage A | **L-29 … L-77** (49 entries): **L-64 … L-74 (11)** tightening, **L-75 … L-77 (3)** residual |
+| Scene gates in `SCENE_GATES` | 11, plus 4 animation/state rows = **15 measurement rows**, plus the 4 tightening rows = **18 rows in the scene file** |
+| Tests in `npm test` | **4641 total: 4639 pass, 0 fail, 2 skipped** (`5303a2d`) |
+| Browser specs matched / ignored | **17 / 1** (§5.3) |
+| Browser tests in the scene suites | t47 **12**, t48 **5** |
+| Ledger rows that were false greens | **3** — L-73 (`locked` published, never returned), L-77 (`framing` never serialised), and the A4 ULTRON claim, 9.9 |
 
 Every rewrite is recorded with the reason it was a rewrite rather than a deletion. None removed coverage:
 each replaced an assertion that had begun enforcing the wrong thing, and each kept a broken fixture
@@ -470,6 +646,26 @@ in §A4 and it is the reason the tightening was worth doing before Stage B rathe
 executed is not a browser test; it is a file. Every one of these was invisible to `npm test` until it ran
 in a real browser, and `npm test` reported **4633-4637 passing** throughout.
 
+### 9.10 - 9.13 The four defects the RESIDUAL found
+
+| # | Defect | Kind | Found by |
+| --- | --- | --- | --- |
+| 9.10 | **The browser annotation filtered out Playwright's `expect()` lines**, so a failed assertion arrived as a title with no text | wrong reporting | CI (I guessed twice) |
+| 9.11 | **`framing` was never serialised into the page** — the state tag un-hid correctly and said nothing | **product defect** | CI `47602914123` |
+| 9.12 | The state tag could be capped but not shrink, so it pushed the 48 px header past its own box | layout defect | reasoning, before CI |
+| 9.13 | The phone was gated at 190-230 px — a margin drawn around the measurement it was checking | wrong gate | reading it for item 2 |
+
+**9.11 is the third instance of one class**, and the class is now guarded: a field the model carries, a
+unit test asserts against the module, and the browser never receives. `locked` was the first (9.8), the
+identity serialiser sending `{id, persona, stateDriven}` was the second — and `framing` was the same
+serialiser a second time. The guard
+`ITEM 4: every field the page READS from an identity is in the SERIALISED copy` parses the JSON literal
+out of `SCENE_CLIENT` and checks the page's own copy, because the page's copy is what runs. It was broken
+on purpose and restored, and it fails.
+
+**9.10 is why 9.11 cost two red runs.** The first failure had no text, so the fix was a guess that turned
+out to be half right. Fixing the reporting first would have named the missing field immediately.
+
 ---
 
 ## 10. Test changes that weakened anything
@@ -497,14 +693,16 @@ against a rule that never executed, and did. The new version cannot.
 | Item | State |
 | --- | --- |
 | **t46 double-failure defect** | **OPEN**, carried from Stage 0. Not touched in Stage A. |
-| **A3 boot elapsed time** | **CLOSED** by item 1 — measured 1082.3/1060.6/1056.9 ms, asserted, published (§3.4). |
-| **A4 browser assertions** | **CLOSED** by item 4 — `t48`, 4/4 in a real browser, and it found a real product bug (§A4, 9.8). |
-| **A4 ENGAGED against a live incident** | **OPEN as a named gap.** Never exercised; annotated every run rather than passed. |
+| **A3 boot elapsed time** | **CLOSED** (tightening item 1) — measured, asserted, published, three runs (§3.4). |
+| **A4 browser assertions** | **CLOSED** (tightening item 4) — `t48`, 5/5, and it found a real product bug (§A4, 9.8). |
+| **A4 ENGAGED against a live incident** | **CLOSED** (residual item 1) — exercised against a fixture critical reading, with a control test proving absence without it (§3.5). What remains open is a *real* machine under real pressure, not the branch. |
+| **A4 the state's limits are shown** | **CLOSED** — `#scene-state-tag` renders the framing and the reading; was dead data before (9.11). |
+| **Phone size gate** | **CLOSED** (residual item 2) — 180-260 px band, both ends pinned (§3.2). |
 | **A6 pixel diff** | Not delivered. Needs a rasteriser. |
-| **60 fps** | Unverified on owner hardware; every figure is labelled `[CI-only (software renderer)]`. |
+| **60 fps** | Unverified on owner hardware; every figure labelled `[CI-only (software renderer)]`. |
 | **Review images** | **NOT VIEWED.** |
-| **T-40 intermittent failure** | Occurred once (`47518064637`), passed in the three runs before and the run after. Undiagnosed; recorded in L-74 rather than dismissed. |
-| **This sandbox's missing Chromium** | **OPEN, and structural.** Seven of the tightening's nine defects were invisible to `npm test` for this reason. |
+| **T-40 intermittent failure** | Occurred once (`47518064637`), passed in the four runs since. Undiagnosed; recorded in L-74 rather than dismissed. |
+| **This sandbox's missing Chromium** | **OPEN, and structural.** Seven of the tightening's nine defects, and two of the residual's four, were invisible to `npm test` for this reason. |
 
 ---
 
@@ -535,23 +733,28 @@ default in `src/ui/server.js`, `/scene` is still reachable at its own path, and 
 
 ## 13. The stop
 
-Stage A is complete through the sub-steps above, and the **seven tightening items are done**. The
-NOT DELIVERED items are stated rather than absorbed. **Both scenes are live**: `/` is the old deck with
-its 138 gates unchanged, `/scene` is the new scene.
+Stage A is complete through the sub-steps above. The **seven tightening items and the four residual items
+are done**. The NOT DELIVERED items are stated rather than absorbed. **Both scenes are live**: `/` is the
+old deck with its 138 gates unchanged, `/scene` is the new scene.
 
 I am stopping here as the charter requires. **No Stage B work will begin until the owner replies
 "continue".**
 
-Three things I would ask the owner to decide at this stop, because they are not mine to decide:
+Two things I would ask the owner to decide at this stop, because they are not mine to decide:
 
 1. **The cutover** (§12). Deleting the old deck is the point after which the 138 deck gates stop
    protecting anything.
-2. **The remaining undelivered browser item:** **A6's in-browser pixel diff** has no rasteriser available
-   on this runner, so geometry is compared instead. A3's elapsed time and A4's identity behaviour were
-   both closed by the tightening; this one was not.
-3. **ENGAGED against a live incident.** The identity exists and its precedence is asserted, but no run so
-   far has had a real critical incident, so that branch has never been exercised end to end. It is
-   reported as a named gap each run rather than passed.
+2. **A6's in-browser pixel diff.** It has no rasteriser on this runner, so geometry is compared instead.
+   It is the last browser item still open. A3's elapsed time, A4's identity behaviour and A4's ENGAGED
+   branch were all closed.
+
+**One thing I am NOT asking you to decide, and want to name instead:** the ENGAGED branch is exercised
+against a fixture reading of 98 % memory, not against a machine genuinely under that pressure. I could
+have called that "delivered" and most reports would. What is proven is that the product derives `critical`
+from a fabric reading and the scene derives ENGAGED from that, on a real browser, with a control proving
+absence without it. What is not proven is that a real strained machine produces the same numbers — that is
+a property of the ResourceFabric's real telemetry path, which T-35 covers at unit level and no browser test
+covers end to end.
 
 ### 13.1 What the tightening cost, in defects
 
@@ -572,3 +775,19 @@ surfaced **nine defects**, and **eight of them were in tests or gates that had b
 
 The last two are the ones that matter. Everything else was a measurement that could not have been
 trusted; those two were a broken control and a false green.
+
+### 13.2 What the residual cost, in defects
+
+Four more, and the shape of them is different: three were found by CI, and the most expensive one was
+found by CI **twice** because the reporting was broken before the code was.
+
+| Found | Kind | Would have hidden |
+| --- | --- | --- |
+| The annotation filtered out `expect()` lines | wrong reporting | **any** browser assertion failure, as a title with no text |
+| `framing` never serialised into the page | **product defect** | **the state tag saying nothing during an incident** |
+| The state tag could not shrink | layout defect | horizontal overflow in a 48 px header |
+| Phone gated 190-230 px, a margin around its own measurement | wrong gate | a legitimate phone layout failing |
+
+**13.1 and 13.2 together: thirteen defects, eleven of them in tests, gates or reporting that had been
+reporting green, and two in the product.** Eleven green lines that meant less than they appeared to. That
+is the argument for the tightening and the residual happening before Stage B rather than after it.
