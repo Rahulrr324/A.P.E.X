@@ -1051,6 +1051,44 @@ test('A1: no template literal in scene.js leaks a stray backtick into its conten
   assert.equal((SCENE_CLIENT.match(/`/g) || []).length, 0, 'SCENE_CLIENT must contain no backticks');
 });
 
+test('ITEM 4: every field the page READS from an identity is in the SERIALISED copy', () => {
+  // This is the general form of two separate defects, both found in CI:
+  //
+  //   1. applyIdentity() returned no `locked`, so the selector never disabled.
+  //   2. The identity serialiser sent only { id, persona, stateDriven }, so the state tag rendered EMPTY
+  //      and CI failed with "toContain(expected) ... expect(tag.text)".
+  //
+  // Both are the same class: a field the model carries, the unit tests assert against the MODULE, and the
+  // browser never receives. A unit test that reads `IDENTITIES` cannot see it, because `IDENTITIES` is
+  // not what the page runs - the JSON literal in SCENE_CLIENT is. So this test parses that literal and
+  // checks the page's own copy.
+  const serialised = JSON.parse(SCENE_CLIENT.match(/var IDENTITIES = (\[[\s\S]*?\]);/)[1]);
+  assert.equal(serialised.length, IDENTITIES.length, 'every identity must reach the page');
+  for (const entry of serialised) {
+    assert.equal(typeof entry.id, 'string');
+    assert.equal(typeof entry.persona, 'string');
+    assert.equal(typeof entry.stateDriven, 'boolean');
+    assert.equal(typeof entry.framing, 'string', `${entry.id} must carry its framing: the state tag renders it`);
+  }
+  // And the tag must actually consume it, not merely have it available.
+  assert.match(SCENE_CLIENT, /entry\.framing/, 'the tag must read the framing');
+  assert.match(SCENE_CLIENT, /stateTag\.textContent = why/, 'and write it to the tag');
+  // A state-driven identity is the only thing that may show the tag.
+  assert.match(SCENE_CLIENT, /var stateDriven = entry\.stateDriven === true/);
+});
+
+test('ITEM 4: the state tag is hideable AND shrinkable, so it cannot break the 48px header', () => {
+  // The tag is a sentence in a fixed-height nowrap flex row whose every other child is flex: 0 0 auto.
+  // A max-width alone leaves it at full intrinsic width and it pushes the row out of its own box, which
+  // is horizontal overflow. It has to be the item that YIELDS.
+  assert.match(SCENE_PAGE, /id="scene-state-tag"[^>]*hidden/, 'the tag ships hidden: no state, no claim');
+  const rule = SCENE_CSS.match(/\.state-tag \{([^}]*)\}/);
+  assert.ok(rule, 'the state tag must have a rule');
+  assert.match(rule[1], /flex: 0 1 auto/, 'it must be allowed to shrink');
+  assert.match(rule[1], /min-width: 0/, 'a flex item with min-width:auto refuses to shrink');
+  assert.match(rule[1], /text-overflow: ellipsis/, 'and it truncates rather than wraps');
+});
+
 test('A1: the skip link is hidden in place, not parked off-screen', () => {
   // left:-9999px is a real element 9,999px left of the page: horizontal overflow, measured by the walk.
   assert.doesNotMatch(SCENE_CSS, /-9999px/, 'a negative off-screen offset is horizontal overflow');

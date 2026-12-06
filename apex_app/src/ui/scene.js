@@ -1133,7 +1133,17 @@ export const SCENE_CLIENT = `'use strict';
   // scene.js). The client may not invent a precedence order, because the rule that matters - a
   // lockdown overrides a manual selection - is a safety rule and belongs where it can be tested
   // without a browser.
-  var IDENTITIES = ${JSON.stringify(IDENTITIES.map((entry) => ({ id: entry.id, persona: entry.persona, stateDriven: entry.stateDriven })))};
+  // STAGE A RESIDUAL (item 1): framing travels with the identity.
+  //
+  // This line mapped only { id, persona, stateDriven }, so entry.framing was undefined inside the page and
+  // the state tag I had just added rendered EMPTY - the tag was correctly unhidden during an incident and
+  // had nothing to say. CI said so precisely ("toContain(expected) ... expect(tag.text)" at the tag
+  // assertion) only after the browser annotation stopped filtering out expect() lines.
+  //
+  // The lesson is the same one as applyIdentity's missing locked flag: a field the model carries, the unit
+  // tests assert, and the serialiser drops is a field that does not exist. The unit test below now drives
+  // the SERIALISED copy rather than the module's array, because that is the copy the page actually runs.
+  var IDENTITIES = ${JSON.stringify(IDENTITIES.map((entry) => ({ id: entry.id, persona: entry.persona, stateDriven: entry.stateDriven, framing: entry.framing })))};
   var ACCENTS = ${JSON.stringify(ACCENT_BY_IDENTITY)};
   var selectedIdentity = null;   // null = no manual selection; the server decides
   var previewTag = document.getElementById('scene-preview-tag');

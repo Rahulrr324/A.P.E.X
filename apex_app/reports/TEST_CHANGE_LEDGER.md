@@ -469,3 +469,26 @@ the ceiling (a Core wider than the screen is never right) but never raise it. `b
 Both ends are pinned by broken fixtures: 179 px fails as "under the 180px floor", 300 px as "exceeds
 260px", and 180 and 260 themselves pass, so the test is exercising the band rather than where the fixture
 numbers happened to land.
+
+### L-77 - Three fields and a flex item, and a workflow filter that hid all of it
+
+**Reason.** STAGE A RESIDUAL items 1 and 4, from CI runs `47599443662` and `47602914123`.
+
+1. **The browser annotation filtered out the assertion.** `browser-failures` collected lines matching
+   `Error:|Expected|Timeout|...` and discarded Playwright's own failure syntax, which is
+   `> 268 |   expect(tag.text, '...').toContain('...')`. A failed expectation therefore arrived as a test
+   title with no text at all, and I spent a round guessing at header height. The filter now treats
+   `expect(` / `.toBe(` / `.toContain(` as first-class, and the next run named the exact line.
+2. **`framing` was never serialised into the page.** The identity list sent to the browser was
+   `{ id, persona, stateDriven }`. So the new `#scene-state-tag` was correctly un-hidden during an
+   incident, correctly attributed to `critical-incident`, and **empty** - `entry.framing` was `undefined`
+   because the serialiser never sent it. This is the *third* instance of one class: a field the model
+   carries, a unit test asserts against the module, and the browser never receives (`locked` was the
+   first, in L-73). The guard is now a test that parses the JSON literal out of `SCENE_CLIENT` and checks
+   the page's own copy, and it is proven to fail when the field is removed.
+3. **The tag could not shrink.** Every child of the 48 px header is `flex: 0 0 auto`; a tag with only
+   `max-width` keeps its full intrinsic width and pushes the row past its own `overflow: hidden` box.
+   `flex: 0 1 auto; min-width: 0` makes it the item that yields. Guarded by a CSS assertion.
+
+**Verification.** 88/88 in `stage-a-scene-gates`, both new guards broken on purpose and restored. The full
+suite below.
