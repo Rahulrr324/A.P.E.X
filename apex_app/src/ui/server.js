@@ -24,7 +24,7 @@ import { IMMUTABLE_BOUNDARY_CODE, governanceBoundaryPolicy } from '../evolution/
 import { hudStatus } from './hud.js';
 import { createDoctor } from '../system/doctor.js';
 // STAGE A1 (2026-12-01): the new scene, served at /scene behind staged replacement.
-import { SCENE_PAGE, SCENE_CSS, SCENE_CLIENT, identitySignalsFrom, resolveIdentityWithSignals } from './scene.js';
+import { SCENE_PAGE, SCENE_CSS, SCENE_CLIENT, identitySignalsFrom, resolveIdentityWithSignals, scenePageWith, CSP_VIOLATION_PROBE } from './scene.js';
 
 export const UI_LIMITS = Object.freeze({
   maxBodyBytes: 64 * 1024,
@@ -2261,7 +2261,11 @@ export function createUiServer({
           : "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         'cross-origin-opener-policy': 'same-origin',
       }));
-      res.end(SCENE_PAGE);
+      // STAGE A-REV item 0.b.3: `?csp-probe=1` serves the page with one deliberate inline style so a
+      // test can watch the console gate go red. It cannot hide a violation, only add one, and it is
+      // required to present the exact probe token - so it is not a way to serve arbitrary attributes.
+      const probe = url.searchParams.get('csp-probe') === '1' ? CSP_VIOLATION_PROBE : null;
+      res.end(scenePageWith({ probe }));
       return;
     }
     if (scenePath === '/scene/identity') {

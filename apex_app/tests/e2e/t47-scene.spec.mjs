@@ -216,6 +216,29 @@ test('ITEM 3: the interactive selector list is published and matches the count',
   }
 });
 
+test('STAGE A-REV: zero console errors and zero page errors on /scene', async () => {
+  const result = await walk();
+  for (const row of result.rows) {
+    const con = row.console;
+    expect(con, `${row.viewport.name}: the console verdict must travel on the row`).toBeTruthy();
+    // A CSP violation is a console ERROR. It is quoted, not counted, so a failure names the rule.
+    expect(con.errors, `${row.viewport.name}: console errors - ${(con.errors ?? []).join(' | ')}`).toEqual([]);
+    expect(con.pageErrors, `${row.viewport.name}: page errors - ${(con.pageErrors ?? []).join(' | ')}`).toEqual([]);
+  }
+});
+
+test('STAGE A-REV: the served scene has no inline style attribute (CSP style-src-attr)', async () => {
+  // Five inline style="--dash:..." attributes were five CSP violations on every load. This asserts the
+  // SERVED HTML, so the repair cannot regress without a browser there to notice it.
+  const sceneUrl = new URL('/scene', baseUrl);
+  sceneUrl.searchParams.set('token', new URL(baseUrl).searchParams.get('token') ?? '');
+  const response = await fetch(sceneUrl.href, { redirect: 'follow' });
+  const html = await response.text();
+  expect(html).toContain('id="core-svg"');
+  const inline = html.match(/\sstyle=/g) ?? [];
+  expect(inline.length, `inline style attributes in the served scene: ${inline.length}`).toBe(0);
+});
+
 test('A1 scene: the header is within 48px desktop and 44px phone, and does not wrap', async () => {
   const result = await walk();
   for (const row of result.rows) {

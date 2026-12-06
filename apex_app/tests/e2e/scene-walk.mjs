@@ -443,6 +443,22 @@ export async function walkScene({
         reducedMotion: 'no-preference',
       });
       const page = await context.newPage();
+      // STAGE A-REV item 0.b.3 / item 5: THE CONSOLE GATE THAT WAS MISSING.
+      //
+      // t31 has had a "zero console errors" gate since T-31, but it listens to the DECK at '/'. This walk
+      // measured '/scene' and registered no listener at all, so five CSP violations (inline style
+      // attributes) logged an error on every single load of the scene and not one gate could see it. The
+      // gate existed, was respected, and examined a different page.
+      //
+      // BOTH channels are captured, because they are not the same channel: a CSP violation arrives as a
+      // console error, while an uncaught exception arrives as a pageerror. A gate that listens only to
+      // pageerror would still have missed all five.
+      const consoleErrors = [];
+      const pageErrors = [];
+      page.on('console', (message) => {
+        if (message.type() === 'error') consoleErrors.push(message.text());
+      });
+      page.on('pageerror', (error) => pageErrors.push(String(error && error.message ? error.message : error)));
       // Built with the URL parser, not by concatenation. `baseUrl.replace(/\?.*$/, '')` leaves the
       // trailing slash, so `${base}/scene` became `//scene` - a different pathname, which the route does
       // not match, which fell through to the deck. The walk then measured the OLD DECK and reported
@@ -641,6 +657,23 @@ export async function walkScene({
         row.sceneGolden = { ok: false, differences: [`the comparison could not run: ${error.message}`] };
         failures.push(`${viewport.name}: golden could not run - ${error.message}`);
       }
+      // STAGE A-REV item 5 / 0.b.3: THE CONSOLE GATE, now hard on /scene.
+      //
+      // Zero console errors and zero uncaught pageerrors. CSP violations land on the console channel and
+      // are the specific class this was blind to, so the message is quoted rather than counted: a number
+      // of errors tells a reader nothing about which rule broke.
+      row.console = {
+        errors: consoleErrors.slice(0, 20),
+        pageErrors: pageErrors.slice(0, 20),
+        ok: consoleErrors.length === 0 && pageErrors.length === 0,
+      };
+      if (consoleErrors.length > 0) {
+        failures.push(`${viewport.name}: ${consoleErrors.length} console error(s) - ${consoleErrors.slice(0, 3).join(' | ')}`);
+      }
+      if (pageErrors.length > 0) {
+        failures.push(`${viewport.name}: ${pageErrors.length} uncaught page error(s) - ${pageErrors.slice(0, 3).join(' | ')}`);
+      }
+
       rows.push(row);
 
       for (const [name, verdict] of Object.entries(verdicts)) {

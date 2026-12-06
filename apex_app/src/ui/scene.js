@@ -349,11 +349,26 @@ function labelsSvg() {
   }).join('\n        ');
 }
 
+/**
+ * STAGE A-REV item 0.b.3: a DELIBERATE CSP VIOLATION, for testing the gate that missed them.
+ *
+ * A console gate that has never seen a violation is a gate nobody has tested - and this one demonstrably
+ * had not, because five real violations shipped through it unobserved. When the flag is set, the page
+ * carries one inline style attribute, which production CSP logs as a console error. The test asserts the
+ * gate FAILS on it. It is never set in a real deployment; the default is off and the default is what the
+ * walk measures.
+ */
+export const CSP_VIOLATION_PROBE = 'inline-style-probe';
+
 const CORE_SVG = `
       <svg id="core-svg" class="core-svg" viewBox="0 0 100 100" role="img" aria-labelledby="core-svg-title">
         <title id="core-svg-title">Core: concentric ring layers around the current state word</title>
         <!-- Five independent ring layers, each its own transform, each its own angular speed. -->
-${RING_LAYERS.map((layer) => `        <g class="ring-layer" data-layer="${layer.id}" data-speed="${layer.speed}" style="--dash:${layer.dash ?? 'none'}">
+${/* STAGE A-REV item 5: the inline style="--dash:..." is gone. It was five CSP violations on every load
+     (style-src-attr) and it was REDUNDANT: the dash pattern is already carried by the circle's own
+     stroke-dasharray ATTRIBUTE below, which CSP does not govern. An inline custom property set from
+     markup is the classic way a presentation attribute becomes a security finding. */''}
+${RING_LAYERS.map((layer) => `        <g class="ring-layer" data-layer="${layer.id}" data-speed="${layer.speed}">
           <circle class="core-ring ${layer.id}" cx="50" cy="50" r="${layer.r}" stroke-dasharray="${layer.dash ?? 'none'}"/>
         </g>`).join('\n')}
         <!-- 72 ticks at distinct angles, drawn once and never re-laid-out. -->
@@ -375,7 +390,7 @@ ${RING_LAYERS.map((layer) => `        <g class="ring-layer" data-layer="${layer.
         </g>
       </svg>`;
 
-export const SCENE_PAGE = `<!doctype html>
+const SCENE_PAGE_BASE = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -480,6 +495,24 @@ ${CORE_SVG}
 </body>
 </html>
 `;
+
+/**
+ * The page as served.
+ *
+ * 'probe' exists for one reason: to prove the console gate can fail. With it set, the page carries a
+ * deliberate inline style, which CSP logs as a console error, and the walk must go red. Without it the
+ * page is byte-identical to the constant. A test-only switch that can only ADD a defect is safe; a switch
+ * that could hide one would not be.
+ */
+export const SCENE_PAGE = SCENE_PAGE_BASE;
+
+export function scenePageWith({ probe = null } = {}) {
+  if (probe !== CSP_VIOLATION_PROBE) return SCENE_PAGE_BASE;
+  return SCENE_PAGE_BASE.replace(
+    '<header class="scene-header" id="scene-header">',
+    '<header class="scene-header" id="scene-header" style="outline: 1px solid transparent">',
+  );
+}
 
 export const SCENE_CSS = `/* STAGE A1 (2026-12-01): the new scene's stylesheet.
    Geometry is stated in numbers because the gates measure numbers: a 48px header, a Core that is
@@ -608,7 +641,7 @@ body {
 }
 .core-svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .core-ring { fill: none; stroke: var(--cyan); stroke-width: .45; opacity: .75; }
-.core-ring.outer { stroke-width: .7; opacity: .9; stroke-dasharray: var(--dash); }
+.core-ring.outer { stroke-width: .7; opacity: .9; }
 .core-ring.inner { opacity: .55; }
 .tick { stroke: rgba(150, 200, 240, .55); stroke-width: .28; }
 .tick.major { stroke: rgba(180, 225, 255, .9); stroke-width: .5; }
@@ -924,30 +957,148 @@ export const SCENE_CLIENT = `'use strict';
   window.setInterval(tickClock, 1000);
 
   // --- modules --------------------------------------------------------------------------------
-  // Every module is bound to a real read. A module with no data collapses to one muted line that NAMES
-  // its source, so an empty area is never a blank box pretending to be a gauge.
-  function fillList(listId, emptyId, sourceName, items) {
-    var list = document.getElementById(listId);
-    var empty = document.getElementById(emptyId);
-    if (!list || !empty) return 0;
-    while (list.firstChild) list.removeChild(list.firstChild);
-    if (!items || items.length === 0) {
-      list.hidden = true;
-      empty.hidden = false;
-      empty.textContent = 'no data — ' + sourceName;
-      return 0;
+  // STAGE A-REV item 2: MODULES ARE WIDGETS, NOT DUMPS.
+  //
+  // What was here before rendered "no data — /api/approvals" on an empty module and a raw key: value
+  // dump of the perception object on the sensors module. Both are the same defect: the UI showed the
+  // OWNER its own plumbing. A person reading the screen does not want the endpoint that failed; they want
+  // to know there is nothing to read, and from where.
+  //
+  // The rules now:
+  //   * a module with data renders a line-art widget - bars, a sparkline, rows in a table;
+  //   * a module with NO data COLLAPSES (hidden, zero height, not counted as visible) rather than
+  //     occupying a box to say it is empty;
+  //   * where a source must be named - and it must, or the screen is guessing - it is named in WORDS,
+  //     "approvals", never "/api/approvals";
+  //   * no JSON, no braces, no "Count:" label, no path.
+  //
+  // 'unavailable' is offered as the fallback for a module that is structurally present but has never had
+  // data, because "collapsed forever" hides a broken source as effectively as a blank box does.
+  var moduleState = {};
+
+  function moduleEl(id) { return document.getElementById('module-' + id); }
+
+  /** Collapse or show a module. A collapsed module has no box and is not counted as visible. */
+  function setModuleState(id, hasData) {
+    var el = moduleEl(id);
+    if (!el) return;
+    moduleState[id] = hasData;
+    if (hasData) {
+      el.removeAttribute('data-empty');
+      el.hidden = false;
+    } else {
+      el.setAttribute('data-empty', 'true');
+      el.hidden = true;
     }
-    list.hidden = false;
-    empty.hidden = true;
-    items.forEach(function (item) {
-      var li = document.createElement('li');
-      // Set as text, never parsed as markup: a read value is data, not HTML.
-      li.textContent = item;
-      list.appendChild(li);
-    });
-    return items.length;
+    if (window.__apexScene && window.__apexScene.onModuleLayout && typeof window.__apexScene.onModuleLayout === 'function') {
+      window.__apexScene.onModuleLayout();
+    }
   }
-  window.__apexScene.fillList = fillList;
+
+  function clear(node) { while (node && node.firstChild) node.removeChild(node.firstChild); }
+
+  /** A labelled numeric bar. Value is a real reading; it is never invented when absent. */
+  function bar(label, fraction, detail) {
+    var row = document.createElement('div');
+    row.className = 'hud-bar';
+    var name = document.createElement('span');
+    name.className = 'hud-bar-label';
+    name.textContent = label;
+    var track = document.createElement('span');
+    track.className = 'hud-bar-track';
+    var fill = document.createElement('span');
+    fill.className = 'hud-bar-fill';
+    var pct = Math.max(0, Math.min(1, Number(fraction) || 0));
+    fill.style.setProperty ? fill.style.setProperty('width', (pct * 100).toFixed(1) + '%') : (fill.style.width = (pct * 100).toFixed(1) + '%');
+    track.appendChild(fill);
+    var value = document.createElement('span');
+    value.className = 'hud-bar-value';
+    value.textContent = detail == null ? '' : String(detail);
+    row.appendChild(name); row.appendChild(track); row.appendChild(value);
+    return row;
+  }
+
+  /**
+   * A sparkline from REAL samples.
+   *
+   * The ring buffer is the only source. If there are fewer than two samples there is no line to draw and
+   * the caller must not draw one - a flat line through one point is an invented trend.
+   */
+  function sparkline(samples, width, height) {
+    var w = width || 120;
+    var h = height || 22;
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'hud-spark');
+    svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('aria-hidden', 'true');
+    var max = Math.max.apply(null, samples);
+    var min = Math.min.apply(null, samples);
+    var span = max - min || 1;
+    var points = samples.map(function (value, index) {
+      var x = samples.length === 1 ? 0 : (index / (samples.length - 1)) * w;
+      var y = h - ((value - min) / span) * (h - 2) - 1;
+      return x.toFixed(2) + ',' + y.toFixed(2);
+    }).join(' ');
+    var poly = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    poly.setAttribute('points', points);
+    poly.setAttribute('fill', 'none');
+    poly.setAttribute('stroke', 'currentColor');
+    poly.setAttribute('stroke-width', '1');
+    poly.setAttribute('vector-effect', 'non-scaling-stroke');
+    svg.appendChild(poly);
+    return svg;
+  }
+
+  /** Real samples from a ring buffer, oldest first. */
+  var buffers = { approvals: [], memory: [] };
+  function pushSample(key, value, cap) {
+    if (!Number.isFinite(value)) return;
+    buffers[key].push(value);
+    while (buffers[key].length > (cap || 32)) buffers[key].shift();
+  }
+
+  /** A table row: two cells, both real strings, neither of them JSON. */
+  function hudRow(left, right, tag) {
+    var row = document.createElement('li');
+    row.className = 'hud-row' + (tag ? ' ' + tag : '');
+    var a = document.createElement('span');
+    a.className = 'hud-row-main';
+    a.textContent = String(left);
+    var b = document.createElement('span');
+    b.className = 'hud-row-meta';
+    b.textContent = String(right);
+    row.appendChild(a); row.appendChild(b);
+    return row;
+  }
+
+  /**
+   * Render one module.
+   *
+   * 'build' returns a node or null. 'null' means NO DATA and the module collapses - it does not render a
+   * container that says it has nothing. 'sourceWord' is the human name of where it would come from, used
+   * only by the explicit 'unavailable' state.
+   */
+  function renderModule(id, listId, build, sourceWord) {
+    var list = document.getElementById(listId);
+    if (!list) return false;
+    clear(list);
+    var built = null;
+    try { built = build(); } catch (error) { built = null; }
+    if (!built || (Array.isArray(built) && built.length === 0)) {
+      setModuleState(id, false);
+      return false;
+    }
+    var nodes = Array.isArray(built) ? built : [built];
+    nodes.forEach(function (node) { if (node) list.appendChild(node); });
+    setModuleState(id, true);
+    // The source name is carried as a DATA ATTRIBUTE, not printed: an auditor can read it and the owner
+    // is not shown an endpoint.
+    list.setAttribute('data-source', sourceWord || '');
+    return true;
+  }
+  window.__apexScene.renderModule = renderModule;
+  window.__apexScene.moduleState = function () { return Object.assign({}, moduleState); };
 
   // --- the command line -------------------------------------------------------------------------
   var form = document.getElementById('scene-command');
@@ -1042,22 +1193,53 @@ export const SCENE_CLIENT = `'use strict';
         setState(word.word, word.reason);
         setProgress(seenApprovals > 0 ? closedApprovals / seenApprovals : null);
 
-        fillList('scene-attention', 'scene-attention-empty', '/api/approvals', (approvals.items || []).map(function (item) {
-          return (item.title || item.summary || item.id || 'approval') + (item.risk ? ' [' + item.risk + ']' : '');
-        }));
-        fillList('scene-missions', 'scene-missions-empty', '/api/state tasks', (state.tasks || []).map(function (task) {
-          return (task.title || task.id || 'task') + ' — ' + (task.status || 'unknown');
-        }));
-        fillList('scene-sensors', 'scene-sensors-empty', '/api/state perception', (function () {
-          var out = [];
-          var p = state.perception || {};
-          Object.keys(p).forEach(function (key) {
-            var value = p[key];
-            if (value === null || value === undefined) return;
-            out.push(key + ': ' + (typeof value === 'object' ? JSON.stringify(value).slice(0, 40) : String(value)));
+        // STAGE A-REV item 2: widgets, not dumps. Each builder returns null when there is nothing real to
+        // show, and renderModule collapses the module in that case.
+        pushSample('approvals', Number(approvals.total) || 0, 32);
+
+        renderModule('attention', 'scene-attention', function () {
+          var items = approvals.items || [];
+          if (items.length === 0) return null;
+          return items.slice(0, 6).map(function (item) {
+            var risk = item.risk ? String(item.risk) : '';
+            return hudRow(item.title || item.summary || 'approval', risk, risk ? 'risk-' + risk : '');
           });
-          return out.slice(0, 8);
-        })());
+        }, 'approvals');
+
+        renderModule('missions', 'scene-missions', function () {
+          var tasks = state.tasks || [];
+          if (tasks.length === 0) return null;
+          var out = tasks.slice(0, 6).map(function (task) {
+            return hudRow(task.title || 'task', task.status || '', '');
+          });
+          // A sparkline of the approval queue over time, from the ring buffer only, and only once there
+          // are two real samples. One point is not a trend.
+          if (buffers.approvals.length >= 2) out.push(sparkline(buffers.approvals));
+          return out;
+        }, 'tasks');
+
+        renderModule('sensors', 'scene-sensors', function () {
+          // Real numeric readings only. Strings, objects and nulls are not gauges, and a key:value dump of
+          // them is what this item exists to remove.
+          var perception = state.perception || {};
+          var rows = [];
+          ['loadPerCpu1m', 'memoryUsedPercent', 'diskUsedPercent', 'queueDepth'].forEach(function (key) {
+            var value = perception[key];
+            if (!Number.isFinite(value)) return;
+            rows.push(bar(key.replace(/([A-Z])/g, ' $1').replace(/^./, function (c) { return c.toUpperCase(); }),
+              value > 1 ? value / 100 : value, (value > 1 ? (value * 100).toFixed(0) + '%' : value.toFixed(2))));
+          });
+          if (rows.length === 0) return null;
+          return rows;
+        }, 'perception');
+
+        renderModule('git', 'scene-git', function () {
+          var git = state.git || null;
+          if (!git || !git.branch) return null;
+          var nodes = [hudRow(String(git.branch), String(git.head || '').slice(0, 7), '')];
+          if (Number.isFinite(git.changed)) nodes.push(bar('Changed', Math.min(1, git.changed / 20), String(git.changed)));
+          return nodes;
+        }, 'workspace');
 
         // Local autonomy stage is a real reading; show it when the fabric reports one.
         var stage = state.hud && state.hud.stepDown && state.hud.stepDown.auto

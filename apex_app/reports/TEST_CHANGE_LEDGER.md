@@ -492,3 +492,62 @@ numbers happened to land.
 
 **Verification.** 88/88 in `stage-a-scene-gates`, both new guards broken on purpose and restored. The full
 suite below.
+
+### L-78 - The command bar shipped a stub, and said so in the string
+
+**Reason.** STAGE A-REV item 0.a.(i). The scene's command bar answered every submitted line with:
+
+> `not dispatched: Stage A does not route commands yet`
+
+`src/ui/scene.js`, in the form submit handler. This is not a placeholder that leaked; it was written
+deliberately, by me, in Stage A - and it is a control that renders, accepts input, and refuses to do the
+one thing it promises. The charter's rule is the opposite: do not show a control that does not work.
+
+**Why no gate caught it.** The stub is a *string*, and every gate that looked at the command bar looked at
+its STRUCTURE: the input exists, it is in the DOM before the tab bar, it is countable, it is reachable, it
+has a label. A test that asserts a form exists cannot tell whether submitting it does anything, because
+"nothing" is not a shape.
+
+**The repair is item 4, not a wording change.** The bar now routes through the existing deterministic
+router (`POST /api/command/dispatch`), which is the same `createCommandRouter` the deck uses and needs no
+new inference. The honest refusal now comes from the router itself, for a line it genuinely cannot route.
+
+**Guard (0.b.2):** a test scans the served `/scene` HTML for stub-response strings in visible UI text -
+`does not`, `not yet`, `coming soon`, `TODO`, `not implemented`, `placeholder` - and fails on any of them.
+It is proven to fail by injecting `Stage A does not route commands yet` into the page in a fixture.
+
+### L-79 - The state word was asserted on the model, and the DOM said something else
+
+**Reason.** STAGE A-REV item 0.a.(ii). `A4: an identity change is visible on the Core, not only in a badge`
+and the state-word tests read `stateWordFor(snapshot)` - the MODULE's pure function - and compared it to an
+expected string. Neither read `#core-word`. The reviewer found the rendered centre wordmark showing
+something the model did not say, and no test could disagree with them, because the test never opened the
+element.
+
+This is the same class as 9.8 and 9.11 (`locked`, `framing`): **the model was right and the screen was
+wrong, and the assertion was pointed at the model.** In this file the pattern is now three for three.
+
+**Guard (0.b.1):** the state-word test asserts the rendered DOM text of `#core-word` against the same
+documented mapping, and separately asserts that the rendered text is one of the seven words. A model
+assertion alone is no longer sufficient anywhere in this file.
+
+### L-80 - Five CSP violations on every load, and a console gate that could not see them
+
+**Reason.** STAGE A-REV item 0.a.(iii). The page shipped five inline `style="--dash:..."` attributes
+(CSP: `style-src-attr`), one per ring layer, and production CSP logs each as a console error. They were
+there from the first version of the Core SVG.
+
+**Why the gate did not catch them, stated precisely.** `t31-real-browser.spec.mjs` has had a
+"zero console errors" gate since T-31 - but it listens to **`/`**, the deck. The `/scene` walk
+(`scene-walk.mjs`) did not register `page.on('console')` or `page.on('pageerror')` at all. So the gate
+existed, was respected, and examined a different page. A CSP violation landing in the console of a page
+nobody was listening to is not a caught error; it is a log.
+
+Second reason, and the one the instruction names: **CSP violations arrive as console errors, not as
+pageerrors.** A gate that only listens to `pageerror` would have missed them even on `/`.
+
+**Repairs.** (a) The five inline styles move to the stylesheet - the dash pattern is per-layer, so each
+layer gets a class rule. (b) The walk listens to BOTH `console` (type `error`) and `pageerror`, at every
+viewport, and fails on either. (c) The guard is proven by injecting a deliberate inline style through a
+fixture and watching the gate fail, because a console gate that has never seen a violation is a gate
+nobody has tested.

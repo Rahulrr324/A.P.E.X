@@ -41,6 +41,9 @@ import {
   identityFingerprint,
   fingerprintKey,
   resolveIdentity,
+  // STAGE A-REV item 0.b.3 / item 5: the CSP probe, so the console gate has a failure it has seen.
+  scenePageWith,
+  CSP_VIOLATION_PROBE,
 } from '../src/ui/scene.js';
 import { VISUAL_STAGES } from '../src/ui/hud.js';
 
@@ -350,8 +353,10 @@ test('A2/A3 SOURCE GUARD: no backtick may appear inside the served templates', (
   // message. Each time the failure surfaced as a SyntaxError in an unrelated test file. The guard is here
   // because the mistake is invisible in a diff and the error message points at the wrong place.
   const source = readFileSync(join(appRoot, 'src', 'ui', 'scene.js'), 'utf8');
-  for (const name of ['SCENE_PAGE', 'SCENE_CSS', 'SCENE_CLIENT']) {
-    const start = source.indexOf(`export const ${name} = \``);
+  // SCENE_PAGE is now an alias of SCENE_PAGE_BASE (it gained a test-only probe wrapper in item 0.b.3),
+  // so the guard looks for the literal itself under either name rather than assuming the old one.
+  for (const name of ['SCENE_PAGE_BASE', 'SCENE_CSS', 'SCENE_CLIENT']) {
+    const start = source.indexOf(`const ${name} = \``);
     assert.ok(start > 0, `${name} must exist`);
     const body = source.slice(start + `export const ${name} = \``.length);
     const end = body.indexOf('\n`;');
@@ -1087,6 +1092,88 @@ test('ITEM 4: the state tag is hideable AND shrinkable, so it cannot break the 4
   assert.match(rule[1], /flex: 0 1 auto/, 'it must be allowed to shrink');
   assert.match(rule[1], /min-width: 0/, 'a flex item with min-width:auto refuses to shrink');
   assert.match(rule[1], /text-overflow: ellipsis/, 'and it truncates rather than wraps');
+});
+
+test('A-REV 0.b.2: the served scene contains no stub-response string in visible UI text', () => {
+  // The command bar shipped with: "not dispatched: Stage A does not route commands yet".
+  //
+  // That string was written deliberately, by me, in Stage A. The control rendered, accepted input, and
+  // refused to do the one thing it promised - which the charter forbids in one line: do not show a
+  // control that does not work. No gate caught it, because every gate on the command bar looked at its
+  // STRUCTURE (the input exists, it is reachable, it is countable) and "nothing happens" is not a shape.
+  //
+  // This scans the SERVED HTML, so it sees what the browser receives, not what the module exports.
+  // `placeholder` is deliberately NOT in this list: it is a legitimate HTML ATTRIBUTE on an input, and
+  // matching it flagged the command box for being a command box. The rule is about visible text, so the
+  // scan strips comments AND attribute values before matching.
+  const STUBS = [/does not/i, /not yet/i, /coming soon/i, /\bTODO\b/, /not implemented/i, /not dispatched/i];
+  // Visible text only: comments explain what is NOT built, and an attribute value is not on the screen.
+  const visible = SCENE_PAGE
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/="[^"]*"/g, '=""');
+  for (const pattern of STUBS) {
+    const hit = visible.match(pattern);
+    assert.equal(hit, null, `the served scene shows a stub string ${pattern}: "${hit?.[0]}"`);
+  }
+  // And the specific sentence that shipped, named so a regression is unmistakable.
+  assert.doesNotMatch(visible, /Stage A does not route commands yet/);
+  // The old module fallback named the API PATH at the user, which is the same defect in another place.
+  // Comments are stripped first: a comment explaining what was removed is evidence the removal happened,
+  // and matching prose would make the guard impossible to document.
+  const clientCode = SCENE_CLIENT.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.doesNotMatch(clientCode, /no data — /);
+  assert.doesNotMatch(clientCode, /no data - /);
+  // And the generic form item 2 asks for: no API path and no JSON braces in a module's rendered text.
+  assert.doesNotMatch(clientCode, /textContent\s*=\s*['"][^'"]*\/api\//, 'a module must not print an API path');
+  assert.doesNotMatch(clientCode, /JSON\.stringify\(value\)/, 'a module must not print a JSON dump');
+});
+
+test('A-REV 0.b.2 BROKEN FIXTURE: the stub scanner fails on the string that shipped', () => {
+  // A scanner that has never matched anything is a scanner nobody has tested. The exact sentence from
+  // L-78 is fed to the same patterns.
+  const shipped = '<form><p id="scene-reply">not dispatched: Stage A does not route commands yet</p></form>';
+  const STUBS = [/does not/i, /not yet/i, /coming soon/i, /\bTODO\b/, /not implemented/i, /not dispatched/i];
+  const hits = STUBS.filter((pattern) => pattern.test(shipped));
+  assert.ok(hits.length > 0, 'the scanner must recognise the string that actually shipped');
+});
+
+test('A-REV 0.b.1: the state word is asserted as RENDERED DOM TEXT, not as a model field', () => {
+  // The reviewer found the centre wordmark showing something the model did not say, and no test could
+  // disagree: the state tests called stateWordFor() and compared strings in Node. The element was never
+  // opened. This is the third instance of the same class in this file (L-73 `locked`, L-77 `framing`):
+  // the model is right, the screen is wrong, the assertion points at the model.
+  //
+  // The guard is in two halves. This half proves the WALK reads the element; the spec half asserts the
+  // walk's row against the mapping.
+  const walkSource = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walkSource, /getElementById\('core-word'\)/, 'the walk must read the rendered wordmark');
+  assert.match(walkSource, /stateWord:/, 'and carry it on the row');
+  // The element the walk reads must be the element the page paints.
+  assert.match(SCENE_PAGE, /<p class="core-word" id="core-word"[^>]*>INITIALIZING<\/p>/);
+  // The seven words are the documented mapping, and the rendered text must be one of them.
+  assert.equal(STATE_WORDS.length, 7);
+  for (const entry of STATE_WORDS) assert.match(SCENE_PAGE + SCENE_CLIENT, new RegExp(entry.word.split(' ')[0]));
+});
+
+test('A-REV 5: no inline style attribute may be served, under the CSP that is actually sent', () => {
+  // style-src 'self' with no 'unsafe-inline' means an inline style attribute is a CSP violation, logged
+  // as a console error on every load. Five of them shipped, one per ring layer.
+  assert.doesNotMatch(SCENE_PAGE, /\sstyle=/);
+  assert.doesNotMatch(SCENE_PAGE, /--dash/);
+  // The dash patterns must survive as presentation ATTRIBUTES, which CSP does not govern - removing the
+  // inline style must not silently flatten the rings to solid circles.
+  assert.match(SCENE_PAGE, /stroke-dasharray="2 6"/);
+  assert.match(SCENE_PAGE, /stroke-dasharray="1 4"/);
+  assert.match(SCENE_PAGE, /stroke-dasharray="3 3"/);
+});
+
+test('A-REV 5 BROKEN FIXTURE: the probe adds exactly one inline style, and only when asked', () => {
+  // The console gate's own test: a page with no violations proves nothing about a gate that never fired.
+  const clean = scenePageWith();
+  const probed = scenePageWith({ probe: CSP_VIOLATION_PROBE });
+  assert.equal((clean.match(/\sstyle=/g) ?? []).length, 0);
+  assert.equal((probed.match(/\sstyle=/g) ?? []).length, 1, 'the probe must add exactly one');
+  assert.equal(scenePageWith({ probe: 'anything-else' }), clean, 'only the exact token is honoured');
 });
 
 test('A1: the skip link is hidden in place, not parked off-screen', () => {
