@@ -230,9 +230,15 @@ test('STAGE A-REV: zero console errors and zero page errors on /scene', async ()
 test('STAGE A-REV: the served scene has no inline style attribute (CSP style-src-attr)', async () => {
   // Five inline style="--dash:..." attributes were five CSP violations on every load. This asserts the
   // SERVED HTML, so the repair cannot regress without a browser there to notice it.
+  // The scene is SESSION-guarded: a bare fetch with a ?token= is 401, because the token is exchanged for
+  // an `apex_ui` cookie and every later request is authorised by the cookie. That is why this test read
+  // 401 with no `id="core-svg"` in it while the same page loaded fine in a browser - the browser had the
+  // cookie and the test did not. Do the exchange first, then fetch as the browser would.
+  const cookie = await sceneCookie();
+  expect(cookie, 'the token exchange must set a session cookie').toContain('apex_ui=');
   const sceneUrl = new URL('/scene', baseUrl);
-  sceneUrl.searchParams.set('token', new URL(baseUrl).searchParams.get('token') ?? '');
-  const response = await fetch(sceneUrl.href, { redirect: 'follow' });
+  const response = await fetch(sceneUrl.href, { redirect: 'follow', headers: { cookie } });
+  expect(response.status, 'the authorised scene must be 200').toBe(200);
   const html = await response.text();
   expect(html).toContain('id="core-svg"');
   const inline = html.match(/\sstyle=/g) ?? [];
@@ -364,20 +370,43 @@ test('A1/A6 scene: the walk produced a measurements file with provenance', async
 // STAGE A-REV item 4: the command bar dispatches, and its reply is the router's REAL response.
 // =================================================================================================
 
-/** The scene URL with the token the suite was started with. */
+/**
+ * The scene URL with the token the suite was started with.
+ *
+ * `baseUrl` is set by beforeAll. A call before it resolves would throw TypeError: Invalid URL against
+ * `null`, which reads as a product failure at 1ms. Naming it here means the message says what is wrong.
+ */
 function sceneHref() {
+  if (!baseUrl) throw new Error('baseUrl is not set: the scene server did not start (see beforeAll)');
   const url = new URL('/scene', baseUrl);
   url.searchParams.set('token', new URL(baseUrl).searchParams.get('token') ?? '');
   return url.toString();
 }
 
+/**
+ * The session cookie, obtained the way a browser obtains it.
+ *
+ * `/scene` and `/api/*` are cookie-authorised; the ?token= is exchanged once for `apex_ui`. A helper that
+ * skipped the exchange would POST to a 401 and the test would compare the page's real receipt against an
+ * error object - a failure that looks like a product bug and is a plumbing one.
+ */
+let sessionCookie = null;
+async function sceneCookie() {
+  if (sessionCookie) return sessionCookie;
+  const token = new URL(baseUrl).searchParams.get('token') ?? '';
+  const exchange = await fetch(new URL(`/?token=${encodeURIComponent(token)}`, baseUrl).href, { redirect: 'manual' });
+  sessionCookie = (exchange.headers.get('set-cookie') ?? '').split(';')[0];
+  return sessionCookie;
+}
+
 /** The API's own answer for a line, fetched over HTTP exactly as the test will compare it. */
 async function apiDispatch(line) {
+  if (!baseUrl) throw new Error('baseUrl is not set: the scene server did not start (see beforeAll)');
+  const cookie = await sceneCookie();
   const url = new URL('/api/command/dispatch', baseUrl);
-  url.searchParams.set('token', new URL(baseUrl).searchParams.get('token') ?? '');
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', cookie },
     body: JSON.stringify({ line }),
   });
   return { status: response.status, body: await response.json() };

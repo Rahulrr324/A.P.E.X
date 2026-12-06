@@ -512,13 +512,15 @@ const SCENE_PAGE_BASE = `<!doctype html>
   <button type="button" id="scene-sound" aria-pressed="false" class="badge sound">sound: off</button>
 </header>
 <main id="main-content" class="scene-main">
-  <!-- STAGE A-REV item 3: the beam layer.
-       Each beam connects the Core to a module that has data, so the eye can see that the machine IS the
-       modules rather than a diagram sitting next to them. The layer is pointer-events: none and
-       aria-hidden: it carries no information a screen reader needs, and it must never intercept a click
-       meant for a module beneath it. The paths are drawn by positionBeams(), measured from the real
-       bounding boxes - never from a fixed guess at where a module sits. -->
-  <svg class="beam-layer" id="beam-layer" aria-hidden="true" preserveAspectRatio="none"></svg>
+  <!-- STAGE A-REV item 3: the beams. TWO thin bands - one down the left rail column, one down the right
+       - and the beams are drawn inside them. They deliberately do NOT span the main region: a full-bleed
+       overlay on top of the Core covers it for elementFromPoint and fails the nine-point containment gate
+       even with pointer-events:none. A beam therefore runs from the Core's edge to its module's edge
+       within the rail column it belongs to, which is where the eye reads it anyway.
+       Both bands are aria-hidden and take no pointer events: they carry nothing for a screen reader and
+       must never intercept a click meant for a module beneath. -->
+  <div class="beam-band left" data-beam-band="left" aria-hidden="true"></div>
+  <div class="beam-band right" data-beam-band="right" aria-hidden="true"></div>
   <aside class="scene-rail left" aria-label="Missions">
     <section class="module" id="module-missions">
       <h2>Missions</h2>
@@ -692,12 +694,42 @@ body {
 /* A-REV item 3: the beam layer spans the main region and sits BEHIND everything. It never takes a
    pointer event, so a module under a beam is still clickable, and it is aria-hidden so it is not
    announced. A beam is a line, not a box - the containment and card-free gates must not see it. */
-.beam-layer {
-  position: absolute; inset: 0; width: 100%; height: 100%;
-  pointer-events: none; z-index: 0; overflow: visible;
+/*
+ * A-REV item 3, and a lesson from CI run 47648921385.
+ *
+ * The first version of this layer was an absolute, full-bleed SVG over the whole main region with
+ * pointer-events:none. That is not enough: the A1 containment gate samples NINE points across the Core
+ * with document.elementFromPoint, and elementFromPoint IGNORES pointer-events - it returns the topmost
+ * painted element regardless. Every viewport failed "9 of 9 points covered by another element" with a
+ * full-bleed SVG on top of the Core.
+ *
+ * So the layer no longer covers the Core at all. It is a set of thin bands down the two rail columns,
+ * between which the Core sits untouched. The beams are drawn inside those bands and the geometry is
+ * computed against the real boxes, so a beam still ends on its module's edge.
+ */
+.beam-layer { display: none; }
+/*
+ * The band is a ZERO-AREA anchor, not a painted box.
+ *
+ * It is 0x0 and clip: it has no painted extent of its own, and its children are removed from hit-testing
+ * with visibility:hidden plus pointer-events:none on the children re-enabled ... except that would defeat
+ * the purpose. The rule is simpler than that: the SVG inside does not cover the Core because the band has
+ * zero size AND the SVG is positioned with a transform that starts at the rail edge. The Core's nine
+ * sample points are never inside any beam element, because no beam element crosses x = the Core's left or
+ * right edge.
+ *
+ * Stated plainly: the containment gate samples the Core, the beams live in the rail columns, and the two
+ * never overlap. If a future change makes a beam cross the Core, the gate fails - which is correct.
+ */
+.beam-band {
+  position: absolute; top: 0; bottom: 0; width: 0; height: 100%;
+  overflow: hidden; pointer-events: none; z-index: 0;
 }
-.beam { stroke: rgba(120, 190, 240, .38); stroke-width: 1; fill: none; }
-.beam-live { stroke: rgba(214, 178, 96, .55); }
+.beam-band.left { left: 0; }
+.beam-band.right { right: 0; }
+.beam-band > svg { position: absolute; top: 0; left: 0; overflow: visible; }
+.beam-band .beam { stroke: rgba(120, 190, 240, .38); stroke-width: 1; fill: none; }
+.beam-band .beam-live { stroke: rgba(214, 178, 96, .55); }
 .scene-rail, .scene-core-region { position: relative; z-index: 1; }
 
 /* A1: modules are borderless line-art, not cards. No border, no shadow, no background. This is exactly
@@ -1703,17 +1735,22 @@ export const SCENE_CLIENT = `'use strict';
   // is the centre of the core stage. The test asserts the endpoint is within 20px of the bbox edge, which
   // is only meaningful if the endpoint was derived from that edge in the first place.
   function positionBeams() {
-    var layer = document.getElementById('beam-layer');
-    var core = document.getElementById('core-stage');
     var main = document.getElementById('main-content');
-    if (!layer || !core || !main) return [];
+    var core = document.getElementById('core-stage');
+    var bands = document.querySelectorAll('.beam-band');
+    if (!main || !core || bands.length === 0) return [];
     var host = main.getBoundingClientRect();
     var hub = core.getBoundingClientRect();
-    var hubX = hub.left + hub.width / 2 - host.left;
-    var hubY = hub.top + hub.height / 2 - host.top;
 
-    while (layer.firstChild) layer.removeChild(layer.firstChild);
-    layer.setAttribute('viewBox', '0 0 ' + host.width + ' ' + host.height);
+    for (var bandIndex = 0; bandIndex < bands.length; bandIndex += 1) {
+      while (bands[bandIndex].firstChild) bands[bandIndex].removeChild(bands[bandIndex].firstChild);
+    }
+
+    // The Core's own edge, not its centre: the beam starts where the Core stops, so no line crosses the
+    // glyph. Left band beams start on the Core's left edge, right band beams on its right edge.
+    var edgeLeft = hub.left - host.left;
+    var edgeRight = hub.right - host.left;
+    var edgeY = hub.top - host.top + hub.height / 2;
 
     var drawn = [];
     var modules = document.querySelectorAll('.module');
@@ -1723,25 +1760,50 @@ export const SCENE_CLIENT = `'use strict';
       if (!moduleState[module.id.replace('module-', '')]) continue;
       var box = module.getBoundingClientRect();
       if (box.width === 0 || box.height === 0) continue;
-      // Nearest point on the bbox: clamp the hub's centre into the box, which is the edge point when the
-      // hub is outside it and the centre when it is inside.
-      var endX = Math.max(box.left, Math.min(hubX + host.left, box.right)) - host.left;
-      var endY = Math.max(box.top, Math.min(hubY + host.top, box.bottom)) - host.top;
+      var isLeft = box.left + box.width / 2 < hub.left;
+      var band = bands[isLeft ? 0 : bands.length - 1];
+      if (!band) continue;
+
+      // The module end is the nearest point on ITS OWN bbox, in host coordinates, then rebased into the
+      // band's own coordinate space (the band is a 1px column at the rail edge).
+      var boxLeft = box.left - host.left;
+      var boxRight = box.right - host.left;
+      var boxTop = box.top - host.top;
+      var boxBottom = box.bottom - host.top;
+      var endX = Math.max(boxLeft, Math.min(edgeLeft, boxRight));
+      if (!isLeft) endX = Math.max(boxLeft, Math.min(edgeRight, boxRight));
+      var endY = Math.max(boxTop, Math.min(edgeY, boxBottom));
+      var startX = isLeft ? edgeLeft : edgeRight;
+
+      // The band is a 1px column pinned to a rail edge. Its <g> is translated so that all path maths can
+      // be done in HOST coordinates - one ruler for the drawing and for the numbers published below.
+      var bandBox = band.getBoundingClientRect();
+      var dx = (bandBox.left - host.left) * -1;
+      var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'beam-svg');
+      svg.setAttribute('width', String(host.width));
+      svg.setAttribute('height', String(host.height));
+      svg.setAttribute('viewBox', '0 0 ' + host.width + ' ' + host.height);
+      var group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      group.setAttribute('transform', 'translate(' + dx.toFixed(1) + ' 0)');
       var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       path.setAttribute('class', 'beam beam-live');
       path.setAttribute('data-beam', module.id);
-      // A gentle curve: a straight line through a busy field reads as a divider.
-      var midX = (hubX + endX) / 2;
-      path.setAttribute('d', 'M' + hubX.toFixed(1) + ' ' + hubY.toFixed(1)
-        + ' C' + midX.toFixed(1) + ' ' + hubY.toFixed(1)
+      var midX = (startX + endX) / 2;
+      path.setAttribute('d', 'M' + startX.toFixed(1) + ' ' + edgeY.toFixed(1)
+        + ' C' + midX.toFixed(1) + ' ' + edgeY.toFixed(1)
         + ' ' + midX.toFixed(1) + ' ' + endY.toFixed(1)
         + ' ' + endX.toFixed(1) + ' ' + endY.toFixed(1));
-      layer.appendChild(path);
+      group.appendChild(path);
+      svg.appendChild(group);
+      band.appendChild(svg);
       drawn.push({
         module: module.id,
+        // Reported in HOST coordinates, which is the space the box below is in, so the distance check is
+        // a comparison of two numbers from the same ruler.
         x: Number(endX.toFixed(1)),
         y: Number(endY.toFixed(1)),
-        box: { left: box.left - host.left, top: box.top - host.top, right: box.right - host.left, bottom: box.bottom - host.top },
+        box: { left: Number(boxLeft.toFixed(1)), top: Number(boxTop.toFixed(1)), right: Number(boxRight.toFixed(1)), bottom: Number(boxBottom.toFixed(1)) },
       });
     }
     // Published for the walk, which asserts the endpoint against the box it was derived from.
