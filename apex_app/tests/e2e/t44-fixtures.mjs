@@ -19,6 +19,7 @@ import { execFileSync } from 'node:child_process';
 import { createApp } from '../../src/app.js';
 import { createUiServer } from '../../src/ui/server.js';
 import { ModelGateway, NoBackend } from '../../src/model/gateway.js';
+import { ResourceFabric } from '../../src/resources/fabric.js';
 
 export const T44_TOKEN = 'T44-standing-orders-agenda-token-0123456789';
 export const T44_SCHEMA = 'apex.t44.standing-orders-agenda/1';
@@ -54,7 +55,36 @@ function git(cwd, args) {
   });
 }
 
-export async function startT44Ui({ token = T44_TOKEN, port = 0, withRepo = true } = {}) {
+/**
+ * STAGE A RESIDUAL item 1: a machine whose memory is at the CRITICAL threshold.
+ *
+ * Why a fabric and not a flag. The ENGAGED identity is only allowed to appear on a critical incident, and
+ * "critical" is a real reading: pressureFromTelemetry() raises `critical` at >=96% memory used or at a
+ * CPU load per core of 6. Here the test STATES the machine's numbers (16 GiB total, 0.32 GiB free =
+ * 98% used) and the product still derives the level from them through its own fabric and its own
+ * thresholds. Nothing tells the scene "you are in an incident"; the scene reads the same telemetry it
+ * always reads and reaches that conclusion itself.
+ *
+ * The alternative - a `?incident=1` parameter, or a `incident: true` signal - would make the identity
+ * appear because it was asked for, which is the decoration A4 exists to prevent. This is the difference
+ * between a fixture and a fake.
+ */
+export function criticalIncidentFabric({ now = () => new Date() } = {}) {
+  const TOTAL = 16 * 1024 ** 3;
+  const FREE = Math.round(TOTAL * 0.02); // 98% used, above the 96% critical threshold
+  return new ResourceFabric({
+    now,
+    totalMemory: () => TOTAL,
+    freeMemory: () => FREE,
+    // A quiet CPU, so the memory reading is the only reason for the level: if the fixture ever stopped
+    // working, and the test still passed, the load term could not have been covering for it.
+    cpus: () => new Array(4).fill({ model: 'fixture', speed: 1000, times: {} }),
+    loadAverage: () => [0, 0, 0],
+    statfs: async () => ({ bsize: 4096, blocks: 10 ** 9, bavail: 10 ** 9 }),
+  });
+}
+
+export async function startT44Ui({ token = T44_TOKEN, port = 0, withRepo = true, withIncident = false } = {}) {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'apex-t44-e2e-'));
   const dataDir = path.join(root, 'data');
   const workspace = path.join(root, 'workspace');
@@ -82,6 +112,9 @@ export async function startT44Ui({ token = T44_TOKEN, port = 0, withRepo = true 
     dataDir,
     filesystemRoot: workspace,
     gateway: new ModelGateway({ backend: new NoBackend() }),
+    // Only when asked for. A fixture that always reported critical pressure would turn ENGAGED into the
+    // default identity and make every other identity test meaningless.
+    resources: withIncident ? criticalIncidentFabric() : null,
   });
   const ui = createUiServer({ app, token, host: '127.0.0.1', port });
   let started;

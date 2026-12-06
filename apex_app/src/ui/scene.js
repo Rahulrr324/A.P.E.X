@@ -405,6 +405,13 @@ export const SCENE_PAGE = `<!doctype html>
        makes it true - a tag that is created on demand can be forgotten by the code path that needs it,
        and a manual selection that is not marked is an identity change the owner did not authorize. -->
   <span class="badge preview-tag" id="scene-preview-tag" hidden>PREVIEW</span>
+  <!-- STAGE A RESIDUAL (item 1): WHY the identity changed, and what it means.
+       PREVIEW says a manual choice is being shown; this says what the machine is doing when the choice
+       was taken away. ULTRON and ENGAGED are states, not choices, and the charter requires the limits of
+       that state be VISIBLE rather than implied - so the framing sentence the identity already carries
+       is rendered here instead of staying in the data. It is present but empty until a state drives the
+       identity: no tag, no claim. -->
+  <span class="badge state-tag" id="scene-state-tag" data-driven-by="none" hidden></span>
   <span class="badge" id="scene-latch" data-latch="clear">LATCH: CLEAR</span>
   <span class="badge" id="scene-daemon" data-daemon="stopped">daemon: not running</span>
   <span class="badge" id="scene-status">status: reading</span>
@@ -648,6 +655,12 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
 }
 .scene-identity:disabled { opacity: .45; cursor: not-allowed; }
 .preview-tag { color: var(--amber) !important; border-color: rgba(255,176,0,.5) !important; }
+/* STAGE A RESIDUAL (item 1): the state tag is a SENTENCE, not a word, so it may not stretch the 48px
+   header or push the command line down. It is bounded, truncated with an ellipsis, and carries the full
+   text in the title attribute for a pointer. The colour follows the accent, so ULTRON reads cool and
+   ENGAGED reads red without any per-state CSS. */
+.state-tag { color: var(--accent) !important; border-color: currentColor !important;
+  max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scene-reply { flex: 0 1 auto; max-width: 40%; margin: 0; color: var(--muted); font-size: .74rem;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -1118,6 +1131,7 @@ export const SCENE_CLIENT = `'use strict';
   var ACCENTS = ${JSON.stringify(ACCENT_BY_IDENTITY)};
   var selectedIdentity = null;   // null = no manual selection; the server decides
   var previewTag = document.getElementById('scene-preview-tag');
+  var stateTag = document.getElementById('scene-state-tag');
   var modeEl = document.getElementById('scene-mode');
 
   // A4: STORED-MODE MIGRATION.
@@ -1168,6 +1182,25 @@ export const SCENE_CLIENT = `'use strict';
       modeEl.setAttribute('data-identity', entry.id);
     }
     if (previewTag) previewTag.hidden = resolved.preview !== true;
+    // STAGE A RESIDUAL (item 1): a state-driven identity shows WHAT limits it.
+    //
+    // ULTRON and ENGAGED take the screen away from the owner without asking, so the reason has to be on
+    // the screen, not in the payload. The sentence comes from the identity's own framing field, and
+    // incident's cause is appended when the product reported one - so the tag says "a critical incident
+    // is in progress" AND "resource pressure is critical (...)", which is the difference between a mood
+    // and a measurement. A manual selection shows PREVIEW instead; the two are never both true.
+    if (stateTag) {
+      var stateDriven = entry.stateDriven === true;
+      stateTag.hidden = !stateDriven;
+      stateTag.setAttribute('data-driven-by', resolved.drivenBy || 'none');
+      if (stateDriven) {
+        var why = entry.framing || entry.persona;
+        if (resolved.signals && resolved.signals.incidentReason) why += ' - ' + resolved.signals.incidentReason;
+        stateTag.textContent = why;
+      } else {
+        stateTag.textContent = '';
+      }
+    }
     document.documentElement.style.setProperty('--accent', 'var(--' + accent + ')');
     // STAGE A TIGHTENING (item 4), found in CI 47518064637 by the assertion that ULTRON locks the
     // selector: 'locked' was NOT in this return, so both callers evaluated applied.locked === true

@@ -430,3 +430,42 @@ preceding runs (`47507273226`, `47510831238`, `47514607505`), nothing in this ch
 changeset, drift or command-reference paths, and its Node gate is 15/15 here. Recorded as an
 intermittent browser failure with no diagnosis rather than quietly re-run: if it recurs it needs its
 own investigation, and if it does not, this row is the evidence that it happened once.
+
+### L-75 - The ENGAGED branch is exercised, and a state tag finally renders the framing
+
+**Reason.** STAGE A RESIDUAL item 1. The previous t48 read the live signals and, when the runner had no
+critical incident, annotated `ENGAGED-not-exercised` and passed. The owner ruled that unacceptable for a
+critical-incident state, correctly: an identity supported only by a precedence table has never been on a
+screen.
+
+**How the incident is created.** `createApp` now accepts a `resources` override, matching the
+`perceptionSensor` / `neuralSeed` / `quietHours` precedent. The T-44 fixture passes a `ResourceFabric`
+whose memory reading is **98 % used** (the shipped threshold is 96 %) and whose CPU is deliberately quiet.
+The product then derives `critical` itself through `pressureFromTelemetry()`, and the scene derives
+ENGAGED from that. Nothing tells the scene it is in an incident; it reads the machine the way it always
+does. The CPU being quiet is load-bearing: if the fixture stopped working, the load term could not cover
+for it and the test would fail.
+
+**A second defect, found by writing that test.** Every identity carried a `framing` sentence in the model
+- "a critical incident is in progress" - and **nothing rendered it**. The framing was gold-plated data:
+present in `IDENTITIES`, asserted by unit tests, invisible on screen. The owner's requirement that ENGAGED
+render "with its limits shown" could not be met by data. `#scene-state-tag` now renders the framing plus
+the product's own `incidentReason`, is bounded to 34ch so it cannot stretch the 48 px header, and is
+`hidden` with empty text whenever no state is driving the identity - no state, no claim.
+
+**Verification.** t48 is 5 tests, 110/110 unit tests in the three gate suites; the incident path verified
+end to end against a live server: `withIncident: false` -> `classic`, `withIncident: true` -> `engaged`,
+`critical`, locked, `reason: critical incident in progress`.
+
+### L-76 - The phone has its own band, 180-260 px
+
+**Reason.** STAGE A RESIDUAL item 2. The phone was gated at 190-230 px, which was A5's ~220 px target with
+a hand-drawn margin around it. A band drawn around the measurement is a description of it, not a gate. The
+band is now **180-260 px**, stated before the number: 180 px because below it the Core stops being what the
+screen is about, 260 px because above it it crowds the rails on a 390 px viewport. The viewport may LOWER
+the ceiling (a Core wider than the screen is never right) but never raise it. `bandKind` distinguishes
+`desktop` from `phone` so no report can claim the wrong band judged a number.
+
+Both ends are pinned by broken fixtures: 179 px fails as "under the 180px floor", 300 px as "exceeds
+260px", and 180 and 260 themselves pass, so the test is exercising the band rather than where the fixture
+numbers happened to land.

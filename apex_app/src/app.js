@@ -132,6 +132,14 @@ export function createApp({
   // T-42 Step 2: an injectable perception sensor. A test pins the host half so the reading is the
   // same on a busy CI runner as on an idle laptop; the product always uses the real sensor.
   perceptionSensor = null,
+  // STAGE A RESIDUAL (2026-12-01), item 1: the resource fabric, injectable for the same reason the
+  // perception sensor above is. ENGAGED is only allowed to appear on a CRITICAL incident, and a critical
+  // incident is defined as real pressure at >=96% memory or a critical advisory. A test cannot make a CI
+  // runner use 96% of its memory on demand, and a flag that fakes the reading would be exactly the
+  // decoration A4 forbids. So the TEST states the machine's numbers and the PRODUCT still computes the
+  // level from them, through the same ResourceFabric and the same pressureFromTelemetry thresholds.
+  // Null means the real fabric, always, for every deployment.
+  resources: injectedResources = null,
   integrationProviders = null,
   autonomyByDomain = {},
 } = {}) {
@@ -623,7 +631,7 @@ export function createApp({
     now: clock,
     idFactory,
   });
-  const resources = new ResourceFabric({ now: clock });
+  const resources = injectedResources ?? new ResourceFabric({ now: clock });
 
   // T-29: the unified cognitive pipeline. It is constructed after the resource fabric so the
   // salience stage can read real pressure, and its capability is registered through the same

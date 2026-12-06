@@ -193,43 +193,117 @@ test('A4/item 4: ULTRON appears while a standing-order routine is running, and o
   }
 });
 
-test('A4/item 4: ENGAGED is incident-driven, and the live reading decides', async ({}, testInfo) => {
-  const { context, page } = await scenePage(testInfo);
-  try {
-  await openScene(page);
+// STAGE A RESIDUAL (item 1): the ENGAGED branch is EXERCISED, not annotated.
+//
+// The previous version of this file read the live signals and, when the runner happened to have no
+// critical incident, recorded "ENGAGED-not-exercised" and passed. The owner's ruling is that "not
+// exercised" is no longer acceptable for a critical-incident state, and it is right: an identity whose
+// only evidence is a precedence table has never been on a screen.
+//
+// How the incident is created, and why it is not a fake: the fixture injects a ResourceFabric whose
+// MEMORY READING is 98% used (above the shipped 96% critical threshold) and whose CPU is quiet. The
+// product then derives `critical` itself, through pressureFromTelemetry(), and the scene derives ENGAGED
+// from that. Nothing tells the scene it is in an incident - it reads the machine the way it always does.
+// The same file, with the flag off, proves ENGAGED is absent without it.
+//
+// This suite runs its own server because the incident is a property of the MACHINE the page reads, not
+// of the page. Two servers, two truths, one shared browser.
+test.describe('A4/item 4: ENGAGED, exercised against an injected critical incident', () => {
+  test.describe.configure({ mode: 'serial' });
+  let incidentFixture = null;
+  let incidentBase = null;
 
-  // Read the SAME signals the page reads. If the machine is not in a critical condition, this spec
-  // must say so rather than manufacture one - the identity may only appear for a real incident.
-  const live = await page.evaluate(async () => {
-    const response = await fetch('/scene/identity');
-    const body = await response.json();
-    return { id: body.id, signals: body.signals };
+  test.beforeAll(async () => {
+    incidentFixture = await startT44Ui({ withRepo: true, withIncident: true });
+    incidentBase = incidentFixture.base;
+  });
+  test.afterAll(async () => {
+    if (incidentFixture) await incidentFixture.stop();
   });
 
-  if (live.signals?.incident === true) {
-    // The machine IS in a critical condition. Then ENGAGED must be showing, locked, and not a preview.
-    expect(live.id, 'an incident must show ENGAGED').toBe('engaged');
-    await expect.poll(async () => page.evaluate(() => document.querySelector('#scene-mode')?.textContent ?? null))
-      .toBe('ENGAGED');
-    const state = await page.evaluate(() => ({
-      accent: document.documentElement.getAttribute('data-accent'),
-      disabled: document.querySelector('#scene-identity')?.disabled === true,
-    }));
-    expect(state.accent).toBe('red');
-    expect(state.disabled).toBe(true);
-  } else {
-    // No incident. ENGAGED must NOT appear, and the reason must be stated rather than assumed.
-    expect(live.id, 'ENGAGED may not appear without an incident').not.toBe('engaged');
-    test.info().annotations.push({
-      type: 'ENGAGED-not-exercised',
-      description: `No critical incident on this machine (pressure ${live.signals?.pressureLevel}, `
-        + `${live.signals?.criticalAdvisories ?? 0} critical advisories). The ENGAGED branch was NOT exercised `
-        + 'against a live incident; only its precedence is asserted by the unit gate. This is reported, not hidden.',
-    });
-  }
-  } finally {
-    await context.close();
-  }
+  test('ENGAGED renders, locked, red, with its limits shown - because the machine is critical', async ({}, testInfo) => {
+    test.skip(!resolution.executable, noBrowserDiagnostic(resolution));
+    const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    try {
+      const page = await context.newPage();
+      const url = new URL('/scene', incidentBase);
+      url.searchParams.set('token', incidentFixture.token);
+      await page.goto(url.href, { waitUntil: 'load' });
+      await page.waitForFunction(() => document.documentElement.getAttribute('data-boot') === 'done', null, { timeout: 20_000 });
+
+      // The product's own reading, from the product's own route.
+      const resolved = await page.evaluate(async () => {
+        const response = await fetch('/scene/identity');
+        return response.json();
+      });
+      expect(resolved.signals.incident, 'the fixture must produce a real critical reading').toBe(true);
+      expect(resolved.signals.pressureLevel, 'and the level must be critical, not merely non-nominal').toBe('critical');
+      expect(resolved.id, 'a critical incident must resolve to ENGAGED').toBe('engaged');
+      expect(resolved.drivenBy).toBe('critical-incident');
+      expect(resolved.locked, 'a state is not a choice').toBe(true);
+      expect(resolved.preview).toBe(false);
+
+      // And the PAGE follows, through its own poll - not because the test set anything.
+      await expect.poll(async () => page.evaluate(() => ({
+        persona: document.querySelector('#scene-mode')?.textContent ?? null,
+        identity: document.querySelector('#scene-mode')?.getAttribute('data-identity') ?? null,
+        accent: document.documentElement.getAttribute('data-accent'),
+        locked: document.documentElement.getAttribute('data-identity-locked'),
+        drivenBy: document.documentElement.getAttribute('data-identity-driven-by'),
+        disabled: document.querySelector('#scene-identity')?.disabled === true,
+        preview: document.querySelector('#scene-preview-tag')?.hidden === false,
+      })), { timeout: 20_000 }).toMatchObject({
+        persona: 'ENGAGED', identity: 'engaged', accent: 'red', locked: 'true',
+        drivenBy: 'critical-incident', disabled: true, preview: false,
+      });
+
+      // THE LIMITS ARE SHOWN. A state that takes the screen without saying why is a mood, not a reading.
+      const tag = await page.evaluate(() => {
+        const node = document.querySelector('#scene-state-tag');
+        return { hidden: node?.hidden === true, text: (node?.textContent ?? '').trim(),
+          drivenBy: node?.getAttribute('data-driven-by') };
+      });
+      expect(tag.hidden, 'the state tag must be visible during an incident').toBe(false);
+      expect(tag.drivenBy).toBe('critical-incident');
+      expect(tag.text, 'the tag must say WHAT is happening').toContain('critical incident is in progress');
+      expect(tag.text, 'and WHICH reading caused it, not just that it happened').toMatch(/critical/);
+      expect(tag.text.length).toBeGreaterThan(20);
+
+      // The state tag must not break the header it lives in.
+      const header = await page.evaluate(() => {
+        const rect = document.querySelector('#scene-header')?.getBoundingClientRect();
+        return { height: rect?.height ?? 0, overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      expect(header.height).toBeLessThanOrEqual(48.5);
+      expect(header.overflowX, 'a long tag must not introduce horizontal overflow').toBeLessThanOrEqual(0);
+
+      testInfo.attach('engaged-state', {
+        body: JSON.stringify({ resolved: { id: resolved.id, pressure: resolved.signals.pressureLevel, reason: resolved.signals.incidentReason }, tag: tag.text, header }),
+        contentType: 'application/json',
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('ENGAGED is absent when the machine is NOT critical - the same build, one flag apart', async ({}, testInfo) => {
+    // This is the control. Without it, the test above would pass on a build that showed ENGAGED always.
+    const { context, page } = await scenePage(testInfo);
+    try {
+      await openScene(page);
+      const resolved = await page.evaluate(async () => (await (await fetch('/scene/identity')).json()));
+      expect(resolved.signals.incident, 'the default fixture must NOT be critical').toBe(false);
+      expect(resolved.id).not.toBe('engaged');
+      const tag = await page.evaluate(() => {
+        const node = document.querySelector('#scene-state-tag');
+        return { hidden: node?.hidden === true, text: (node?.textContent ?? '').trim() };
+      });
+      expect(tag.hidden, 'no state, no tag: an empty tag would be a claim').toBe(true);
+      expect(tag.text).toBe('');
+    } finally {
+      await context.close();
+    }
+  });
 });
 
 test('A4/item 4: a manual selection shows the PREVIEW tag, and a state cannot be selected', async ({}, testInfo) => {

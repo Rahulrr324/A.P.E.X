@@ -481,22 +481,48 @@ test('ITEM 2: the Core diameter is inside min(40vh,28vw)..min(60vh,42vw) at ever
   assert.match(SCENE_CSS, /\.core-stage \{\s*width: min\(56vh, 40vw\); height: min\(56vh, 40vw\);/);
 });
 
-test('ITEM 2 (corrected): the band applies to DESKTOP, and the phone is judged by A5', () => {
-  // CI 47507273226 failed the first version with `phone: core size - Core 218px is over the 164px
-  // ceiling`. That was the GATE being wrong: A5 requires a ~220px phone Core and min(60vh,42vw) on a
-  // 390x844 viewport is 164px, so the two requirements cannot both hold. The owner's instruction named
-  // the band "on desktop", so the phone keeps A5's target and says the band does not apply to it.
+test('ITEM 2 (residual item 2): desktop has a band and the phone has its OWN band, 180-260px', () => {
+  // Two bands, because one band cannot serve both.
+  //
+  // The desktop band is min(40vh,28vw)..min(60vh,42vw). Applied to a 390x844 phone that produces
+  // 109-164px, which contradicts A5's ~220px Core - CI 47507273226 failed on exactly that, and the gate
+  // was wrong rather than the layout.
+  //
+  // The phone then had a "target" of 190-230px, which was A5's number plus a hand-drawn margin. The
+  // owner asked for about 180-260px, and a band drawn independently of the measurement is a gate while a
+  // band drawn around the measurement is only a description of it. So: 180-260, stated first.
   const phone = evaluateSceneCoreSize({ box: { width: 218, height: 218 }, viewport: { width: 390, height: 844 } });
   assert.equal(phone.ok, true, phone.failures.join('; '));
-  assert.equal(phone.bandApplies, false, 'the desktop band must not be claimed for a phone');
-  // A phone Core that is genuinely too small still fails - the phone is not ungated, it is gated by its
-  // own target.
-  const tiny = evaluateSceneCoreSize({ box: { width: 120, height: 120 }, viewport: { width: 390, height: 844 } });
-  assert.equal(tiny.ok, false);
-  assert.match(tiny.failures.join(' '), /under the ~220px A5 target/);
-  // And desktop still reports the band as applying.
+  assert.equal(phone.bandApplies, true, 'the phone has a band; claiming it has none was the old answer');
+  assert.equal(phone.bandKind, 'phone');
+  assert.equal(phone.min, 180);
+  assert.equal(phone.max, 260);
+
+  // Both ends of the phone band fail when broken, and the message names the end.
+  const under = evaluateSceneCoreSize({ box: { width: 179, height: 179 }, viewport: { width: 390, height: 844 } });
+  assert.equal(under.ok, false);
+  assert.match(under.failures.join(' '), /under the 180px floor/);
+  const over = evaluateSceneCoreSize({ box: { width: 300, height: 300 }, viewport: { width: 390, height: 844 } });
+  assert.equal(over.ok, false);
+  assert.match(over.failures.join(' '), /exceeds 260px/);
+
+  // The edges of the band PASS, so the band is inclusive and the tests above are testing the band rather
+  // than an accident of where the fixture numbers landed.
+  for (const edge of [180, 260]) {
+    const at = evaluateSceneCoreSize({ box: { width: edge, height: edge }, viewport: { width: 390, height: 844 } });
+    assert.equal(at.ok, true, `${edge}px must be inside the phone band: ${at.failures.join('; ')}`);
+  }
+
+  // The viewport can LOWER the phone ceiling (a Core wider than the screen is never right) but never
+  // raise it above 260: the band is the rule and the viewport is a constraint on top of it.
+  const narrow = evaluateSceneCoreSize({ box: { width: 200, height: 200 }, viewport: { width: 200, height: 800 } });
+  assert.ok(narrow.max < 260, 'a 200px viewport must lower the ceiling');
+  assert.equal(narrow.ok, false, 'a 200px Core in a 200px viewport is not contained');
+
+  // Desktop still reports its own band, distinctly.
   const desktop = evaluateSceneCoreSize({ box: { width: 504, height: 504 }, viewport: { width: 1600, height: 900 } });
   assert.equal(desktop.bandApplies, true);
+  assert.equal(desktop.bandKind, 'desktop');
 });
 
 test('ITEM 2: the Core is NOT pinned to the ceiling of its own band', () => {

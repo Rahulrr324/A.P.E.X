@@ -590,17 +590,31 @@ export function evaluateSceneCoreSize({ box, viewport } = {}) {
   // A5's own target instead - reported, not gated by a band that was never meant for it.
   const isPhone = vw <= 720;
   if (isPhone) {
-    // A5's phone target: ~220px, and it must still fit the viewport with the 8px margin.
-    const target = Math.min(230, vw - 16);
-    if (diameter < 190) failures.push(`phone Core ${Math.round(diameter)}px is under the ~220px A5 target`);
+    // STAGE A RESIDUAL (item 2): the phone has its OWN BAND, 180-260 px, and no longer "a target".
+    //
+    // The previous version gated 190-230 px, which was A5's ~220 px target with a hand-drawn margin
+    // around it. The owner asked for a band of about 180-260 px, and that is also the more honest shape:
+    // 190-230 was tight enough that a legitimate phone layout could fail it, and it was derived from the
+    // number it was checking. A band stated independently of the measurement is a gate; a band drawn
+    // around the measurement is a description of it.
+    //
+    // 180 px floor: below this the Core stops being the thing the screen is about.
+    // 260 px ceiling: above this it crowds the rails on a 390 px viewport, which is the layout A5 fixed.
+    const PHONE_MIN_PX = 180;
+    const PHONE_MAX_PX = 260;
+    // The viewport can lower the ceiling (a Core wider than the screen is never acceptable) but it can
+    // never raise it: the band is the rule, the viewport is a constraint on top of it.
+    const target = Math.min(PHONE_MAX_PX, vw - 16);
+    if (diameter < PHONE_MIN_PX) failures.push(`phone Core ${Math.round(diameter)}px is under the ${PHONE_MIN_PX}px floor`);
     if (diameter > target) failures.push(`phone Core ${Math.round(diameter)}px exceeds ${Math.round(target)}px`);
     const band = Math.min(vh - 96, 1);
     return {
       ok: failures.length === 0,
       failures,
-      bandApplies: false,
+      bandApplies: true,
+      bandKind: 'phone',
       diameter: Math.round(diameter),
-      min: 190,
+      min: PHONE_MIN_PX,
       max: Math.round(target),
       heightFraction: Number((diameter / vh).toFixed(3)),
       widthFraction: Number((diameter / vw).toFixed(3)),
@@ -623,6 +637,7 @@ export function evaluateSceneCoreSize({ box, viewport } = {}) {
     ok: failures.length === 0,
     failures,
     bandApplies: true,
+    bandKind: 'desktop',
     diameter: Math.round(diameter),
     min: Math.round(min),
     max: Math.round(max),

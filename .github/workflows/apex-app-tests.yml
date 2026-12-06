@@ -1289,7 +1289,10 @@ jobs:
               # Item 2: the size band and the area left for the modules.
               size = row.get('sceneCoreSize') or {}
               if size:
-                  band = 'band' if size.get('bandApplies') else 'A5 phone target'
+                  # Item 2 of the residual gave the phone its own 180-260px band, so the label now names
+                  # WHICH band judged the number rather than whether one applied at all.
+                  band = {'desktop': 'desktop band', 'phone': 'phone band 180-260'}.get(
+                      size.get('bandKind'), 'band' if size.get('bandApplies') else 'unbanded')
                   parts.append(
                       f"{name} size: {size.get('diameter','?')}px in {size.get('min','?')}-{size.get('max','?')}px ({band}) "
                       f"| {size.get('heightFraction',0):.1%} of height, headroom {size.get('headroomToCeilingPx','?')}px "
