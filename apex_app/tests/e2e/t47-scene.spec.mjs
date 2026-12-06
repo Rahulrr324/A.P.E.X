@@ -371,48 +371,57 @@ test('A1/A6 scene: the walk produced a measurements file with provenance', async
 // =================================================================================================
 
 /**
- * The scene URL with the token the suite was started with.
+ * The suite's access token.
  *
- * `baseUrl` is set by beforeAll. A call before it resolves would throw TypeError: Invalid URL against
- * `null`, which reads as a product failure at 1ms. Naming it here means the message says what is wrong.
+ * Three ways in, and only three: the `apex_ui` cookie the server sets on the token exchange, a
+ * `Authorization: Bearer` header, or `?token=` on `/api/events` alone. A bare `?token=` on `/scene` or on
+ * any other `/api/*` route is IGNORED - which is why my first version of these tests read a 401 body and
+ * compared a real receipt against an error object. The Bearer header is used here because it needs no
+ * exchange round trip and no cookie jar.
  */
-function sceneHref() {
+function bearer() {
   if (!baseUrl) throw new Error('baseUrl is not set: the scene server did not start (see beforeAll)');
+  return new URL(baseUrl).searchParams.get('token') ?? '';
+}
+
+/** The scene URL, with the token in the query purely so a browser navigation looks like the owner's. */
+function sceneHref() {
   const url = new URL('/scene', baseUrl);
-  url.searchParams.set('token', new URL(baseUrl).searchParams.get('token') ?? '');
+  url.searchParams.set('token', bearer());
   return url.toString();
 }
 
 /**
- * The session cookie, obtained the way a browser obtains it.
+ * A page that can load the scene.
  *
- * `/scene` and `/api/*` are cookie-authorised; the ?token= is exchanged once for `apex_ui`. A helper that
- * skipped the exchange would POST to a 401 and the test would compare the page's real receipt against an
- * error object - a failure that looks like a product bug and is a plumbing one.
+ * The browser needs the cookie: `?token=` is exchanged for it by a redirect, and the redirect only fires
+ * for GET. Doing the exchange once per context keeps the tests loading the page the owner loads.
  */
-let sessionCookie = null;
-async function sceneCookie() {
-  if (sessionCookie) return sessionCookie;
-  const token = new URL(baseUrl).searchParams.get('token') ?? '';
-  const exchange = await fetch(new URL(`/?token=${encodeURIComponent(token)}`, baseUrl).href, { redirect: 'manual' });
-  sessionCookie = (exchange.headers.get('set-cookie') ?? '').split(';')[0];
-  return sessionCookie;
+async function scenePage(browser, options = {}) {
+  const context = await browser.newContext(options);
+  const exchange = await context.request.get(new URL(`/?token=${encodeURIComponent(bearer())}`, baseUrl).href, { maxRedirects: 0 });
+  if (exchange.status() !== 303) {
+    throw new Error(`the token exchange must answer 303, got ${exchange.status()}`);
+  }
+  return { context, page: await context.newPage() };
 }
 
-/** The API's own answer for a line, fetched over HTTP exactly as the test will compare it. */
+/** The API's own answer for a line, authorised the way the server accepts. */
 async function apiDispatch(line) {
-  if (!baseUrl) throw new Error('baseUrl is not set: the scene server did not start (see beforeAll)');
-  const cookie = await sceneCookie();
   const url = new URL('/api/command/dispatch', baseUrl);
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', cookie },
+    headers: { 'content-type': 'application/json', 'x-apex-ui': '1', authorization: `Bearer ${bearer()}` },
     body: JSON.stringify({ line }),
   });
   return { status: response.status, body: await response.json() };
 }
 
-test("A-REV 4: a known command renders the router's real receipt, not a paraphrase", async ({ page }) => {
+// =================================================================================================
+// STAGE A-REV item 4: the command bar dispatches, and its reply is the router's REAL response.
+// =================================================================================================
+
+test("A-REV 4: a known command renders the router's real receipt, not a paraphrase", async ({ browser }) => {
   // The defect this replaces replied "not dispatched: Stage A does not route commands yet" to EVERY line,
   // including ones the router has handled since T-37. The assertion compares the DOM against the API, so
   // a future reword on either side breaks it rather than drifting.
@@ -421,82 +430,96 @@ test("A-REV 4: a known command renders the router's real receipt, not a paraphra
   expect(api.status, `the router must answer ${line}`).toBe(200);
   expect(api.body.routeKind).toBe('git');
 
-  await page.goto(sceneHref());
-  await page.waitForSelector('#scene-input');
-  await page.fill('#scene-input', line);
-  await page.click('#scene-send');
-
-  // The typewriter means the text arrives over ~18ms per character; poll rather than sleep a fixed time,
-  // and wait for the COMPLETE string so a half-typed prefix cannot pass.
-  const expected = `${api.body.summary} (${api.body.routeKind})`;
-  await expect(page.locator('#scene-reply')).toHaveText(expected, { timeout: 15000 });
-  // And the stub is gone from the rendered page, not just from the source.
-  await expect(page.locator('#scene-reply')).not.toContainText('not dispatched');
-  expect(await page.locator('#scene-reply').getAttribute('data-status')).toBe('200');
+  const { context, page } = await scenePage(browser);
+  try {
+    await page.goto(sceneHref());
+    await page.waitForSelector('#scene-input');
+    await page.fill('#scene-input', line);
+    await page.click('#scene-send');
+    // The typewriter arrives over ~18ms per character; wait for the COMPLETE string so a prefix cannot pass.
+    const expected = `${api.body.summary} (${api.body.routeKind})`;
+    await expect(page.locator('#scene-reply')).toHaveText(expected, { timeout: 15000 });
+    await expect(page.locator('#scene-reply')).not.toContainText('not dispatched');
+    expect(await page.locator('#scene-reply').getAttribute('data-status')).toBe('200');
+  } finally {
+    await context.close();
+  }
 });
 
-test("A-REV 4: an unmatched line shows the router's real answer for that line", async ({ page }) => {
-  // The router sends unmatched lines to the mission pipeline - that is its documented behaviour, not an
-  // error. The gate asserts the screen repeats whatever the server actually returned, ids and all.
+test("A-REV 4: an unmatched line shows the router's real answer for that line", async ({ browser }) => {
+  // The router sends unmatched lines to the mission pipeline - documented behaviour, not an error. The
+  // gate asserts the screen repeats whatever the server returned, task ids and all.
   const line = 'qwertyuiop asdfgh';
   const api = await apiDispatch(line);
   expect(api.status).toBe(200);
   expect(api.body.routeKind).toBe('mission');
   expect(typeof api.body.summary).toBe('string');
 
-  await page.goto(sceneHref());
-  await page.waitForSelector('#scene-input');
-  await page.fill('#scene-input', line);
-  await page.click('#scene-send');
-  await expect(page.locator('#scene-reply')).toHaveText(`${api.body.summary} (${api.body.routeKind})`, { timeout: 20000 });
+  const { context, page } = await scenePage(browser);
+  try {
+    await page.goto(sceneHref());
+    await page.waitForSelector('#scene-input');
+    await page.fill('#scene-input', line);
+    await page.click('#scene-send');
+    await expect(page.locator('#scene-reply')).toHaveText(`${api.body.summary} (${api.body.routeKind})`, { timeout: 20000 });
+  } finally {
+    await context.close();
+  }
 });
 
-test("A-REV 4: a rejected line shows the server's real error text", async ({ page }) => {
-  // An empty line never reaches the router (the form returns early), so the rejection path is exercised
-  // with a line the ROUTER refuses. Whatever it says is what must appear.
+test("A-REV 4: a rejected line shows the server's real error text", async ({ browser }) => {
+  // An empty line never reaches the router (the form returns early), so the rejection path is driven with
+  // a line the ROUTER refuses. Whatever it says is what must appear.
   const line = 'x'.repeat(2100);
   const api = await apiDispatch(line);
   expect(api.status, 'an over-long line must be refused').toBe(400);
   expect(typeof api.body.error).toBe('string');
 
-  await page.goto(sceneHref());
-  await page.waitForSelector('#scene-input');
-  // The input has a maxlength, so the browser would truncate; set the value directly to drive the path.
-  await page.evaluate((value) => {
-    const el = document.getElementById('scene-input');
-    el.removeAttribute('maxlength');
-    el.value = value;
-  }, line);
-  await page.click('#scene-send');
-  await expect(page.locator('#scene-reply')).toHaveText(api.body.error, { timeout: 15000 });
-  expect(await page.locator('#scene-reply').getAttribute('data-status')).toBe('400');
+  const { context, page } = await scenePage(browser);
+  try {
+    await page.goto(sceneHref());
+    await page.waitForSelector('#scene-input');
+    // The input has a maxlength, so the browser would truncate; set the value directly to drive the path.
+    await page.evaluate((value) => {
+      const el = document.getElementById('scene-input');
+      el.removeAttribute('maxlength');
+      el.value = value;
+    }, line);
+    await page.click('#scene-send');
+    await expect(page.locator('#scene-reply')).toHaveText(api.body.error, { timeout: 15000 });
+    expect(await page.locator('#scene-reply').getAttribute('data-status')).toBe('400');
+  } finally {
+    await context.close();
+  }
 });
 
-test('A-REV 4: Enter during the typewriter completes the reply instantly', async ({ page }) => {
-  // "The animation may never be the reason the owner cannot read the answer." Pressing Enter mid-animation
-  // must finish the text in one frame, not speed it up.
-  await page.goto(sceneHref());
-  await page.waitForSelector('#scene-input');
-  await page.fill('#scene-input', 'briefing');
-  await page.click('#scene-send');
-  // Wait until SOME text exists - the animation has started - then interrupt it.
-  await page.waitForFunction(() => {
-    const el = document.getElementById('scene-reply');
-    return el && el.textContent && el.textContent.length > 0 && el.textContent.length < 12;
-  }, { timeout: 15000 });
-  const partial = await page.locator('#scene-reply').textContent();
-  await page.click('#scene-input');
-  await page.keyboard.press('Enter');
-  const finished = await page.locator('#scene-reply').textContent();
-  expect(finished.length, `partial was ${JSON.stringify(partial)}`).toBeGreaterThan(partial.length);
-  // Complete means complete: it equals the API's line for the same command.
-  const api = await apiDispatch('briefing');
-  expect(finished).toBe(`${api.body.summary} (${api.body.routeKind})`);
+test('A-REV 4: Enter during the typewriter completes the reply instantly', async ({ browser }) => {
+  // "The animation may never be the reason the owner cannot read the answer." Enter mid-animation must
+  // finish the text in one frame.
+  const { context, page } = await scenePage(browser);
+  try {
+    await page.goto(sceneHref());
+    await page.waitForSelector('#scene-input');
+    await page.fill('#scene-input', 'briefing');
+    await page.click('#scene-send');
+    await page.waitForFunction(() => {
+      const el = document.getElementById('scene-reply');
+      return el && el.textContent && el.textContent.length > 0 && el.textContent.length < 12;
+    }, { timeout: 15000 });
+    const partial = await page.locator('#scene-reply').textContent();
+    await page.click('#scene-input');
+    await page.keyboard.press('Enter');
+    const finished = await page.locator('#scene-reply').textContent();
+    expect(finished.length, `partial was ${JSON.stringify(partial)}`).toBeGreaterThan(partial.length);
+    const api = await apiDispatch('briefing');
+    expect(finished).toBe(`${api.body.summary} (${api.body.routeKind})`);
+  } finally {
+    await context.close();
+  }
 });
 
 test('A-REV 4: under reduced motion the reply is written at once, with no animation', async ({ browser }) => {
-  const context = await browser.newContext({ reducedMotion: 'reduce' });
-  const page = await context.newPage();
+  const { context, page } = await scenePage(browser, { reducedMotion: 'reduce' });
   try {
     await page.goto(sceneHref());
     await page.waitForSelector('#scene-input');
@@ -504,7 +527,7 @@ test('A-REV 4: under reduced motion the reply is written at once, with no animat
     await page.click('#scene-send');
     const api = await apiDispatch('briefing');
     const expected = `${api.body.summary} (${api.body.routeKind})`;
-    // No polling slack beyond the network round trip: if it animated, this would catch a prefix.
+    // No polling slack beyond the network round trip: if it animated, this catches a prefix.
     await expect(page.locator('#scene-reply')).toHaveText(expected, { timeout: 2000 });
   } finally {
     await context.close();
@@ -515,29 +538,39 @@ test('A-REV 4: under reduced motion the reply is written at once, with no animat
 // STAGE A-REV item 5: the console gate captures CSP violations, and it FAILS when they happen.
 // =================================================================================================
 
-test('A-REV 5: the real scene loads with zero console errors, CSP included', async ({ page }) => {
-  const errors = [];
-  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-  await page.goto(sceneHref());
-  await page.waitForSelector('#scene-input');
-  await page.waitForTimeout(1500);
-  expect(errors, `console errors on a clean load: ${errors.join(' | ')}`).toEqual([]);
+test('A-REV 5: the real scene loads with zero console errors, CSP included', async ({ browser }) => {
+  const { context, page } = await scenePage(browser);
+  try {
+    const errors = [];
+    page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+    page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+    await page.goto(sceneHref());
+    await page.waitForSelector('#scene-input');
+    await page.waitForTimeout(1500);
+    expect(errors, `console errors on a clean load: ${errors.join(' | ')}`).toEqual([]);
+  } finally {
+    await context.close();
+  }
 });
 
-test('A-REV 5 PROOF: an injected inline style is caught by the console gate', async ({ page }) => {
+test('A-REV 5 PROOF: an injected inline style is caught by the console gate', async ({ browser }) => {
   // This is the test that makes the previous one mean something. The probe flag serves the SAME page with
   // one deliberate inline style; CSP logs it as a console error; if this test ever passes with an empty
   // error list, the gate is not watching and the clean-load green above is worthless.
   const url = new URL(sceneHref());
   url.searchParams.set('csp-probe', '1');
-  const errors = [];
-  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
-  await page.goto(url.toString());
-  await page.waitForSelector('#scene-input');
-  await page.waitForTimeout(1500);
-  const csp = errors.filter((text) => /Content.Security.Policy|inline style|style-src/i.test(text));
-  expect(csp.length, `expected a CSP violation, saw: ${errors.join(' | ') || 'nothing'}`).toBeGreaterThan(0);
+  const { context, page } = await scenePage(browser);
+  try {
+    const errors = [];
+    page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+    await page.goto(url.toString());
+    await page.waitForSelector('#scene-input');
+    await page.waitForTimeout(1500);
+    const csp = errors.filter((text) => /Content.Security.Policy|inline style|style-src/i.test(text));
+    expect(csp.length, `expected a CSP violation, saw: ${errors.join(' | ') || 'nothing'}`).toBeGreaterThan(0);
+  } finally {
+    await context.close();
+  }
 });
 
 
@@ -545,9 +578,11 @@ test('A-REV 5 PROOF: an injected inline style is caught by the console gate', as
 // STAGE A-REV items 2, 3 and 6: modules collapse, beams land, structure differs.
 // =================================================================================================
 
-test('A-REV 2: a module with no data is not visible and not interactive', async ({ page }) => {
+test('A-REV 2: a module with no data is not visible and not interactive', async ({ browser }) => {
   // The fixture is the shipped server with a repo but no approvals and no tasks, which is the state the
   // reviewer photographed. Every module that has nothing must be GONE, not a box saying it is empty.
+  const { context, page } = await scenePage(browser);
+  try {
   await page.goto(sceneHref());
   await page.waitForSelector('#core-word');
   await page.waitForFunction(() => window.__apexScene && window.__apexScene.ready);
@@ -581,11 +616,16 @@ test('A-REV 2: a module with no data is not visible and not interactive', async 
     return hidden.reduce((total, module) => total + module.querySelectorAll('button, a[href], input, select, textarea').length, 0);
   });
   expect(interactiveInHidden).toBe(0);
+  } finally {
+    await context.close();
+  }
 });
 
-test('A-REV 3: every beam endpoint is within 20px of the module box it points at', async ({ page }) => {
+test('A-REV 3: every beam endpoint is within 20px of the module box it points at', async ({ browser }) => {
+  const { context, page } = await scenePage(browser);
+  try {
   await page.goto(sceneHref());
-  await page.waitForSelector('#beam-layer');
+  await page.waitForSelector('#beam-band, .beam-band');
   await page.waitForFunction(() => window.__apexScene && window.__apexScene.ready);
   await page.waitForTimeout(400);
   const beams = await page.evaluate(() => (window.__apexScene.beams || []).map((beam) => {
@@ -602,9 +642,14 @@ test('A-REV 3: every beam endpoint is within 20px of the module box it points at
     .filter((module) => !module.hidden && getComputedStyle(module).display !== 'none' && module.querySelectorAll('.module-body > *').length > 0)
     .map((module) => module.id));
   expect(beams.map((beam) => beam.module).sort()).toEqual(visibleWithRows.sort());
+  } finally {
+    await context.close();
+  }
 });
 
-test('A-REV 3: content coverage is published as a fraction, before and after', async ({ page }) => {
+test('A-REV 3: content coverage is published as a fraction, before and after', async ({ browser }) => {
+  const { context, page } = await scenePage(browser);
+  try {
   await page.goto(sceneHref());
   await page.waitForSelector('#core-word');
   await page.waitForFunction(() => window.__apexScene && window.__apexScene.ready);
@@ -637,11 +682,16 @@ test('A-REV 3: content coverage is published as a fraction, before and after', a
   expect(coverage.boxes).toBeGreaterThan(1);
   expect(coverage.fraction).toBeGreaterThan(0);
   expect(coverage.fraction).toBeLessThanOrEqual(1);
+  } finally {
+    await context.close();
+  }
 });
 
-test('A-REV 6: the rendered structure changes with the identity, not just the colour', async ({ page }) => {
+test('A-REV 6: the rendered structure changes with the identity, not just the colour', async ({ browser }) => {
   // The gate reads the DOM: count the ring groups, the tick lines and the arc blocks that are actually
   // painted, for each identity the selector offers.
+  const { context, page } = await scenePage(browser);
+  try {
   await page.goto(sceneHref());
   await page.waitForFunction(() => window.__apexScene && window.__apexScene.ready);
   const ids = await page.evaluate(() => window.__apexScene.identityIds());
@@ -666,4 +716,7 @@ test('A-REV 6: the rendered structure changes with the identity, not just the co
     }
   }
   expect(failures, failures.join(' | ')).toEqual([]);
+  } finally {
+    await context.close();
+  }
 });

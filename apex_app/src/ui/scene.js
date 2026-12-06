@@ -1308,7 +1308,11 @@ export const SCENE_CLIENT = `'use strict';
   function postLine(line) {
     return fetch('/api/command/dispatch', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      // A-REV item 4: the server refuses any POST without this header, as a CSRF guard - a cross-origin
+      // form cannot set a custom header without a preflight the server would refuse. The deck has always
+      // sent it; the scene's client did not, so its dispatch would have been a 403 against the real
+      // server even once the form was wired. Found by driving the endpoint from a test, not by reading it.
+      headers: { 'content-type': 'application/json', 'x-apex-ui': '1' },
       body: JSON.stringify({ line: line }),
     }).then(function (response) {
       return response.json().then(function (body) {

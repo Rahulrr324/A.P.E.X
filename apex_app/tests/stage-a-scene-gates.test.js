@@ -1356,6 +1356,17 @@ test('A-REV 4: the command bar posts to the router the deck uses', () => {
   assert.ok(!SCENE_PAGE.includes('not dispatched'));
 });
 
+test('A-REV 4: the dispatch request carries the CSRF header the server requires', () => {
+  // The server refuses every POST without x-apex-ui: 1. The deck has always sent it; the scene's client
+  // did not, so a correctly wired form would still have been a 403. Found by DRIVING the endpoint from a
+  // test rather than reading the handler, which is the only way this class of defect shows up.
+  assert.match(SCENE_CLIENT, /'x-apex-ui': '1'/);
+  const fetchBlock = SCENE_CLIENT.slice(SCENE_CLIENT.indexOf("fetch('/api/command/dispatch'"));
+  // The window has to reach past the comment explaining WHY the header is there; 400 characters stopped
+  // inside the explanation and the guard failed against a correct file.
+  assert.match(fetchBlock.slice(0, fetchBlock.indexOf('})')), /'x-apex-ui': '1'/, 'the header must be on THIS request');
+});
+
 test('A-REV 4: a second submit while one is in flight cannot double-dispatch', () => {
   assert.match(SCENE_CLIENT, /if \(dispatching\) \{ finishReply\(\); return; \}/);
   assert.match(SCENE_CLIENT, /input\.disabled = true/);
