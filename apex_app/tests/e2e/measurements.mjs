@@ -253,6 +253,79 @@ const SCENE_ROWS = [
     },
   },
   {
+    // STAGE A-REV item 3. Published, not gated: no threshold was invented for it. The fraction is the
+    // union of the content boxes against the viewport, and the parts are listed so a reader can see which
+    // box contributed. The reviewer judges the number.
+    name: 'scene_content_coverage',
+    threshold: 'published for review - no invented threshold',
+    selector: 'union(header, core, modules with rows, command) / viewport',
+    read: (row) => {
+      const v = row.coverage;
+      if (!v) return undefined;
+      const parts = (v.parts || []).map((part) => `${part.name}:${part.area}`).join(' ');
+      // BEFORE and AFTER, both measured on the same page in the same load. `before` is the a6c69f1
+      // configuration (every module box drawn, no beams) re-measured rather than remembered.
+      const before = Number.isFinite(v.before) ? `${(v.before * 100).toFixed(1)}%` : 'not measured';
+      return {
+        value: `after ${(v.fraction * 100).toFixed(1)}% / before ${before} of ${v.viewport.w}x${v.viewport.h}`,
+        ok: v.fraction > 0 && Number.isFinite(v.before),
+        detail: `after parts: ${parts} | before: ${v.beforeLabel || 'n/a'}`,
+      };
+    },
+  },
+  {
+    // STAGE A-REV item 3. The endpoint must be within 20px of the module's bbox edge - the charter's
+    // number, not one I chose. A beam drawn to a guessed point fails it.
+    name: 'scene_beam_endpoints_within_20px',
+    threshold: '<=20px from the module bbox edge',
+    selector: '.beam[data-beam]',
+    read: (row) => {
+      const beams = row.beams;
+      if (!Array.isArray(beams)) return undefined;
+      if (beams.length === 0) return { value: 'no beams drawn', ok: false };
+      const worst = beams.reduce((max, beam) => Math.max(max, beam.distanceToBoxPx), 0);
+      const offenders = beams.filter((beam) => beam.distanceToBoxPx > 20);
+      return {
+        value: `${beams.length} beam(s), worst ${worst.toFixed(1)}px`,
+        ok: offenders.length === 0,
+        detail: offenders.map((beam) => `${beam.module}:${beam.distanceToBoxPx}px`).join(', '),
+      };
+    },
+  },
+  {
+    // STAGE A-REV item 2. A collapsed module must be neither visible nor interactive.
+    name: 'scene_module_visibility',
+    threshold: 'a module with no rows is hidden and 0x0',
+    selector: '.module',
+    read: (row) => {
+      const list = row.moduleVisibility;
+      if (!Array.isArray(list)) return undefined;
+      const visible = list.filter((module) => !module.hidden);
+      const emptyButShown = visible.filter((module) => module.rows === 0 && module.box.h > 0);
+      return {
+        value: `${visible.length}/${list.length} shown: ${visible.map((module) => `${module.id.replace('module-', '')}(${module.rows})`).join(', ')}`,
+        ok: emptyButShown.length === 0,
+        detail: emptyButShown.map((module) => `${module.id} has no rows but is ${module.box.w}x${module.box.h}`).join(', '),
+      };
+    },
+  },
+  {
+    // STAGE A-REV item 6. Per-identity STRUCTURAL values, published so the reviewer can compare them
+    // without re-deriving anything.
+    name: 'scene_identity_structure',
+    threshold: '>=2 structural fields differ per pair; palette differs for all',
+    selector: 'rendered ring/tick/block counts',
+    read: (row) => {
+      const v = row.identityStructure;
+      if (!v) return undefined;
+      return {
+        value: `${v.pairsChecked} pair(s) checked, min differing fields ${v.minDiffering}`,
+        ok: v.ok === true,
+        detail: v.detail,
+      };
+    },
+  },
+  {
     name: 'scene_state_word',
     threshold: 'one of the seven',
     selector: '#core-word',

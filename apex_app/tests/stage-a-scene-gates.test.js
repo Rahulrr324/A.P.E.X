@@ -44,6 +44,8 @@ import {
   // STAGE A-REV item 0.b.3 / item 5: the CSP probe, so the console gate has a failure it has seen.
   scenePageWith,
   CSP_VIOLATION_PROBE,
+  identityStructure,
+  SHAPE_BY_IDENTITY,
 } from '../src/ui/scene.js';
 import { VISUAL_STAGES } from '../src/ui/hud.js';
 
@@ -931,7 +933,10 @@ test('A2/A1: the scene markup carries the parts the gates count', () => {
   assert.equal((SCENE_PAGE.match(/data-tick=/g) || []).length, TICK_COUNT);
   assert.equal((SCENE_PAGE.match(/data-block=/g) || []).length, PROGRESS_BLOCKS);
   assert.equal((SCENE_PAGE.match(/data-layer=/g) || []).length, 5);
-  assert.equal((SCENE_PAGE.match(/data-label=/g) || []).length, 12);
+  // STAGE A-REV item 1: the twelve compass labels are gone (they encoded a heading the Core does not
+  // have). The accent dots replace them and carry no reading.
+  assert.equal((SCENE_PAGE.match(/data-label=/g) || []).length, 0);
+  assert.equal((SCENE_PAGE.match(/accent-dot/g) || []).length, 4);
 });
 
 test('A1: the Core has no card ancestor by construction - no bordered wrapper in the markup', () => {
@@ -1189,4 +1194,179 @@ test('A1: the walk allows the same 1px slack the overflow judge does', () => {
   const walk = readFileSync(join(appRoot, 'tests/e2e/scene-walk.mjs'), 'utf8');
   assert.match(walk, /clientWidth \+ 1\.5/, 'the element scan must allow slack');
   assert.match(walk, /box\.left < -1\.5/, 'and so must the left edge');
+});
+
+// ---------------------------------------------------------------------------------------------
+// STAGE A-REV item 6: the identity fingerprint is STRUCTURAL, and every pair differs.
+// ---------------------------------------------------------------------------------------------
+test('A-REV 6: every pair of identities differs in at least two STRUCTURAL fields', () => {
+  // The old fingerprint compared id, persona, accent, directions, speed. Two identities could differ only
+  // in colour and pass every gate - and "cyan versus violet" is not a difference a person is guaranteed to
+  // see. The structural fields below are geometry: ring count, tick count, block count, spacing, density.
+  const STRUCTURAL = ['ringCount', 'tickCount', 'blockCount', 'ringSpacing', 'density', 'speedMultiplier'];
+  const ids = IDENTITIES.map((entry) => entry.id);
+  assert.equal(ids.length, 7, 'six exec identities plus the two state-driven ones');
+  const failures = [];
+  for (let a = 0; a < ids.length; a += 1) {
+    for (let b = a + 1; b < ids.length; b += 1) {
+      const left = identityStructure(ids[a]);
+      const right = identityStructure(ids[b]);
+      const differing = STRUCTURAL.filter((field) => left[field] !== right[field]);
+      if (differing.length < 2) failures.push(`${ids[a]} vs ${ids[b]}: only ${differing.join(',') || 'nothing'} differs`);
+    }
+  }
+  assert.deepEqual(failures, [], 'every pair must differ structurally in at least two fields');
+});
+
+test('A-REV 6: the palette hash differs for every identity', () => {
+  const ids = IDENTITIES.map((entry) => entry.id);
+  const accents = ids.map((id) => ACCENT_BY_IDENTITY[id]);
+  assert.equal(new Set(accents).size, ids.length, 'no two identities may share an accent');
+});
+
+test('A-REV 6: FRIDAY is faster AND structurally different from JARVIS/classic', () => {
+  // FRIDAY is 'quiet' in this build's naming; the requirement is that the faster identity is not merely
+  // the same Core spinning quicker.
+  const base = identityStructure('classic');
+  const fast = identityStructure('quiet');
+  assert.ok(fast.speedMultiplier < base.speedMultiplier, 'quiet is the calm one in this table');
+  const faster = identityStructure('tactical');
+  assert.ok(faster.speedMultiplier > base.speedMultiplier, 'tactical is faster than classic');
+  assert.notEqual(faster.ringCount, base.ringCount, 'and structurally different, not only quicker');
+  assert.notEqual(faster.tickCount, base.tickCount);
+});
+
+test('A-REV 6: VISION is calmer AND structurally different', () => {
+  const base = identityStructure('classic');
+  const calm = identityStructure('overwatch');
+  assert.ok(calm.speedMultiplier < base.speedMultiplier, 'overwatch is calmer than classic');
+  assert.notEqual(calm.ringCount, base.ringCount);
+  assert.notEqual(calm.tickCount, base.tickCount);
+});
+
+test('A-REV 6: the shape table is what the renderer reads, not a second copy', () => {
+  // A structure table that nothing renders is a description. The client must carry the SAME serialised
+  // table, and applyStructure must rebuild from it.
+  assert.match(SCENE_CLIENT, /var SHAPES = \{/, 'the shape table must reach the page');
+  for (const entry of Object.values(SHAPE_BY_IDENTITY)) {
+    assert.match(SCENE_CLIENT, new RegExp(`"ringCount":${entry.ringCount}`));
+  }
+  assert.match(SCENE_CLIENT, /function applyStructure/);
+  // And the rendered counts must be published on <html> so a browser test can read them.
+  assert.match(SCENE_CLIENT, /data-ring-count/);
+  assert.match(SCENE_CLIENT, /data-tick-count/);
+  assert.match(SCENE_CLIENT, /data-block-count/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// STAGE A-REV item 1: the compass labels are gone, and the accent dots encode nothing.
+// ---------------------------------------------------------------------------------------------
+test('A-REV 1: the invented compass ring is removed from the Core', () => {
+  // Twelve glyphs reading N/NE/E/.../SSE at uniform 30 degrees. NNW is not 30 degrees from N, nothing in
+  // the Core has a heading, and a label that looks like a bearing invites the owner to read a number that
+  // was never measured. Removed rather than bound, because there is no ordered real series to bind it to.
+  assert.doesNotMatch(SCENE_PAGE, /ring-label/);
+  assert.doesNotMatch(SCENE_PAGE, /class="label-ring"/);
+  for (const glyph of ['NNW', 'NNE', 'ESE', 'SSE']) {
+    assert.ok(!SCENE_PAGE.includes(`>${glyph}<`), `the invented label ${glyph} must be gone`);
+  }
+  // The accent dots exist, sit on ONE ring, and are excluded from the accessibility tree.
+  assert.match(SCENE_PAGE, /class="accent-ring"[^>]*aria-hidden="true"/);
+  const dots = SCENE_PAGE.match(/class="accent-dot"/g) ?? [];
+  assert.equal(dots.length, 4, 'four accent dots on the outer ring');
+});
+
+test('A-REV 1: every state word is renderable and the wordmark starts at INITIALIZING', () => {
+  // The centre wordmark is real state, and the page starts honest: INITIALIZING, not IDLE, because at
+  // first paint nothing has been read.
+  assert.match(SCENE_PAGE, /id="core-word"[^>]*>INITIALIZING</);
+  assert.deepEqual(STATE_WORDS.map((entry) => entry.word).sort(),
+    ['AWAITING APPROVAL', 'DEGRADED', 'EXECUTING', 'IDLE', 'INITIALIZING', 'LOCKDOWN', 'THINKING']);
+});
+
+test('A-REV 1: the progress arc is bound to a real ratio, and says n/a when it cannot be', () => {
+  assert.match(SCENE_CLIENT, /closedApprovals \/ seenApprovals/);
+  assert.match(SCENE_CLIENT, /progress n\/a/);
+  // 20 blocks in the default shape, each addressable.
+  assert.equal(PROGRESS_BLOCKS, 20);
+  assert.match(SCENE_PAGE, /class="pblock" data-block="19"/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// STAGE A-REV item 2: a module is a widget or it is absent.
+// ---------------------------------------------------------------------------------------------
+test('A-REV 2: no module prints an API path, a JSON brace or a "Count:" label', () => {
+  const code = SCENE_CLIENT.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.doesNotMatch(code, /\/\/api\//, 'a module must never render an endpoint');
+  // The defect was a rendered label reading "Count:" as a PREFIX. `ringCount:` is a property name and
+  // matching it would flag the shape table for being a shape table, so the pattern is anchored to the
+  // start of a string literal and to the word boundary before it.
+  assert.doesNotMatch(code, /['"`]Count:/);
+  // JSON.stringify legitimately appears when the client serialises its config tables; what must never
+  // happen is a module RENDERING one. The render bodies are the region between the widget helpers and the
+  // refresh that calls them, so the check is scoped to where a dump would actually be produced.
+  // The anchors are CODE, not comments: the comment strip above removes the section markers, and a slice
+  // bounded by a marker that is no longer there silently runs to the end of the file.
+  const renderStart = code.indexOf('function renderModule');
+  const renderEnd = code.indexOf('var dispatching = false');
+  assert.ok(renderStart > 0 && renderEnd > renderStart, 'the render region must be findable');
+  const renderBodies = code.slice(renderStart, renderEnd);
+  assert.ok(renderBodies.length > 500, 'the render region must be found');
+  assert.doesNotMatch(renderBodies, /JSON\.stringify/, 'a module must not render a JSON blob');
+  assert.doesNotMatch(code, /key \+ ': '/, 'no key:value dumps');
+});
+
+test('A-REV 2: an empty module collapses to no box at all', () => {
+  assert.match(SCENE_CSS, /\.module\[data-empty="true"\]\s*\{\s*display:\s*none/);
+  // setModuleState is the only path, and it sets both the attribute and hidden.
+  assert.match(SCENE_CLIENT, /function setModuleState/);
+  assert.match(SCENE_CLIENT, /el\.hidden = true/);
+  assert.match(SCENE_CLIENT, /setAttribute\('data-empty', 'true'\)/);
+});
+
+test('A-REV 2: a sparkline is drawn only from two or more real samples', () => {
+  // One point is not a trend. The builder refuses below two.
+  assert.match(SCENE_CLIENT, /buffers\.approvals\.length >= 2/);
+  assert.match(SCENE_CLIENT, /function sparkline/);
+  assert.match(SCENE_CLIENT, /function pushSample/);
+});
+
+test('A-REV 2: the four modules are wired to widgets, not to fillList', () => {
+  assert.doesNotMatch(SCENE_CLIENT, /function fillList/, 'the dump renderer is gone');
+  for (const id of ['attention', 'missions', 'sensors', 'git']) {
+    assert.match(SCENE_CLIENT, new RegExp(`renderModule\\('${id}'`), `module ${id} must render through renderModule`);
+  }
+  // Each module in the markup must have the id the renderer looks for.
+  for (const id of ['attention', 'missions', 'sensors', 'git']) {
+    assert.match(SCENE_PAGE, new RegExp(`id="module-${id}"`));
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// STAGE A-REV item 4: the command bar dispatches through the real router.
+// ---------------------------------------------------------------------------------------------
+test('A-REV 4: the command bar posts to the router the deck uses', () => {
+  assert.match(SCENE_CLIENT, /fetch\('\/api\/command\/dispatch'/);
+  assert.match(SCENE_CLIENT, /JSON\.stringify\(\{ line: line \}\)/);
+  // The receipt is rendered from the server's own fields.
+  assert.match(SCENE_CLIENT, /receipt\.summary/);
+  assert.match(SCENE_CLIENT, /receipt\.routeKind/);
+  // The stub must not exist anywhere.
+  assert.ok(!SCENE_CLIENT.includes('not dispatched'));
+  assert.ok(!SCENE_PAGE.includes('not dispatched'));
+});
+
+test('A-REV 4: a second submit while one is in flight cannot double-dispatch', () => {
+  assert.match(SCENE_CLIENT, /if \(dispatching\) \{ finishReply\(\); return; \}/);
+  assert.match(SCENE_CLIENT, /input\.disabled = true/);
+  assert.match(SCENE_CLIENT, /input\.disabled = false/);
+});
+
+test('A-REV 4: Enter finishes the typewriter instead of starting a second dispatch', () => {
+  assert.match(SCENE_CLIENT, /event\.key === 'Enter' && typing/);
+  assert.match(SCENE_CLIENT, /function finishReply/);
+  // finishReply writes the WHOLE text, not the prefix it had reached.
+  assert.match(SCENE_CLIENT, /reply\.textContent = pendingText/);
+  // Reduced motion writes it in one assignment.
+  assert.match(SCENE_CLIENT, /if \(reduced\) \{ reply\.textContent = pendingText; return; \}/);
 });

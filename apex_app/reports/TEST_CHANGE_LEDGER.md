@@ -551,3 +551,90 @@ layer gets a class rule. (b) The walk listens to BOTH `console` (type `error`) a
 viewport, and fails on either. (c) The guard is proven by injecting a deliberate inline style through a
 fixture and watching the gate fail, because a console gate that has never seen a violation is a gate
 nobody has tested.
+
+### L-81 - The command bar dispatched nothing, and no gate on it could tell
+
+**Reason.** STAGE A-REV item 4. `#scene-input` and `#scene-send` rendered, accepted text, and replied
+`not dispatched: Stage A does not route commands yet` to every line, including the commands the router has
+handled since T-37. The charter forbids a control that does not work, and this one said so in a sentence
+the owner could read.
+
+**Why the gate did not catch it.** Every command-bar test looked at SHAPE: the input exists, it is
+focusable, it counts as interactive, its label is present. "The button does nothing" has no shape. The
+one test that touched the reply asserted it was non-empty, and it was - with a refusal written by me.
+
+**Repair.** The form posts to `POST /api/command/dispatch`, the endpoint the deck already uses, and
+renders the router's own `summary` and `routeKind`. Nothing paraphrases the response. Unknown lines take
+the router's real mission path; rejected lines show the server's real error text.
+
+**New tests.** `stage-a-scene-gates.test.js`: three guards (posts to the real route, double-submit
+blocked, Enter finishes the typewriter). `t47-scene.spec.mjs`: four browser tests that compare the
+rendered DOM against a live `fetch` of the same call - known command, unmatched line, rejected line, and
+Enter mid-animation - plus one under `reducedMotion: 'reduce'`. Task ids and hashes are never hardcoded;
+they are read from the API in the same test.
+
+### L-82 - Modules rendered the owner's plumbing: an endpoint and a JSON dump
+
+**Reason.** STAGE A-REV item 2. Empty modules rendered `no data - /api/approvals`; the sensors module
+rendered `key: value` pairs from the perception object, including `JSON.stringify(...)` slices. Both name
+the machine's internals to the person reading the screen.
+
+**Repair.** `fillList` is gone. `renderModule(id, listId, build, sourceWord)` renders a widget or
+COLLAPSES the module (`data-empty="true"`, `hidden`, `display:none` - no box, not interactive, not
+visible). Widgets are a labelled bar, a sparkline from a real ring buffer, and two-cell rows. The source
+name survives as a `data-source` ATTRIBUTE, never as printed text.
+
+**New tests.** `stage-a-scene-gates.test.js` (5): no API path, no `JSON.stringify` in the render bodies,
+no key:value dump, collapse CSS present, sparkline refuses fewer than two samples, all four modules
+render through `renderModule`. `t47-scene.spec.mjs` (1 browser): a module with no rows has no box and
+contributes no interactive elements.
+
+### L-83 - Twelve invented compass labels on an axis the Core does not have
+
+**Reason.** STAGE A-REV item 1. The Core carried `N NE E SE S SW W NW NNW NNE ESE SSE` at uniform 30
+degrees. That is not a compass (NNW is 22.5 degrees off N) and nothing in the Core has a heading, so the
+labels invited the owner to read a bearing that was never measured.
+
+**Decision.** REMOVED, not bound. The charter allowed either; there is no ordered real series to bind
+them to - the one real ordered series in the Core is the 20-block arc, and the blocks are their own
+scale. Four accent dots on the outer ring replace them, `aria-hidden`, encoding nothing.
+
+**New tests.** `stage-a-scene-gates.test.js` (2): no `ring-label`/`label-ring`/invented glyph survives and
+four accent dots exist on one ring; the wordmark starts at `INITIALIZING` and the seven words are the
+documented set.
+
+### L-84 - Six identities that differed by colour, and a fingerprint that could not tell
+
+**Reason.** STAGE A-REV item 6. `identityFingerprint()` compared id, persona, accent, directions and a
+speed multiplier. Its keys were unique, so every gate passed, but an identity with the same geometry and
+a different accent is the same Core to anyone who cannot separate cyan from violet. `applyIdentity` only
+set CSS variables - it never touched the DOM's structure.
+
+**Repair.** `SHAPE_BY_IDENTITY` gives every identity its own ring count, tick count, block count and ring
+spacing; `identityStructure()` derives radii and density from it; `applyStructure()` REBUILDS the SVG
+bands from the serialised table and publishes `data-ring-count`/`data-tick-count`/`data-block-count` on
+`<html>`. `setProgress` now re-reads the live block list, because the rebuild replaces the paths.
+
+**New tests.** `stage-a-scene-gates.test.js` (5): all 21 pairs differ in >=2 structural fields (measured
+minimum: 4), palette differs for every identity, the faster identity is also structurally different, the
+calm one likewise, and the shape table reaches the page. `t47-scene.spec.mjs` (1 browser): walks every
+identity through `applyIdentity` and counts the RENDERED rings, ticks and blocks.
+
+### L-85 - A scene with no beams and no published coverage
+
+**Reason.** STAGE A-REV item 3. The Core sat in the centre of the screen with nothing connecting it to
+the modules around it, and no coverage figure had ever been published for the scene.
+
+**Repair.** A `.beam-layer` SVG behind the content; `positionBeams()` draws one curve per module that HAS
+data, from the Core's centre to the nearest point on that module's measured bounding box. A collapsed
+module gets no beam. Coverage is measured by rasterising the union of the content boxes on a 200x200
+grid - not by summing areas, which would double-count rails over modules.
+
+**BEFORE/AFTER.** Both are measured in the same page load. `before` re-creates the a6c69f1 configuration
+(every module box drawn, no beam layer), measures it, and restores the page in the same turn. No number
+was copied from a report or estimated.
+
+**New tests.** `stage-a-scene-gates.test.js` (1). `t47-scene.spec.mjs` (2 browser): every beam endpoint
+within 20px of its module's box and exactly the visible-with-rows modules have beams; coverage is a real
+fraction between 0 and 1. New measurement rows: `scene_content_coverage`,
+`scene_beam_endpoints_within_20px`, `scene_module_visibility`, `scene_identity_structure`.

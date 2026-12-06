@@ -341,9 +341,11 @@ test('A1/A6 scene: the walk produced a measurements file with provenance', async
     'scene_progress_blocks', 'scene_fps', 'scene_state_word',
     // STAGE A TIGHTENING: the three rows added for items 1, 3 and A6's golden.
     'scene_boot_elapsed_ms', 'scene_interactive_selectors', 'scene_golden_geometry',
+    // STAGE A-REV items 2, 3 and 6.
+    'scene_content_coverage', 'scene_beam_endpoints_within_20px', 'scene_module_visibility', 'scene_identity_structure',
   ];
   const missing = GATES.filter((name) => !new RegExp(`^${name} \\|`, 'm').test(text));
-  check('every scene gate row is present', missing.length === 0, missing.join(', ') || 'all 14 present');
+  check('every scene gate row is present', missing.length === 0, missing.join(', ') || `all ${GATES.length} present`);
   const notMeasured = text.split('\n').filter((line) => /^scene_/.test(line) && /\| not measured \|/.test(line));
   check('no scene gate reads "not measured"', notMeasured.length === 0, notMeasured.join(' ; ') || 'none');
 
@@ -355,4 +357,284 @@ test('A1/A6 scene: the walk produced a measurements file with provenance', async
     failed,
     `measurements provenance: ${checks.map((entry) => `${entry.ok ? 'ok' : 'FAIL'} ${entry.name} (${entry.detail})`).join(' ~ ')}`,
   ).toEqual([]);
+});
+
+
+// =================================================================================================
+// STAGE A-REV item 4: the command bar dispatches, and its reply is the router's REAL response.
+// =================================================================================================
+
+/** The scene URL with the token the suite was started with. */
+function sceneHref() {
+  const url = new URL('/scene', baseUrl);
+  url.searchParams.set('token', new URL(baseUrl).searchParams.get('token') ?? '');
+  return url.toString();
+}
+
+/** The API's own answer for a line, fetched over HTTP exactly as the test will compare it. */
+async function apiDispatch(line) {
+  const url = new URL('/api/command/dispatch', baseUrl);
+  url.searchParams.set('token', new URL(baseUrl).searchParams.get('token') ?? '');
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ line }),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+test("A-REV 4: a known command renders the router's real receipt, not a paraphrase", async ({ page }) => {
+  // The defect this replaces replied "not dispatched: Stage A does not route commands yet" to EVERY line,
+  // including ones the router has handled since T-37. The assertion compares the DOM against the API, so
+  // a future reword on either side breaks it rather than drifting.
+  const line = 'git status';
+  const api = await apiDispatch(line);
+  expect(api.status, `the router must answer ${line}`).toBe(200);
+  expect(api.body.routeKind).toBe('git');
+
+  await page.goto(sceneHref());
+  await page.waitForSelector('#scene-input');
+  await page.fill('#scene-input', line);
+  await page.click('#scene-send');
+
+  // The typewriter means the text arrives over ~18ms per character; poll rather than sleep a fixed time,
+  // and wait for the COMPLETE string so a half-typed prefix cannot pass.
+  const expected = `${api.body.summary} (${api.body.routeKind})`;
+  await expect(page.locator('#scene-reply')).toHaveText(expected, { timeout: 15000 });
+  // And the stub is gone from the rendered page, not just from the source.
+  await expect(page.locator('#scene-reply')).not.toContainText('not dispatched');
+  expect(await page.locator('#scene-reply').getAttribute('data-status')).toBe('200');
+});
+
+test("A-REV 4: an unmatched line shows the router's real answer for that line", async ({ page }) => {
+  // The router sends unmatched lines to the mission pipeline - that is its documented behaviour, not an
+  // error. The gate asserts the screen repeats whatever the server actually returned, ids and all.
+  const line = 'qwertyuiop asdfgh';
+  const api = await apiDispatch(line);
+  expect(api.status).toBe(200);
+  expect(api.body.routeKind).toBe('mission');
+  expect(typeof api.body.summary).toBe('string');
+
+  await page.goto(sceneHref());
+  await page.waitForSelector('#scene-input');
+  await page.fill('#scene-input', line);
+  await page.click('#scene-send');
+  await expect(page.locator('#scene-reply')).toHaveText(`${api.body.summary} (${api.body.routeKind})`, { timeout: 20000 });
+});
+
+test("A-REV 4: a rejected line shows the server's real error text", async ({ page }) => {
+  // An empty line never reaches the router (the form returns early), so the rejection path is exercised
+  // with a line the ROUTER refuses. Whatever it says is what must appear.
+  const line = 'x'.repeat(2100);
+  const api = await apiDispatch(line);
+  expect(api.status, 'an over-long line must be refused').toBe(400);
+  expect(typeof api.body.error).toBe('string');
+
+  await page.goto(sceneHref());
+  await page.waitForSelector('#scene-input');
+  // The input has a maxlength, so the browser would truncate; set the value directly to drive the path.
+  await page.evaluate((value) => {
+    const el = document.getElementById('scene-input');
+    el.removeAttribute('maxlength');
+    el.value = value;
+  }, line);
+  await page.click('#scene-send');
+  await expect(page.locator('#scene-reply')).toHaveText(api.body.error, { timeout: 15000 });
+  expect(await page.locator('#scene-reply').getAttribute('data-status')).toBe('400');
+});
+
+test('A-REV 4: Enter during the typewriter completes the reply instantly', async ({ page }) => {
+  // "The animation may never be the reason the owner cannot read the answer." Pressing Enter mid-animation
+  // must finish the text in one frame, not speed it up.
+  await page.goto(sceneHref());
+  await page.waitForSelector('#scene-input');
+  await page.fill('#scene-input', 'briefing');
+  await page.click('#scene-send');
+  // Wait until SOME text exists - the animation has started - then interrupt it.
+  await page.waitForFunction(() => {
+    const el = document.getElementById('scene-reply');
+    return el && el.textContent && el.textContent.length > 0 && el.textContent.length < 12;
+  }, { timeout: 15000 });
+  const partial = await page.locator('#scene-reply').textContent();
+  await page.click('#scene-input');
+  await page.keyboard.press('Enter');
+  const finished = await page.locator('#scene-reply').textContent();
+  expect(finished.length, `partial was ${JSON.stringify(partial)}`).toBeGreaterThan(partial.length);
+  // Complete means complete: it equals the API's line for the same command.
+  const api = await apiDispatch('briefing');
+  expect(finished).toBe(`${api.body.summary} (${api.body.routeKind})`);
+});
+
+test('A-REV 4: under reduced motion the reply is written at once, with no animation', async ({ browser }) => {
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  try {
+    await page.goto(sceneHref());
+    await page.waitForSelector('#scene-input');
+    await page.fill('#scene-input', 'briefing');
+    await page.click('#scene-send');
+    const api = await apiDispatch('briefing');
+    const expected = `${api.body.summary} (${api.body.routeKind})`;
+    // No polling slack beyond the network round trip: if it animated, this would catch a prefix.
+    await expect(page.locator('#scene-reply')).toHaveText(expected, { timeout: 2000 });
+  } finally {
+    await context.close();
+  }
+});
+
+// =================================================================================================
+// STAGE A-REV item 5: the console gate captures CSP violations, and it FAILS when they happen.
+// =================================================================================================
+
+test('A-REV 5: the real scene loads with zero console errors, CSP included', async ({ page }) => {
+  const errors = [];
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.goto(sceneHref());
+  await page.waitForSelector('#scene-input');
+  await page.waitForTimeout(1500);
+  expect(errors, `console errors on a clean load: ${errors.join(' | ')}`).toEqual([]);
+});
+
+test('A-REV 5 PROOF: an injected inline style is caught by the console gate', async ({ page }) => {
+  // This is the test that makes the previous one mean something. The probe flag serves the SAME page with
+  // one deliberate inline style; CSP logs it as a console error; if this test ever passes with an empty
+  // error list, the gate is not watching and the clean-load green above is worthless.
+  const url = new URL(sceneHref());
+  url.searchParams.set('csp-probe', '1');
+  const errors = [];
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  await page.goto(url.toString());
+  await page.waitForSelector('#scene-input');
+  await page.waitForTimeout(1500);
+  const csp = errors.filter((text) => /Content.Security.Policy|inline style|style-src/i.test(text));
+  expect(csp.length, `expected a CSP violation, saw: ${errors.join(' | ') || 'nothing'}`).toBeGreaterThan(0);
+});
+
+
+// =================================================================================================
+// STAGE A-REV items 2, 3 and 6: modules collapse, beams land, structure differs.
+// =================================================================================================
+
+test('A-REV 2: a module with no data is not visible and not interactive', async ({ page }) => {
+  // The fixture is the shipped server with a repo but no approvals and no tasks, which is the state the
+  // reviewer photographed. Every module that has nothing must be GONE, not a box saying it is empty.
+  await page.goto(sceneHref());
+  await page.waitForSelector('#core-word');
+  await page.waitForFunction(() => window.__apexScene && window.__apexScene.ready);
+  const modules = await page.evaluate(() => Array.from(document.querySelectorAll('.module')).map((module) => {
+    const box = module.getBoundingClientRect();
+    const style = getComputedStyle(module);
+    return {
+      id: module.id,
+      hidden: module.hidden === true,
+      display: style.display,
+      w: Math.round(box.width),
+      h: Math.round(box.height),
+      rows: module.querySelectorAll('.module-body > *').length,
+      text: (module.textContent || '').trim(),
+    };
+  }));
+  for (const module of modules) {
+    // No API path, no JSON, no count label in ANY module's rendered text.
+    expect(module.text, `${module.id} renders an API path`).not.toMatch(/\/api\//);
+    expect(module.text, `${module.id} renders JSON`).not.toMatch(/[{}]/);
+    expect(module.text, `${module.id} renders a count label`).not.toMatch(/^Count:/);
+    // A module with no rows must have no box at all.
+    if (module.rows === 0) {
+      expect(module.hidden || module.display === 'none' || module.h === 0,
+        `${module.id} has no rows but is ${module.w}x${module.h}`).toBe(true);
+    }
+  }
+  // And a hidden module contributes no interactive elements.
+  const interactiveInHidden = await page.evaluate(() => {
+    const hidden = Array.from(document.querySelectorAll('.module')).filter((m) => m.hidden || getComputedStyle(m).display === 'none');
+    return hidden.reduce((total, module) => total + module.querySelectorAll('button, a[href], input, select, textarea').length, 0);
+  });
+  expect(interactiveInHidden).toBe(0);
+});
+
+test('A-REV 3: every beam endpoint is within 20px of the module box it points at', async ({ page }) => {
+  await page.goto(sceneHref());
+  await page.waitForSelector('#beam-layer');
+  await page.waitForFunction(() => window.__apexScene && window.__apexScene.ready);
+  await page.waitForTimeout(400);
+  const beams = await page.evaluate(() => (window.__apexScene.beams || []).map((beam) => {
+    const box = beam.box;
+    const dx = Math.max(box.left - beam.x, 0, beam.x - box.right);
+    const dy = Math.max(box.top - beam.y, 0, beam.y - box.bottom);
+    return { module: beam.module, distance: Math.hypot(dx, dy) };
+  }));
+  for (const beam of beams) {
+    expect(beam.distance, `${beam.module} endpoint is ${beam.distance.toFixed(1)}px from its box`).toBeLessThanOrEqual(20);
+  }
+  // A beam exists for each VISIBLE module with rows, and for no other.
+  const visibleWithRows = await page.evaluate(() => Array.from(document.querySelectorAll('.module'))
+    .filter((module) => !module.hidden && getComputedStyle(module).display !== 'none' && module.querySelectorAll('.module-body > *').length > 0)
+    .map((module) => module.id));
+  expect(beams.map((beam) => beam.module).sort()).toEqual(visibleWithRows.sort());
+});
+
+test('A-REV 3: content coverage is published as a fraction, before and after', async ({ page }) => {
+  await page.goto(sceneHref());
+  await page.waitForSelector('#core-word');
+  await page.waitForFunction(() => window.__apexScene && window.__apexScene.ready);
+  const coverage = await page.evaluate(() => {
+    const main = document.getElementById('main-content');
+    const boxes = [];
+    const add = (el) => { if (!el) return; const r = el.getBoundingClientRect(); if (r.width > 1 && r.height > 1) boxes.push(r); };
+    add(document.getElementById('scene-header'));
+    add(document.getElementById('core-region'));
+    add(document.getElementById('scene-command'));
+    document.querySelectorAll('.module').forEach((m) => { if (!m.hidden && m.querySelectorAll('.module-body > *').length > 0) add(m); });
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const cols = 200;
+    const rows = 200;
+    const covered = new Uint8Array(cols * rows);
+    for (const r of boxes) {
+      const x0 = Math.max(0, Math.floor(r.left / (vw / cols)));
+      const x1 = Math.min(cols - 1, Math.ceil(r.right / (vw / cols)) - 1);
+      const y0 = Math.max(0, Math.floor(r.top / (vh / rows)));
+      const y1 = Math.min(rows - 1, Math.ceil(r.bottom / (vh / rows)) - 1);
+      for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) covered[y * cols + x] = 1;
+    }
+    let n = 0;
+    for (let i = 0; i < covered.length; i += 1) n += covered[i];
+    return { fraction: n / (cols * rows), boxes: boxes.length, main: !!main };
+  });
+  // No threshold: the charter forbids inventing one. What is asserted is that the number EXISTS and is a
+  // real fraction of the viewport, and the figure itself is published in the measurements file.
+  expect(coverage.boxes).toBeGreaterThan(1);
+  expect(coverage.fraction).toBeGreaterThan(0);
+  expect(coverage.fraction).toBeLessThanOrEqual(1);
+});
+
+test('A-REV 6: the rendered structure changes with the identity, not just the colour', async ({ page }) => {
+  // The gate reads the DOM: count the ring groups, the tick lines and the arc blocks that are actually
+  // painted, for each identity the selector offers.
+  await page.goto(sceneHref());
+  await page.waitForFunction(() => window.__apexScene && window.__apexScene.ready);
+  const ids = await page.evaluate(() => window.__apexScene.identityIds());
+  const seen = [];
+  for (const id of ids) {
+    await page.evaluate((identity) => window.__apexScene.applyIdentity({ id: identity, preview: true }), id);
+    await page.waitForTimeout(60);
+    const structure = await page.evaluate(() => ({
+      rings: document.querySelectorAll('g.ring-layer:not([hidden])').length,
+      ticks: document.querySelectorAll('.tick-band .tick').length,
+      blocks: document.querySelectorAll('.progress-arc .pblock').length,
+      accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
+    }));
+    seen.push({ id, ...structure });
+  }
+  // Every pair differs in at least two structural fields.
+  const failures = [];
+  for (let a = 0; a < seen.length; a += 1) {
+    for (let b = a + 1; b < seen.length; b += 1) {
+      const differing = ['rings', 'ticks', 'blocks'].filter((field) => seen[a][field] !== seen[b][field]);
+      if (differing.length < 2) failures.push(`${seen[a].id} vs ${seen[b].id}: ${differing.join(',') || 'nothing'}`);
+    }
+  }
+  expect(failures, failures.join(' | ')).toEqual([]);
 });

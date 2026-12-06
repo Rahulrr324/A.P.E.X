@@ -243,6 +243,18 @@ test('A1: every scene measurement row reads a field its judge actually returns',
     // carrier. This guard caught both on the first run, exactly as it caught the golden row before -
     // a new row without its fixture reads "not measured" for a gate that ran.
     boot: { elapsedMs: 412.3, clock: 'performance.now', budgetMs: 4000, overBudget: false, attrMs: '412.3' },
+    // STAGE A-REV: the four rows added for items 2, 3 and 6. Same lesson again - a row without a fixture
+    // reads "not measured" for a gate that ran - so they are carried here on the day they are written.
+    coverage: { fraction: 0.612, parts: [{ name: 'core', area: 254016 }, { name: 'header', area: 76800 }], viewport: { w: 1600, h: 900 } },
+    beams: [{ module: 'module-missions', x: 220, y: 300, box: { left: 12, top: 60, right: 232, bottom: 400 }, distanceToBoxPx: 0 }],
+    moduleVisibility: [
+      { id: 'module-missions', hidden: false, display: 'flex', rows: 3, box: { w: 220, h: 340 } },
+      { id: 'module-sensors', hidden: true, display: 'none', rows: 0, box: { w: 0, h: 0 } },
+    ],
+    identityStructure: {
+      ok: true, pairsChecked: 21, minDiffering: 4,
+      detail: 'classic[rings 5, ticks 72, blocks 20, spacing 1] tactical[rings 6, ticks 60, blocks 24, spacing 0.92]',
+    },
   };
   const text = renderMeasurements({ viewports: [row], failures: [] }, { head: 'h', runId: 'r', timestamp: 't', stage: 'A (scene)' });
   const sceneRows = text.split('\n').filter((line) => /^scene_/.test(line));

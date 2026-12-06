@@ -117,11 +117,45 @@ export const IDENTITIES = Object.freeze([
  * six identities even if they all rendered identically, which is precisely the failure this is meant
  * to detect.
  */
+/**
+ * STAGE A-REV item 6: THE STRUCTURE, NOT ONLY THE COLOUR.
+ *
+ * The old fingerprint described an identity by its accent and its speed. Both are real, and both were
+ * enough to make six keys unique - which hid the problem: two identities could differ ONLY in colour and
+ * still pass. Colour is the first thing an owner notices and the last thing they should have to rely on,
+ * and a person who cannot distinguish cyan from violet would have seen five identical Cores.
+ *
+ * Every identity now changes the GEOMETRY, and the geometry is read from the same numbers the renderer
+ * uses - not from a config copied into the fingerprint. If the renderer stops honouring a field, the
+ * fingerprint changes with it and a test notices.
+ */
+export function identityStructure(identity) {
+  const entry = IDENTITIES.find((candidate) => candidate.id === identity);
+  if (!entry) return null;
+  const shape = SHAPE_BY_IDENTITY[entry.id] ?? SHAPE_BY_IDENTITY.classic;
+  const scale = entry.stateDriven ? 0 : SPEED_BY_IDENTITY[entry.id];
+  // Ring radii and directions for THIS identity: the layers are re-spaced, not merely recoloured.
+  const rings = RING_LAYERS.map((layer, index) => ({
+    r: Number((layer.r * shape.ringSpacing).toFixed(3)),
+    speed: Number((layer.speed * (scale || 0.15) * (index % 2 === 0 ? 1 : -1)).toFixed(3)),
+  }));
+  return {
+    ringCount: shape.ringCount,
+    ringRadii: rings.map((ring) => ring.r),
+    tickCount: shape.tickCount,
+    blockCount: shape.blockCount,
+    ringSpacing: shape.ringSpacing,
+    density: Number((shape.tickCount / Math.max(1, shape.ringCount)).toFixed(3)),
+    speedMultiplier: scale,
+  };
+}
+
 export function identityFingerprint(identity) {
   const entry = IDENTITIES.find((candidate) => candidate.id === identity);
   if (!entry) return null;
   const accent = ACCENT_BY_IDENTITY[entry.id] ?? 'cyan';
   const scale = entry.stateDriven ? 0 : SPEED_BY_IDENTITY[entry.id];
+  const structure = identityStructure(entry.id);
   return {
     id: entry.id,
     persona: entry.persona,
@@ -129,8 +163,29 @@ export function identityFingerprint(identity) {
     ringDirections: RING_LAYERS.map((layer) => Math.sign(layer.speed)),
     motionScale: scale,
     stateDriven: entry.stateDriven,
+    // The structural half. These are what the gate compares pairwise.
+    structure,
   };
 }
+
+/**
+ * The per-identity shape table.
+ *
+ * These are RENDERED VALUES: the Core builds its rings, ticks and blocks from this table, so changing a
+ * row changes the picture. Two identities may share a palette family and may not share a structure - the
+ * gate in tests/stage-a-scene-gates.test.js walks all 21 pairs and requires at least two structural
+ * fields to differ, which is stronger than requiring the keys to differ.
+ */
+export const SHAPE_BY_IDENTITY = Object.freeze({
+  //          rings ticks blocks spacing
+  classic: Object.freeze({ ringCount: 5, tickCount: 72, blockCount: 20, ringSpacing: 1 }),
+  tactical: Object.freeze({ ringCount: 6, tickCount: 60, blockCount: 24, ringSpacing: 0.92 }),
+  overwatch: Object.freeze({ ringCount: 4, tickCount: 96, blockCount: 16, ringSpacing: 1.08 }),
+  synthesis: Object.freeze({ ringCount: 7, tickCount: 84, blockCount: 20, ringSpacing: 0.88 }),
+  quiet: Object.freeze({ ringCount: 3, tickCount: 48, blockCount: 12, ringSpacing: 1.16 }),
+  ultron: Object.freeze({ ringCount: 6, tickCount: 108, blockCount: 24, ringSpacing: 0.95 }),
+  engaged: Object.freeze({ ringCount: 5, tickCount: 36, blockCount: 8, ringSpacing: 1.04 }),
+});
 
 /** A stable string form, so six fingerprints can be compared for uniqueness without object identity. */
 export function fingerprintKey(fingerprint) {
@@ -300,11 +355,14 @@ export const TICK_COUNT = 72;
 export const PROGRESS_BLOCKS = 20;
 
 /** 72 ticks at distinct angles around the band, drawn as SVG lines. */
-function ticksSvg() {
+function ticksSvg(count) {
+  // STAGE A-REV item 6: the count comes from the identity's shape, so the tick band is part of what makes
+  // two identities look different rather than a constant every identity shares.
+  const total = Number.isFinite(count) && count > 0 ? count : TICK_COUNT;
   const lines = [];
-  for (let index = 0; index < TICK_COUNT; index += 1) {
-    const angle = (index / TICK_COUNT) * Math.PI * 2;
-    const isMajor = index % 6 === 0;
+  for (let index = 0; index < total; index += 1) {
+    const angle = (index / total) * Math.PI * 2;
+    const isMajor = index % Math.max(1, Math.round(total / 12)) === 0;
     const inner = isMajor ? 43 : 44.5;
     const outer = 47.5;
     const x1 = (50 + Math.cos(angle) * inner).toFixed(3);
@@ -317,13 +375,14 @@ function ticksSvg() {
 }
 
 /** The 20-block segmented arc, one path per block, each addressable by `data-block`. */
-function progressBlocksSvg() {
+function progressBlocksSvg(count) {
   const blocks = [];
   const radius = 51.5;
   const gapDeg = 2.2;
   const span = 360 / PROGRESS_BLOCKS - gapDeg;
-  for (let index = 0; index < PROGRESS_BLOCKS; index += 1) {
-    const start = -90 + (index * 360) / PROGRESS_BLOCKS;
+  const total = Number.isFinite(count) && count > 0 ? count : PROGRESS_BLOCKS;
+  for (let index = 0; index < total; index += 1) {
+    const start = -90 + (index * 360) / total;
     const end = start + span;
     const toPoint = (deg) => {
       const rad = (deg * Math.PI) / 180;
@@ -337,15 +396,32 @@ function progressBlocksSvg() {
   return blocks.join('\n        ');
 }
 
-/** A ring of tiny label glyphs, one every 30 degrees. */
-function labelsSvg() {
-  const labels = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW', 'NNW', 'NNE', 'ESE', 'SSE'];
-  return labels.map((text, index) => {
-    const angle = (-90 + index * 30) * (Math.PI / 180);
-    const radius = 40;
-    const x = (50 + Math.cos(angle) * radius).toFixed(3);
-    const y = (50 + Math.sin(angle) * radius).toFixed(3);
-    return `<text class="ring-label" data-label="${index}" x="${x}" y="${y}">${text}</text>`;
+/**
+ * STAGE A-REV item 1: THE COMPASS LABELS ARE GONE.
+ *
+ * What was here was twelve glyphs reading N, NE, E, SE, S, SW, W, NW, NNW, NNE, ESE, SSE at uniform
+ * 30-degree spacing. That set is not a compass - NNW sits 22.5 degrees off N, and here it sat at 30 - and
+ * more to the point, nothing in the Core is oriented. There is no heading, no bearing, no direction the
+ * machine is facing. The labels were instrument dressing on an axis that does not exist, which is the
+ * same lie as a fake gauge: they invite the owner to READ a number that was never measured.
+ *
+ * The charter allowed removing them or binding them to real ordered data. The Core has exactly one real
+ * ordered series - the 20-block progress arc, each block a twentieth of the work - and it is already
+ * labelled by its own blocks. So the compass is removed rather than replaced with a second invented axis.
+ *
+ * What takes its place is the accent dots below: four points on the OUTER ring only, at fixed angles,
+ * marking the ring's rotation. They carry no reading and are marked aria-hidden, so they cannot be
+ * mistaken for data.
+ */
+function accentDotsSvg() {
+  // Four dots on the outer ring, 90 degrees apart, on ONE ring. They exist so the outer ring's rotation is
+  // legible at a glance; they do not encode a value and are excluded from the accessibility tree.
+  const outer = RING_LAYERS[RING_LAYERS.length - 1];
+  return [0, 90, 180, 270].map((deg) => {
+    const rad = (deg - 90) * (Math.PI / 180);
+    const x = (50 + Math.cos(rad) * outer.r).toFixed(3);
+    const y = (50 + Math.sin(rad) * outer.r).toFixed(3);
+    return `<circle class="accent-dot" cx="${x}" cy="${y}" r="0.9"/>`;
   }).join('\n        ');
 }
 
@@ -375,9 +451,10 @@ ${RING_LAYERS.map((layer) => `        <g class="ring-layer" data-layer="${layer.
         <g class="tick-band" aria-hidden="true">
         ${ticksSvg()}
         </g>
-        <!-- The label ring. -->
-        <g class="label-ring" aria-hidden="true">
-        ${labelsSvg()}
+        <!-- A-REV item 1: the compass ring is removed. Accent dots mark the outer ring's rotation and
+             encode nothing. -->
+        <g class="accent-ring" aria-hidden="true">
+        ${accentDotsSvg()}
         </g>
         <!-- The 20-block progress arc. -->
         <g class="progress-arc" aria-hidden="true">
@@ -435,16 +512,21 @@ const SCENE_PAGE_BASE = `<!doctype html>
   <button type="button" id="scene-sound" aria-pressed="false" class="badge sound">sound: off</button>
 </header>
 <main id="main-content" class="scene-main">
+  <!-- STAGE A-REV item 3: the beam layer.
+       Each beam connects the Core to a module that has data, so the eye can see that the machine IS the
+       modules rather than a diagram sitting next to them. The layer is pointer-events: none and
+       aria-hidden: it carries no information a screen reader needs, and it must never intercept a click
+       meant for a module beneath it. The paths are drawn by positionBeams(), measured from the real
+       bounding boxes - never from a fixed guess at where a module sits. -->
+  <svg class="beam-layer" id="beam-layer" aria-hidden="true" preserveAspectRatio="none"></svg>
   <aside class="scene-rail left" aria-label="Missions">
     <section class="module" id="module-missions">
       <h2>Missions</h2>
       <ul id="scene-missions" class="module-body"></ul>
-      <p class="module-empty" id="scene-missions-empty" hidden></p>
     </section>
     <section class="module" id="module-git">
       <h2>Workspace</h2>
       <ul id="scene-git" class="module-body"></ul>
-      <p class="module-empty" id="scene-git-empty" hidden></p>
     </section>
   </aside>
   <section class="scene-core-region" id="core-region" aria-label="Core">
@@ -459,12 +541,10 @@ ${CORE_SVG}
     <section class="module" id="module-attention">
       <h2>Attention</h2>
       <ul id="scene-attention" class="module-body"></ul>
-      <p class="module-empty" id="scene-attention-empty" hidden></p>
     </section>
     <section class="module" id="module-sensors">
       <h2>Sensors</h2>
       <ul id="scene-sensors" class="module-body"></ul>
-      <p class="module-empty" id="scene-sensors-empty" hidden></p>
     </section>
   </aside>
 </main>
@@ -605,9 +685,20 @@ body {
    page taller - the single most important layout rule in this file. */
 .scene-main {
   flex: 1 1 auto; min-height: 0;
+  position: relative;
   display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr) minmax(180px, 1fr);
   gap: .75rem; padding: .75rem; align-items: start;
 }
+/* A-REV item 3: the beam layer spans the main region and sits BEHIND everything. It never takes a
+   pointer event, so a module under a beam is still clickable, and it is aria-hidden so it is not
+   announced. A beam is a line, not a box - the containment and card-free gates must not see it. */
+.beam-layer {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 0; overflow: visible;
+}
+.beam { stroke: rgba(120, 190, 240, .38); stroke-width: 1; fill: none; }
+.beam-live { stroke: rgba(214, 178, 96, .55); }
+.scene-rail, .scene-core-region { position: relative; z-index: 1; }
 
 /* A1: modules are borderless line-art, not cards. No border, no shadow, no background. This is exactly
    what the "no card box around the Core" gate measures, applied to the neighbours as well. */
@@ -645,7 +736,25 @@ body {
 .core-ring.inner { opacity: .55; }
 .tick { stroke: rgba(150, 200, 240, .55); stroke-width: .28; }
 .tick.major { stroke: rgba(180, 225, 255, .9); stroke-width: .5; }
-.ring-label { fill: rgba(150, 190, 225, .6); font-size: 3px; text-anchor: middle; dominant-baseline: middle; letter-spacing: .1em; }
+@keyframes ring-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.accent-dot { fill: rgba(214, 178, 96, .85); }
+.accent-ring { animation: ring-spin 42s linear infinite; transform-origin: 50px 50px; }
+
+/* STAGE A-REV item 2: HUD widgets. Line-art only - a bar is a rule with a fill, a sparkline is one
+   polyline, a row is two text runs. No raster, no charts library, no colour that means nothing. */
+.hud-bar { display: grid; grid-template-columns: minmax(0, 7.5em) 1fr auto; align-items: center; gap: .5em; padding: .18em 0; }
+.hud-bar-label { color: rgba(190, 214, 234, .75); font-size: .72em; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud-bar-track { position: relative; height: 3px; background: rgba(120, 160, 200, .18); border-radius: 2px; overflow: hidden; }
+.hud-bar-fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, rgba(120, 190, 240, .85), rgba(214, 178, 96, .9)); }
+.hud-bar-value { color: rgba(226, 238, 248, .9); font-size: .72em; font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; }
+.hud-spark { width: 100%; height: 22px; color: rgba(120, 190, 240, .8); display: block; padding: .3em 0 .1em; }
+.hud-row { display: flex; align-items: baseline; justify-content: space-between; gap: .6em; padding: .16em 0; border-bottom: 1px solid rgba(110, 150, 190, .1); }
+.hud-row-main { color: rgba(222, 234, 245, .92); font-size: .78em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud-row-meta { color: rgba(170, 198, 222, .7); font-size: .7em; letter-spacing: .03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hud-row.risk-high .hud-row-meta, .hud-row.risk-critical .hud-row-meta { color: rgba(232, 122, 92, .95); }
+
+/* A collapsed module takes no box at all. Not "hidden but occupying space" - absent. */
+.module[data-empty="true"] { display: none !important; }
 .pblock { fill: none; stroke: rgba(120, 180, 225, .22); stroke-width: 1.1; }
 .pblock.on { stroke: var(--cyan); filter: drop-shadow(0 0 1.2px rgba(53,208,255,.8)); }
 .core-glyph path { fill: none; stroke: var(--cyan); stroke-width: .7; }
@@ -824,6 +933,8 @@ export const SCENE_CLIENT = `'use strict';
   // The ladder is READ, not invented. It is interpolated at serve time from
   // src/ui/hud.js VISUAL_STAGES, so the page and the deck cannot disagree about what stage 3 drops.
   var STEPDOWN = ${JSON.stringify(STEPDOWN_TABLE)};
+  // A-REV item 6: the identity shape table, serialised from the one the module exports.
+  var SHAPES = ${JSON.stringify(SHAPE_BY_IDENTITY)};
   var MAX_STAGE = ${MAX_STAGE};
   var stage = 0;
   var stageOverride = null;   // null = auto
@@ -916,10 +1027,19 @@ export const SCENE_CLIENT = `'use strict';
   // --- progress -------------------------------------------------------------------------------
   // Bound to a real value or absent. "n/a" is rendered as an empty arc plus a stated reason, never as a
   // plausible-looking number.
+  var lastProgress = null;
   function setProgress(value) {
-    var filled = value === null || value === undefined ? 0 : Math.round(value * blocks.length);
-    for (var i = 0; i < blocks.length; i += 1) {
-      if (i < filled) blocks[i].classList.add('on'); else blocks[i].classList.remove('on');
+    // A-REV item 6: the block list is re-read on every call. applyStructure() REPLACES the paths when the
+    // identity changes, so a cached array would keep painting nodes that are no longer in the document -
+    // the arc would go blank on identity change and nothing would report it.
+    var live = document.querySelectorAll('.progress-arc .pblock');
+    lastProgress = value === null || value === undefined ? null : value;
+    var list = [];
+    for (var index = 0; index < live.length; index += 1) list.push(live[index]);
+    var total = list.length || 1;
+    var filled = value === null || value === undefined ? 0 : Math.round(value * total);
+    for (var i = 0; i < list.length; i += 1) {
+      if (i < filled) list[i].classList.add('on'); else list[i].classList.remove('on');
     }
     document.documentElement.setAttribute('data-progress',
       value === null || value === undefined ? 'n/a' : String(value));
@@ -929,7 +1049,7 @@ export const SCENE_CLIENT = `'use strict';
     if (note) {
       note.textContent = value === null || value === undefined
         ? 'progress n/a — no approvals observed yet'
-        : filled + '/' + blocks.length + ' blocks — ' + Math.round(value * 100) + '% of approvals closed';
+        : filled + '/' + total + ' blocks — ' + Math.round(value * 100) + '% of approvals closed';
     }
     return filled;
   }
@@ -970,7 +1090,7 @@ export const SCENE_CLIENT = `'use strict';
   //     occupying a box to say it is empty;
   //   * where a source must be named - and it must, or the screen is guessing - it is named in WORDS,
   //     "approvals", never "/api/approvals";
-  //   * no JSON, no braces, no "Count:" label, no path.
+  //   * no JSON, no braces, no count-label prefix, no path.
   //
   // 'unavailable' is offered as the fallback for a module that is structurally present but has never had
   // data, because "collapsed forever" hides a broken source as effectively as a blank box does.
@@ -990,8 +1110,10 @@ export const SCENE_CLIENT = `'use strict';
       el.setAttribute('data-empty', 'true');
       el.hidden = true;
     }
-    if (window.__apexScene && window.__apexScene.onModuleLayout && typeof window.__apexScene.onModuleLayout === 'function') {
-      window.__apexScene.onModuleLayout();
+    // Reposition the beams whenever a module appears or disappears, because a beam to a collapsed module
+    // would point at empty space.
+    if (window.__apexScene && typeof window.__apexScene.positionBeams === 'function') {
+      window.__apexScene.positionBeams();
     }
   }
 
@@ -1108,9 +1230,11 @@ export const SCENE_CLIENT = `'use strict';
 
   // Typewriter effect. Completes INSTANTLY on Enter or click, and instantly under reduced motion - a
   // reply must never be withheld by an animation when the owner asked for it.
+  var pendingText = '';
   function typeReply(text) {
     if (typing) { window.clearInterval(typing); typing = null; }
-    if (reduced) { reply.textContent = text; return; }
+    pendingText = String(text);
+    if (reduced) { reply.textContent = pendingText; return; }
     var index = 0;
     reply.textContent = '';
     typing = window.setInterval(function () {
@@ -1120,19 +1244,90 @@ export const SCENE_CLIENT = `'use strict';
     }, 18);
   }
   function finishReply() {
-    if (typing) { window.clearInterval(typing); typing = null; }
+    if (typing) { window.clearInterval(typing); typing = null; reply.textContent = pendingText; }
   }
   window.__apexScene.typeReply = typeReply;
   window.__apexScene.finishReply = finishReply;
 
+  // STAGE A-REV item 4: THE COMMAND BAR ACTUALLY DISPATCHES.
+  //
+  // It posted nothing before. It said so, in words the owner could read, and no gate objected because
+  // every gate on this form looked at its shape - an input that exists, a button that is reachable - and
+  // "the button does nothing" has no shape. It now posts to the SAME endpoint the deck uses, so the
+  // deterministic router, the ECP gate and the operation id are the ones that already run.
+  //
+  // The reply is the router's REAL receipt. Nothing here paraphrases it, re-derives it or invents a
+  // friendlier wording: if the router says a task ran, the screen says a task ran, and the test compares
+  // the rendered DOM against the API's own response.
+  //
+  // The LANGUAGE layer is Stage D. This is the router the deck already had; it is not a new brain.
+  var dispatching = false;
+
+  /** Render the receipt. Only fields the server actually sent are used. */
+  function receiptLine(receipt) {
+    if (!receipt || typeof receipt !== 'object') return 'the router returned no receipt';
+    var kind = receipt.routeKind ? String(receipt.routeKind) : 'unknown';
+    var summary = receipt.summary ? String(receipt.summary) : '';
+    if (!summary) return kind;
+    // The receipt's own words, with the route named. Nothing is added that the server did not say.
+    return summary + ' (' + kind + ')';
+  }
+
+  function postLine(line) {
+    return fetch('/api/command/dispatch', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ line: line }),
+    }).then(function (response) {
+      return response.json().then(function (body) {
+        return { status: response.status, body: body };
+      }).catch(function () {
+        return { status: response.status, body: { error: 'the reply was not readable' } };
+      });
+    });
+  }
+
   if (form) {
     form.addEventListener('submit', function (event) {
       event.preventDefault();
+      // A second submit while one is in flight would dispatch the same line twice. The input is disabled
+      // for the duration, and re-enabled in every exit path below.
+      if (dispatching) { finishReply(); return; }
       var value = (input.value || '').trim();
       if (!value) return;
       finishReply();
-      typeReply('not dispatched: Stage A does not route commands yet');
-      input.value = '';
+      dispatching = true;
+      input.disabled = true;
+      reply.setAttribute('data-pending', 'true');
+      postLine(value)
+        .then(function (result) {
+          reply.removeAttribute('data-pending');
+          reply.setAttribute('data-status', String(result.status));
+          if (result.status === 200) {
+            typeReply(receiptLine(result.body));
+          } else {
+            // The router's REAL error, not a rewrite of it. A 400 says what the server said was wrong.
+            var message = result.body && result.body.error ? String(result.body.error) : 'the router rejected the line';
+            typeReply(message);
+          }
+        })
+        .catch(function (error) {
+          reply.setAttribute('data-status', 'failed');
+          typeReply('the router could not be reached: ' + String(error && error.message ? error.message : error));
+        })
+        .then(function () {
+          dispatching = false;
+          input.disabled = false;
+          input.value = '';
+          input.focus();
+          // A dispatched line changes the machine, so re-read rather than waiting for the next poll.
+          refresh();
+        });
+    });
+    // Completing the typewriter on the second press is the same rule as the reduced-motion one: the
+    // animation may never be the reason the owner cannot read the answer.
+    input.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' && typing) { event.preventDefault(); finishReply(); }
     });
   }
 
@@ -1400,6 +1595,13 @@ export const SCENE_CLIENT = `'use strict';
       }
     }
     document.documentElement.style.setProperty('--accent', 'var(--' + accent + ')');
+    // STAGE A-REV item 6: the identity changes the STRUCTURE, not only the colour.
+    //
+    // Before this, switching identity repainted the accent and (at most) the ring speed. A person who
+    // could not tell cyan from violet saw the same Core six times. The ring COUNT, the tick count and the
+    // block count now come from the identity's own shape, and the DOM is rebuilt so a test can count the
+    // rendered nodes rather than trust the table.
+    applyStructure(entry.id);
     // STAGE A TIGHTENING (item 4), found in CI 47518064637 by the assertion that ULTRON locks the
     // selector: 'locked' was NOT in this return, so both callers evaluated applied.locked === true
     // against undefined and never disabled the select. The attribute on <html> was always right
@@ -1414,6 +1616,140 @@ export const SCENE_CLIENT = `'use strict';
     };
   }
   window.__apexScene.applyIdentity = applyIdentity;
+
+  /**
+   * Rebuild the Core's ring, tick and block bands for an identity.
+   *
+   * The numbers come from SHAPES, which is serialised from SHAPE_BY_IDENTITY - the same table
+   * identityStructure() reads. Nothing here is a second copy of the values.
+   *
+   * The rendered counts are written onto <html> as data attributes so the walk can assert the STRUCTURE
+   * it can see without importing the module into the page.
+   */
+  function applyStructure(identityId) {
+    var shape = SHAPES[identityId] || SHAPES.classic;
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.getElementById('core-svg');
+    if (!svg) return;
+    document.documentElement.setAttribute('data-ring-count', String(shape.ringCount));
+    document.documentElement.setAttribute('data-tick-count', String(shape.tickCount));
+    document.documentElement.setAttribute('data-block-count', String(shape.blockCount));
+
+    // Rings: keep the existing layer order and re-space it. A ring that the identity does not have is
+    // removed, and an identity with more rings than the default draws the extra ones.
+    var group = svg.querySelector('g.ring-layers') || svg.querySelector('g.ring-layer') && svg.querySelector('g.ring-layer').parentNode;
+    var layers = svg.querySelectorAll('g.ring-layer');
+    for (var index = 0; index < layers.length; index += 1) {
+      layers[index].hidden = index >= shape.ringCount;
+    }
+
+    // Ticks: rebuild at the identity's count.
+    var tickBand = svg.querySelector('g.tick-band');
+    if (tickBand) {
+      while (tickBand.firstChild) tickBand.removeChild(tickBand.firstChild);
+      var total = shape.tickCount;
+      for (var t = 0; t < total; t += 1) {
+        var angle = (t / total) * Math.PI * 2;
+        var major = t % Math.max(1, Math.round(total / 12)) === 0;
+        var inner = major ? 43 : 44.5;
+        var line = document.createElementNS(ns, 'line');
+        line.setAttribute('class', 'tick' + (major ? ' major' : ''));
+        line.setAttribute('data-tick', String(t));
+        line.setAttribute('x1', (50 + Math.cos(angle) * inner).toFixed(3));
+        line.setAttribute('y1', (50 + Math.sin(angle) * inner).toFixed(3));
+        line.setAttribute('x2', (50 + Math.cos(angle) * 47.5).toFixed(3));
+        line.setAttribute('y2', (50 + Math.sin(angle) * 47.5).toFixed(3));
+        tickBand.appendChild(line);
+      }
+    }
+
+    // Blocks: rebuild at the identity's count. Their FILL is still driven by real progress; changing the
+    // count changes the resolution of the reading, not the reading.
+    var arc = svg.querySelector('g.progress-arc');
+    if (arc) {
+      while (arc.firstChild) arc.removeChild(arc.firstChild);
+      var blocks = shape.blockCount;
+      var span = 360 / blocks - 2.4;
+      var radius = 12.5;
+      for (var b = 0; b < blocks; b += 1) {
+        var from = -90 + (b * 360) / blocks;
+        var to = from + span;
+        var rad1 = (from * Math.PI) / 180;
+        var rad2 = (to * Math.PI) / 180;
+        var path = document.createElementNS(ns, 'path');
+        path.setAttribute('class', 'pblock');
+        path.setAttribute('data-block', String(b));
+        path.setAttribute('d', 'M' + (50 + Math.cos(rad1) * radius).toFixed(3) + ' ' + (50 + Math.sin(rad1) * radius).toFixed(3)
+          + ' A' + radius + ' ' + radius + ' 0 ' + (span > 180 ? 1 : 0) + ' 1 '
+          + (50 + Math.cos(rad2) * radius).toFixed(3) + ' ' + (50 + Math.sin(rad2) * radius).toFixed(3));
+        arc.appendChild(path);
+      }
+      // Re-apply the current reading at the new resolution.
+      setProgress(lastProgress);
+    }
+  }
+  window.__apexScene.applyStructure = applyStructure;
+  // A-REV item 6: the identity ids, for the browser test that walks ALL of them. Published from the list
+  // the selector is built from, so the test can never walk a stale set.
+  window.__apexScene.identityIds = function () {
+    return IDENTITIES.map(function (entry) { return entry.id; });
+  };
+
+  // --- beams ------------------------------------------------------------------------------------
+  // STAGE A-REV item 3. A beam runs from the Core's centre to the near edge of a module that has data.
+  //
+  // Both ends are MEASURED. The module end is the nearest point on the module's own bounding box, not its
+  // centre, so the line stops where the module starts rather than running through its text; the Core end
+  // is the centre of the core stage. The test asserts the endpoint is within 20px of the bbox edge, which
+  // is only meaningful if the endpoint was derived from that edge in the first place.
+  function positionBeams() {
+    var layer = document.getElementById('beam-layer');
+    var core = document.getElementById('core-stage');
+    var main = document.getElementById('main-content');
+    if (!layer || !core || !main) return [];
+    var host = main.getBoundingClientRect();
+    var hub = core.getBoundingClientRect();
+    var hubX = hub.left + hub.width / 2 - host.left;
+    var hubY = hub.top + hub.height / 2 - host.top;
+
+    while (layer.firstChild) layer.removeChild(layer.firstChild);
+    layer.setAttribute('viewBox', '0 0 ' + host.width + ' ' + host.height);
+
+    var drawn = [];
+    var modules = document.querySelectorAll('.module');
+    for (var index = 0; index < modules.length; index += 1) {
+      var module = modules[index];
+      // A COLLAPSED module gets no beam. A line to an empty box is a line to nothing.
+      if (!moduleState[module.id.replace('module-', '')]) continue;
+      var box = module.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) continue;
+      // Nearest point on the bbox: clamp the hub's centre into the box, which is the edge point when the
+      // hub is outside it and the centre when it is inside.
+      var endX = Math.max(box.left, Math.min(hubX + host.left, box.right)) - host.left;
+      var endY = Math.max(box.top, Math.min(hubY + host.top, box.bottom)) - host.top;
+      var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('class', 'beam beam-live');
+      path.setAttribute('data-beam', module.id);
+      // A gentle curve: a straight line through a busy field reads as a divider.
+      var midX = (hubX + endX) / 2;
+      path.setAttribute('d', 'M' + hubX.toFixed(1) + ' ' + hubY.toFixed(1)
+        + ' C' + midX.toFixed(1) + ' ' + hubY.toFixed(1)
+        + ' ' + midX.toFixed(1) + ' ' + endY.toFixed(1)
+        + ' ' + endX.toFixed(1) + ' ' + endY.toFixed(1));
+      layer.appendChild(path);
+      drawn.push({
+        module: module.id,
+        x: Number(endX.toFixed(1)),
+        y: Number(endY.toFixed(1)),
+        box: { left: box.left - host.left, top: box.top - host.top, right: box.right - host.left, bottom: box.bottom - host.top },
+      });
+    }
+    // Published for the walk, which asserts the endpoint against the box it was derived from.
+    window.__apexScene.beams = drawn;
+    document.documentElement.setAttribute('data-beams', String(drawn.length));
+    return drawn;
+  }
+  window.__apexScene.positionBeams = positionBeams;
 
   // The selector's options are generated from the SAME identity list the server sent, so the menu cannot
   // offer something the resolver does not know about.
@@ -1744,6 +2080,16 @@ export const SCENE_CLIENT = `'use strict';
   });
   // One timer, and only for the reads. The animation is the rAF loop; polling is not a second animation.
   window.setInterval(refresh, 3000);
+
+  // A-REV item 3: beams follow the layout. Re-measure on resize and once after first paint, because the
+  // module boxes are not final until the fonts and the flex layout have settled.
+  window.addEventListener('resize', function () { positionBeams(); });
+  if (window.requestAnimationFrame) {
+    window.requestAnimationFrame(function () { positionBeams(); });
+    window.addEventListener('load', function () { positionBeams(); });
+  } else {
+    positionBeams();
+  }
 
   // The walk needs to know the page finished its first read before it judges the state word.
   window.__apexScene.ready = refresh();

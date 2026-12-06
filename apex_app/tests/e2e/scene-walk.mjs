@@ -35,7 +35,7 @@ import { goldenSnapshot, serialiseGolden, diffGolden, GOLDEN_TOLERANCE, GOLDEN_S
 // The shipped ring table, so the golden's EXPECTED side is the source and not the page under test.
 // The budget the page enforces, imported rather than repeated, so the walk and the page cannot disagree
 // about what "over budget" means.
-import { RING_LAYERS, BOOT_BUDGET_MS } from '../../src/ui/scene.js';
+import { RING_LAYERS, BOOT_BUDGET_MS, IDENTITIES, ACCENT_BY_IDENTITY, identityStructure } from '../../src/ui/scene.js';
 
 export const VIEWPORTS = Object.freeze([
   { name: 'desktop', width: 1600, height: 900 },
@@ -345,8 +345,186 @@ async function measureScene(page) {
       stateWord: document.getElementById('core-word')?.textContent ?? null,
       stateAttr: document.body.getAttribute('data-core-state'),
       viewport: { width: window.innerWidth, height: window.innerHeight },
+
+      // STAGE A-REV item 3: CONTENT COVERAGE, published as a fraction and not gated against an invented
+      // threshold. It is the union of the boxes that carry content - Core, every module that is actually
+      // visible, the header, the rails they sit in and the command bar - intersected with the viewport,
+      // divided by the viewport area. A collapsed module contributes nothing because its box is 0x0.
+      //
+      // The union is computed by sampling: the rectangles are rasterised on a coarse grid and the cells
+      // covered by ANY of them are counted once. Summing areas would double-count the overlaps between a
+      // rail and the modules inside it, which would inflate the number in exactly the direction that
+      // flatters the layout.
+      coverage: (function () {
+        const parts = [];
+        const push = (el, name) => {
+          if (!el) return;
+          const r = el.getBoundingClientRect();
+          if (r.width < 1 || r.height < 1) return;
+          parts.push({ name, left: r.left, top: r.top, right: r.right, bottom: r.bottom, area: r.width * r.height });
+        };
+        push(document.getElementById('scene-header'), 'header');
+        push(document.getElementById('core-region'), 'core');
+        push(document.getElementById('scene-command'), 'command');
+        document.querySelectorAll('.module').forEach((module) => {
+          if (module.hidden || getComputedStyle(module).display === 'none') return;
+          const list = module.querySelector('.module-body');
+          // A module counts as content when it has a rendered row. A module with a heading and no rows is
+          // a label over emptiness and must not inflate the fraction.
+          if (!list || list.children.length === 0) return;
+          push(module, module.id);
+        });
+        const cols = 200;
+        const rows = 200;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const cellW = vw / cols;
+        const cellH = vh / rows;
+        const covered = new Uint8Array(cols * rows);
+        for (const part of parts) {
+          const x0 = Math.max(0, Math.floor(part.left / cellW));
+          const x1 = Math.min(cols - 1, Math.ceil(part.right / cellW) - 1);
+          const y0 = Math.max(0, Math.floor(part.top / cellH));
+          const y1 = Math.min(rows - 1, Math.ceil(part.bottom / cellH) - 1);
+          for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) covered[y * cols + x] = 1;
+        }
+        let cells = 0;
+        for (let i = 0; i < covered.length; i += 1) cells += covered[i];
+        const measure = () => {
+          const coveredNow = new Uint8Array(cols * rows);
+          for (const part of parts) {
+            const x0 = Math.max(0, Math.floor(part.left / cellW));
+            const x1 = Math.min(cols - 1, Math.ceil(part.right / cellW) - 1);
+            const y0 = Math.max(0, Math.floor(part.top / cellH));
+            const y1 = Math.min(rows - 1, Math.ceil(part.bottom / cellH) - 1);
+            for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) coveredNow[y * cols + x] = 1;
+          }
+          let n = 0;
+          for (let i = 0; i < coveredNow.length; i += 1) n += coveredNow[i];
+          return n / (cols * rows);
+        };
+        const after = measure();
+
+        // THE BEFORE NUMBER, MEASURED RATHER THAN REMEMBERED.
+        //
+        // At a6c69f1 every module box was shown unconditionally, even with no data in it, and there were
+        // no beams. That is a layout configuration this same stylesheet still produces - so the honest way
+        // to report "before" is to measure it, not to estimate it or to copy a number from a report.
+        //
+        // The page is restored in the same turn, before anything else reads it, and the walk takes its
+        // screenshots afterwards, so what is captured is the shipped configuration.
+        const empty = Array.from(document.querySelectorAll('.module[data-empty="true"]'));
+        const layerEl = document.getElementById('beam-layer');
+        const restore = [];
+        for (const module of empty) {
+          restore.push([module, module.hidden, module.getAttribute('data-empty'), module.style.display]);
+          module.hidden = false;
+          module.style.display = 'flex';
+        }
+        const layerDisplay = layerEl ? layerEl.style.display : null;
+        if (layerEl) layerEl.style.display = 'none';
+        const legacyParts = [];
+        const pushLegacy = (el, name) => {
+          if (!el) return;
+          const r = el.getBoundingClientRect();
+          if (r.width < 1 || r.height < 1) return;
+          legacyParts.push({ name, left: r.left, top: r.top, right: r.right, bottom: r.bottom, area: r.width * r.height });
+        };
+        const savedParts = parts.splice(0, parts.length, ...parts);
+        parts.length = 0;
+        pushLegacy(document.getElementById('scene-header'), 'header');
+        pushLegacy(document.getElementById('core-region'), 'core');
+        pushLegacy(document.getElementById('scene-command'), 'command');
+        document.querySelectorAll('.module').forEach((module) => pushLegacy(module, module.id));
+        const before = measure();
+        parts.length = 0;
+        for (const part of savedParts) parts.push(part);
+        for (const [module, hidden, emptyAttr, display] of restore) {
+          module.hidden = hidden;
+          if (emptyAttr === null) module.removeAttribute('data-empty'); else module.setAttribute('data-empty', emptyAttr);
+          module.style.display = display;
+        }
+        if (layerEl) { if (layerDisplay === null) layerEl.style.removeProperty('display'); else layerEl.style.display = layerDisplay; }
+
+        return {
+          fraction: after,
+          before,
+          beforeLabel: 'a6c69f1 configuration: every module box drawn, no beam layer',
+          parts: parts.map((part) => ({ name: part.name, area: Math.round(part.area) })),
+          legacyParts: legacyParts.map((part) => ({ name: part.name, area: Math.round(part.area) })),
+          viewport: { w: vw, h: vh },
+        };
+      })(),
+
+      // STAGE A-REV item 3: the beams the page drew, and the box each endpoint was derived from. The
+      // endpoint test compares the two; a beam drawn from a fixed guess would fail it.
+      beams: (function () {
+        const drawn = window.__apexScene && window.__apexScene.beams ? window.__apexScene.beams : [];
+        return drawn.map((beam) => {
+          const box = beam.box;
+          // Distance from the endpoint to the nearest point on the module's bbox edge: 0 when the
+          // endpoint lies on or inside the box.
+          const dx = Math.max(box.left - beam.x, 0, beam.x - box.right);
+          const dy = Math.max(box.top - beam.y, 0, beam.y - box.bottom);
+          return { module: beam.module, x: beam.x, y: beam.y, box, distanceToBoxPx: Math.round(Math.hypot(dx, dy) * 100) / 100 };
+        });
+      })(),
+
+      // The rendered structure, read from the DOM rather than from the identity table.
+      renderedStructure: {
+        rings: document.querySelectorAll('g.ring-layer:not([hidden])').length,
+        ticks: document.querySelectorAll('.tick-band .tick').length,
+        blocks: document.querySelectorAll('.progress-arc .pblock').length,
+        identity: document.documentElement.getAttribute('data-identity'),
+      },
+      // Modules that are visible AND counted interactive. An empty, collapsed module must appear in
+      // neither list.
+      moduleVisibility: Array.from(document.querySelectorAll('.module')).map((module) => ({
+        id: module.id,
+        hidden: module.hidden === true,
+        display: getComputedStyle(module).display,
+        rows: module.querySelectorAll('.module-body > *').length,
+        box: (function () { const r = module.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; })(),
+      })),
     };
   }, { margin: CORE_SAFE_MARGIN_PX, fractions: OVERLAP_POINT_FRACTIONS });
+}
+
+/**
+ * STAGE A-REV item 6: the pairwise structural judge.
+ *
+ * Every pair must differ in at least TWO structural fields. One field is not enough: two identities that
+ * differ only by tick count look almost identical at a glance, and "almost" is the failure this gate is
+ * for. The values are read from the SAME structure function the page's shape table is serialised from.
+ */
+export function judgeIdentityStructure() {
+  const ids = IDENTITIES.map((entry) => entry.id);
+  const accents = ids.map((id) => ACCENT_BY_IDENTITY[id] ?? null);
+  const FIELDS = ['ringCount', 'tickCount', 'blockCount', 'ringSpacing', 'density', 'speedMultiplier'];
+  const structures = ids.map((id) => ({ id, structure: identityStructure(id) }));
+  let pairsChecked = 0;
+  let minDiffering = Infinity;
+  const problems = [];
+  for (let a = 0; a < structures.length; a += 1) {
+    for (let b = a + 1; b < structures.length; b += 1) {
+      pairsChecked += 1;
+      const differing = FIELDS.filter((field) => structures[a].structure[field] !== structures[b].structure[field]);
+      minDiffering = Math.min(minDiffering, differing.length);
+      if (differing.length < 2) {
+        problems.push(`${structures[a].id} vs ${structures[b].id}: ${differing.join(',') || 'nothing'}`);
+      }
+    }
+  }
+  if (new Set(accents).size !== ids.length) problems.push('two identities share an accent');
+  const table = structures
+    .map((entry) => `${entry.id}[rings ${entry.structure.ringCount}, ticks ${entry.structure.tickCount}, blocks ${entry.structure.blockCount}, spacing ${entry.structure.ringSpacing}]`)
+    .join(' ');
+  return {
+    ok: problems.length === 0,
+    pairsChecked,
+    minDiffering: Number.isFinite(minDiffering) ? minDiffering : 0,
+    detail: problems.length ? problems.join('; ') : table,
+  };
 }
 
 /** Judge one viewport's measurements. Returns the verdicts, in gate order. */
@@ -402,6 +580,13 @@ function toMeasurementRow(viewport, verdicts, measured) {
     sceneHorizontal: verdicts.horizontal,
     sceneAnimation: verdicts.animation,
     sceneStateWord: measured.stateWord,
+    // STAGE A-REV items 2, 3 and 6: the new measurements travel with the row so the writer and the spec
+    // read the same values the browser produced.
+    coverage: measured.coverage,
+    beams: measured.beams,
+    moduleVisibility: measured.moduleVisibility,
+    renderedStructure: measured.renderedStructure,
+    identityStructure: judgeIdentityStructure(),
   };
 }
 
