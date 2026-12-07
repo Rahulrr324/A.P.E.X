@@ -1511,6 +1511,15 @@ export const SCENE_CLIENT = `'use strict';
     // next frame, which is why the phone viewport - measured sooner after load than the two desktops -
     // showed only the modules fed by the boot read.
     try { spec.update(built, reading); } catch (error) { /* the skeleton stands; the next frame retries */ }
+    // A MODULE THAT MOUNTED BUT PRODUCED NO ROWS IS NOT SHOWN. CI reported "EMPTY BUT PAINTED" for two
+    // modules: a heading, a source stamp and an empty body, which is a worse outcome than collapsing
+    // because it claims to be reporting something. If the skeleton put nothing in the body, the module
+    // collapses exactly as a data-less one does and says so in its own state.
+    if (list.children.length === 0) {
+      spec.view = null;
+      setModuleState(id, false);
+      return;
+    }
     declare(id, spec.source, spec.tier, reading.at || spec.stampAt || null);
     setModuleState(id, true);
     list.setAttribute('data-module', id);
@@ -1928,10 +1937,32 @@ export const SCENE_CLIENT = `'use strict';
   window.__apexScene.defineModule = defineModule;
   window.__apexScene.applyReading = applyReading;
   window.__apexScene.markStale = markStale;
+  /** The last reading, reduced to the sections the modules care about. For the walk's diagnostics. */
+  window.__apexScene.lastReading = function () {
+    if (!live.lastReading) return null;
+    var r = live.lastReading;
+    return {
+      at: r.at || null,
+      hasResources: !!r.resources,
+      cpuAvailable: r.resources && r.resources.cpu ? r.resources.cpu.available === true : null,
+      memoryAvailable: r.resources && r.resources.memory ? r.resources.memory.available === true : null,
+      hasProcesses: !!r.processes,
+      processesAvailable: r.processes ? r.processes.available === true : null,
+      processRows: r.processes && Array.isArray(r.processes.top) ? r.processes.top.length : 0,
+      hasGit: !!r.git,
+      gitAvailable: r.git ? r.git.available === true : null,
+      hasExecutive: !!r.executive,
+    };
+  };
   window.__apexScene.live = function () {
-    var state = { seq: live.seq, degraded: live.degraded, modules: {} };
+    var state = { seq: live.seq, degraded: live.degraded, modules: {}, rows: {} };
     var ids = Object.keys(live.modules);
-    for (var i = 0; i < ids.length; i += 1) state.modules[ids[i]] = live.modules[ids[i]].view ? 'mounted' : 'collapsed';
+    for (var i = 0; i < ids.length; i += 1) {
+      var id = ids[i];
+      state.modules[id] = live.modules[id].view ? 'mounted' : 'collapsed';
+      var list = document.getElementById(live.modules[id].listId);
+      state.rows[id] = list ? list.children.length : -1;
+    }
     return state;
   };
 

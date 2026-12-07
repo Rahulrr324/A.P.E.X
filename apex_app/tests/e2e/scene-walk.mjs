@@ -330,6 +330,21 @@ async function measureScene(page) {
       }
     }
 
+    // B: the live registry's own account of itself.
+    const liveState = (() => {
+      const api = window.__apexScene;
+      if (!api || typeof api.live !== 'function') return { available: false };
+      const live = api.live();
+      return {
+        available: true,
+        stream: typeof api.stream === 'function' ? api.stream() : null,
+        modules: live.modules,
+        seq: live.seq,
+        degraded: live.degraded,
+        reading: typeof api.lastReading === 'function' ? api.lastReading() : null,
+      };
+    })();
+
     // A2: what the scene's own loop reports about itself.
     const scene = window.__apexScene ?? null;
     const anim = scene ? {
@@ -677,6 +692,11 @@ function toMeasurementRow(viewport, verdicts, measured) {
     coverage: measured.coverage,
     beams: measured.beams,
     moduleVisibility: measured.moduleVisibility,
+    // WHY a module is not mounted, published rather than inferred. A module can be absent because the
+    // stream never delivered a reading (stream.degraded / seq 0), because the reading arrived without the
+    // section it needs (has() false), or because it mounted and collapsed afterwards. Those are three
+    // different bugs and the module count alone cannot tell them apart.
+    liveState: measured.liveState,
     renderedStructure: measured.renderedStructure,
     identityStructure: judgeIdentityStructure(),
   };

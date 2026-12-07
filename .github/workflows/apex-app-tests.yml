@@ -1335,6 +1335,24 @@ jobs:
                       f"{name} modules: {len(shown)}/{len(vis)} shown"
                       + (' - EMPTY BUT PAINTED: ' + ', '.join(empty_shown) if empty_shown else '')
                       + (f" ({', '.join(m.get('id','?').replace('module-','') for m in shown)})" if shown else ' (all collapsed)'))
+                  # WHY a module is missing, alongside the count. Three different faults produce a low
+                  # count and each needs a different fix, so the stream's own state travels with the row.
+                  lv = row.get('liveState') or {}
+                  if lv.get('available'):
+                      st = lv.get('stream') or {}
+                      rd = lv.get('reading') or {}
+                      parts.append(
+                          f"{name} stream: "
+                          + ("connected" if st.get('connected') else f"NOT connected (readyState {st.get('readyState')})")
+                          + f", seq {lv.get('seq')}, degraded {lv.get('degraded')}"
+                          + (f" | last reading: cpu {rd.get('cpuAvailable')}, mem {rd.get('memoryAvailable')}, "
+                             f"procs {rd.get('processesAvailable')} ({rd.get('processRows')} rows), "
+                             f"git {rd.get('gitAvailable')}, executive {rd.get('hasExecutive')}" if rd else " | no reading"))
+                      # And the per-module row counts, so a painted box with no rows names itself.
+                      rows = lv.get('rows') or {}
+                      flat = [f"{k}={v}" for k, v in rows.items() if v != 0]
+                      if flat:
+                          parts.append(f"{name} module rows: {', '.join(flat)}")
               struct = row.get('identityStructure') or {}
               if struct:
                   parts.append(

@@ -313,7 +313,10 @@ test('A1 scene: there is no horizontal overflow', async () => {
   const result = await walk();
   for (const row of result.rows) {
     const horizontal = row.sceneHorizontal;
-    expect(horizontal.ok, `${row.viewport.name}: ${JSON.stringify(horizontal.overflowing ?? [])}`).toBe(true);
+    // The field is `failing` - `overflowing` was the walk's internal name and never reached the verdict,
+    // so this message printed `[]` for a document 40px too wide. It now prints the gate's own reason,
+    // which names the widest scroll box when no element's rect is at fault.
+    expect(horizontal.ok, `${row.viewport.name}: ${horizontal.reason ?? JSON.stringify(horizontal.failing ?? [])}`).toBe(true);
   }
 });
 
