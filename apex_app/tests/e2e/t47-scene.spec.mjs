@@ -73,6 +73,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   writeSummary();
+  if (sharedBrowser && sharedBrowser.isConnected()) await sharedBrowser.close();
   if (server) server.kill('SIGTERM');
 });
 
@@ -240,7 +241,7 @@ test('STAGE A-REV: the served scene has no inline style attribute (CSP style-src
   // browser has already done the exchange; `page.content()` is the bytes the owner receives.
   const scene = await scenePage();
   try {
-    const response = await scene.page.goto(sceneHref());
+    const response = await scene.page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
     expect(response?.status(), 'the authorised scene must be 200').toBe(200);
     const html = await scene.page.content();
     expect(html).toContain('id="core-svg"');
@@ -430,17 +431,38 @@ function launchOptions() {
  * printed, which contains the token, and the server's own 303 exchange installs the session. That is the
  * path the owner takes, so if it breaks the scene is unreachable for the owner too.
  */
-async function scenePage(options = {}) {
+/**
+ * ONE browser for the whole file.
+ *
+ * The first version launched a browser per test - twelve launches, each a fresh process - and the beam
+ * test, which runs late, timed out at the 90s test limit inside page.goto. Launching is the expensive part
+ * and the tests do not need isolation from each other: each still gets its own CONTEXT, which is what
+ * isolates cookies and storage. The browser is closed once, in afterAll.
+ */
+let sharedBrowser = null;
+async function getBrowser() {
+  if (sharedBrowser && sharedBrowser.isConnected()) return sharedBrowser;
   const { executablePath, headless } = launchOptions();
-  const browser = await chromium.launch({ executablePath, headless });
+  sharedBrowser = await chromium.launch({ executablePath, headless });
+  return sharedBrowser;
+}
+
+async function scenePage(options = {}) {
+  const browser = await getBrowser();
   const context = await browser.newContext(options);
   const page = await context.newPage();
-  const response = await page.goto(new URL(`/?token=${encodeURIComponent(bearer())}`, baseUrl).href);
+  // Navigation bounds are stated rather than inherited from the 90s test limit. `load` is what the token
+  // exchange redirect needs; the page keeps an SSE stream open afterwards, and a navigation that waits on
+  // a stream is a wait with no end.
+  page.setDefaultTimeout(20000);
+  page.setDefaultNavigationTimeout(30000);
+  const response = await page.goto(new URL(`/?token=${encodeURIComponent(bearer())}`, baseUrl).href, { waitUntil: 'domcontentloaded' });
   if (!response || response.status() !== 200) {
-    await browser.close();
+    await context.close();
     throw new Error(`the token exchange must land on a 200 page, got ${response ? response.status() : 'no response'}`);
   }
-  return { browser, context, page, close: () => browser.close() };
+  // Closing a page closes its context; the browser is shared and stays up.
+  return { browser, context, page, close: () => context.close() };
 }
 
 /**
@@ -485,7 +507,7 @@ test("A-REV 4: a known command renders the router's real receipt, not a paraphra
 
   const { page, close } = await scenePage();
   try {
-    await page.goto(sceneHref());
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#scene-input');
     await page.fill('#scene-input', line);
     await page.click('#scene-send');
@@ -516,7 +538,7 @@ test("A-REV 4: an unmatched line shows the router's real answer for that line", 
   // DOM is compared against that, which is what "the reply equals the API's response" has to mean.
   const { page, close } = await scenePage();
   try {
-    await page.goto(sceneHref());
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#scene-input');
     const [response] = await Promise.all([
       page.waitForResponse((r) => r.url().includes('/api/command/dispatch') && r.request().method() === 'POST'),
@@ -541,7 +563,7 @@ test("A-REV 4: a rejected line shows the server's real error text", async () => 
 
   const { page, close } = await scenePage();
   try {
-    await page.goto(sceneHref());
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#scene-input');
     // The input has a maxlength, so the browser would truncate; set the value directly to drive the path.
     await page.evaluate((value) => {
@@ -562,7 +584,7 @@ test('A-REV 4: Enter during the typewriter completes the reply instantly', async
   // finish the text in one frame.
   const { page, close } = await scenePage();
   try {
-    await page.goto(sceneHref());
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#scene-input');
     await page.fill('#scene-input', 'briefing');
     await page.click('#scene-send');
@@ -585,7 +607,7 @@ test('A-REV 4: Enter during the typewriter completes the reply instantly', async
 test('A-REV 4: under reduced motion the reply is written at once, with no animation', async () => {
   const { page, close } = await scenePage({ reducedMotion: 'reduce' });
   try {
-    await page.goto(sceneHref());
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#scene-input');
     await page.fill('#scene-input', 'briefing');
     await page.click('#scene-send');
@@ -608,7 +630,7 @@ test('A-REV 5: the real scene loads with zero console errors, CSP included', asy
     const errors = [];
     page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
     page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-    await page.goto(sceneHref());
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#scene-input');
     await page.waitForTimeout(1500);
     expect(errors, `console errors on a clean load: ${errors.join(' | ')}`).toEqual([]);
@@ -647,7 +669,7 @@ test('A-REV 2: a module with no data is not visible and not interactive', async 
   // reviewer photographed. Every module that has nothing must be GONE, not a box saying it is empty.
   const { page, close } = await scenePage();
   try {
-  await page.goto(sceneHref());
+  await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#core-word');
   // The wordmark leaves INITIALIZING when the first read lands. That is the real signal - the attribute
     // starts at "initializing" in the markup, so waiting for its EXISTENCE would return instantly, which
@@ -694,7 +716,7 @@ test('A-REV 2: a module with no data is not visible and not interactive', async 
 test('A-REV 3: every beam endpoint is within 20px of the module box it points at', async () => {
   const { page, close } = await scenePage();
   try {
-  await page.goto(sceneHref());
+  await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.beam-band');
   // WAIT FOR THE FIRST READ, NOT FOR A PROMISE OBJECT.
   //
@@ -710,14 +732,18 @@ test('A-REV 3: every beam endpoint is within 20px of the module box it points at
     const dy = Math.max(box.top - beam.y, 0, beam.y - box.bottom);
     return { module: beam.module, distance: Math.hypot(dx, dy) };
   }));
-  for (const beam of beams) {
-    expect(beam.distance, `${beam.module} endpoint is ${beam.distance.toFixed(1)}px from its box`).toBeLessThanOrEqual(20);
-  }
   // A beam exists for each VISIBLE module with rows, and for no other.
   const visibleWithRows = await page.evaluate(() => Array.from(document.querySelectorAll('.module'))
     .filter((module) => !module.hidden && getComputedStyle(module).display !== 'none' && module.querySelectorAll('.module-body > *').length > 0)
     .map((module) => module.id));
-  expect(beams.map((beam) => beam.module).sort()).toEqual(visibleWithRows.sort());
+  // The counts go in the message. "expected [a,b] received []" says a beam is missing; it does not say
+  // whether the modules were empty or the beams were never drawn, and those have different causes.
+  const drawn = beams.map((beam) => beam.module).sort();
+  expect(drawn, `${drawn.length} beam(s) for ${visibleWithRows.length} module(s) with rows: ${visibleWithRows.join(', ') || 'none has data'}`)
+    .toEqual(visibleWithRows.sort());
+  for (const beam of beams) {
+    expect(beam.distance, `${beam.module} endpoint is ${beam.distance.toFixed(1)}px from its box`).toBeLessThanOrEqual(20);
+  }
   } finally {
     await close();
   }
@@ -726,7 +752,7 @@ test('A-REV 3: every beam endpoint is within 20px of the module box it points at
 test('A-REV 3: content coverage is published as a fraction, before and after', async () => {
   const { page, close } = await scenePage();
   try {
-  await page.goto(sceneHref());
+  await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#core-word');
   // The wordmark leaves INITIALIZING when the first read lands. That is the real signal - the attribute
     // starts at "initializing" in the markup, so waiting for its EXISTENCE would return instantly, which
@@ -774,7 +800,7 @@ test('A-REV 6: the rendered structure changes with the identity, not just the co
   // painted, for each identity the selector offers.
   const { page, close } = await scenePage();
   try {
-  await page.goto(sceneHref());
+  await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
   // The wordmark leaves INITIALIZING when the first read lands. That is the real signal - the attribute
     // starts at "initializing" in the markup, so waiting for its EXISTENCE would return instantly, which
     // is how the old `.ready` promise-check was passing before the data arrived.
