@@ -717,13 +717,21 @@ test('A-REV 3: every beam endpoint is within 20px of the module box it points at
   const { page, close } = await scenePage();
   try {
   await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('.beam-band');
+  // state:'attached', NOT the default 'visible'. The band is DELIBERATELY zero-width - a painted band
+  // over the main region is what failed the Core containment gate - and Playwright's default state is
+  // 'visible', which a 0-width element can never satisfy. The test waited 20s for an element that was
+  // present the whole time, and reported a timeout rather than the mismatch it was written to find.
+  await page.waitForSelector('.beam-band', { state: 'attached' });
   // WAIT FOR THE FIRST READ, NOT FOR A PROMISE OBJECT.
   //
   // This used to be waitForFunction(() => window.__apexScene.ready). `ready` is a PROMISE, and a Promise
   // is truthy the moment it exists, so the predicate was true before any data had arrived - and the
   // timeout this test hit was in the assertion that followed, not in this wait. The condition now names
   // the thing that has to be true: the page has finished reading and published its beams array.
+  // Beams are positioned on load, on resize, and whenever a module appears or disappears - so waiting for
+  // the array to exist is not the same as waiting for it to be POSITIONED. positionBeams() runs in a
+  // requestAnimationFrame after first paint; this waits for that call to have happened.
+  await page.waitForFunction(() => window.__apexScene && typeof window.__apexScene.positionBeams === 'function', null, { timeout: 30000 });
   await page.waitForFunction(() => window.__apexScene && Array.isArray(window.__apexScene.beams), null, { timeout: 30000 });
   await page.waitForTimeout(400);   // one layout pass after the font settles, so boxes are final
   const beams = await page.evaluate(() => (window.__apexScene.beams || []).map((beam) => {
