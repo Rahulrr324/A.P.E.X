@@ -649,7 +649,13 @@ test('A-REV 2: a module with no data is not visible and not interactive', async 
   try {
   await page.goto(sceneHref());
   await page.waitForSelector('#core-word');
-  await page.waitForFunction(() => window.__apexScene && window.__apexScene.ready);
+  // The wordmark leaves INITIALIZING when the first read lands. That is the real signal - the attribute
+    // starts at "initializing" in the markup, so waiting for its EXISTENCE would return instantly, which
+    // is how the old `.ready` promise-check was passing before the data arrived.
+    await page.waitForFunction(() => {
+      const word = document.getElementById('core-word');
+      return word && word.textContent && word.textContent !== 'INITIALIZING';
+    }, null, { timeout: 30000 });
   const modules = await page.evaluate(() => Array.from(document.querySelectorAll('.module')).map((module) => {
     const box = module.getBoundingClientRect();
     const style = getComputedStyle(module);
@@ -689,9 +695,15 @@ test('A-REV 3: every beam endpoint is within 20px of the module box it points at
   const { page, close } = await scenePage();
   try {
   await page.goto(sceneHref());
-  await page.waitForSelector('#beam-band, .beam-band');
-  await page.waitForFunction(() => window.__apexScene && window.__apexScene.ready);
-  await page.waitForTimeout(400);
+  await page.waitForSelector('.beam-band');
+  // WAIT FOR THE FIRST READ, NOT FOR A PROMISE OBJECT.
+  //
+  // This used to be waitForFunction(() => window.__apexScene.ready). `ready` is a PROMISE, and a Promise
+  // is truthy the moment it exists, so the predicate was true before any data had arrived - and the
+  // timeout this test hit was in the assertion that followed, not in this wait. The condition now names
+  // the thing that has to be true: the page has finished reading and published its beams array.
+  await page.waitForFunction(() => window.__apexScene && Array.isArray(window.__apexScene.beams), null, { timeout: 30000 });
+  await page.waitForTimeout(400);   // one layout pass after the font settles, so boxes are final
   const beams = await page.evaluate(() => (window.__apexScene.beams || []).map((beam) => {
     const box = beam.box;
     const dx = Math.max(box.left - beam.x, 0, beam.x - box.right);
@@ -716,7 +728,13 @@ test('A-REV 3: content coverage is published as a fraction, before and after', a
   try {
   await page.goto(sceneHref());
   await page.waitForSelector('#core-word');
-  await page.waitForFunction(() => window.__apexScene && window.__apexScene.ready);
+  // The wordmark leaves INITIALIZING when the first read lands. That is the real signal - the attribute
+    // starts at "initializing" in the markup, so waiting for its EXISTENCE would return instantly, which
+    // is how the old `.ready` promise-check was passing before the data arrived.
+    await page.waitForFunction(() => {
+      const word = document.getElementById('core-word');
+      return word && word.textContent && word.textContent !== 'INITIALIZING';
+    }, null, { timeout: 30000 });
   const coverage = await page.evaluate(() => {
     const main = document.getElementById('main-content');
     const boxes = [];
@@ -757,7 +775,13 @@ test('A-REV 6: the rendered structure changes with the identity, not just the co
   const { page, close } = await scenePage();
   try {
   await page.goto(sceneHref());
-  await page.waitForFunction(() => window.__apexScene && window.__apexScene.ready);
+  // The wordmark leaves INITIALIZING when the first read lands. That is the real signal - the attribute
+    // starts at "initializing" in the markup, so waiting for its EXISTENCE would return instantly, which
+    // is how the old `.ready` promise-check was passing before the data arrived.
+    await page.waitForFunction(() => {
+      const word = document.getElementById('core-word');
+      return word && word.textContent && word.textContent !== 'INITIALIZING';
+    }, null, { timeout: 30000 });
   const ids = await page.evaluate(() => window.__apexScene.identityIds());
   const seen = [];
   for (const id of ids) {

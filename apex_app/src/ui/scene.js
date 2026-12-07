@@ -183,7 +183,11 @@ export const SHAPE_BY_IDENTITY = Object.freeze({
   overwatch: Object.freeze({ ringCount: 4, tickCount: 96, blockCount: 16, ringSpacing: 1.08 }),
   synthesis: Object.freeze({ ringCount: 7, tickCount: 84, blockCount: 20, ringSpacing: 0.88 }),
   quiet: Object.freeze({ ringCount: 3, tickCount: 48, blockCount: 12, ringSpacing: 1.16 }),
-  ultron: Object.freeze({ ringCount: 6, tickCount: 108, blockCount: 24, ringSpacing: 0.95 }),
+  // ULTRON is a routine running under its own authority: more rings than any manual identity, a denser
+  // band, and FEWER blocks - it is working on a narrow objective, not a broad one. It shared tactical's
+  // ring and block counts until the browser test caught it: the pair differed only in tick count, which is
+  // one field where the rule requires two.
+  ultron: Object.freeze({ ringCount: 8, tickCount: 108, blockCount: 32, ringSpacing: 0.94 }),
   engaged: Object.freeze({ ringCount: 5, tickCount: 36, blockCount: 8, ringSpacing: 1.04 }),
 });
 
