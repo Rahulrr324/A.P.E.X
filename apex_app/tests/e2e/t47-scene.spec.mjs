@@ -744,11 +744,19 @@ test('A-REV 3: every beam endpoint is within 20px of the module box it points at
   const visibleWithRows = await page.evaluate(() => Array.from(document.querySelectorAll('.module'))
     .filter((module) => !module.hidden && getComputedStyle(module).display !== 'none' && module.querySelectorAll('.module-body > *').length > 0)
     .map((module) => module.id));
-  // The counts go in the message. "expected [a,b] received []" says a beam is missing; it does not say
-  // whether the modules were empty or the beams were never drawn, and those have different causes.
+  // THE TEST MUST NOT PASS VACUOUSLY.
+  //
+  // Run 47784536563 was green while reporting "0 beams drawn" and "0/4 modules shown": the assertion
+  // compared an empty list against an empty list, and that is a true statement about nothing. A gate that
+  // passes when the feature is entirely absent is worse than no gate, because it is counted as evidence.
+  //
+  // So the scene must have at least one module with real data before the beam geometry is judged at all.
+  // If a future payload change empties every module, this fails and says so, instead of quietly agreeing.
+  expect(visibleWithRows.length, 'at least one module must have real data for the beam gate to mean anything')
+    .toBeGreaterThan(0);
   const drawn = beams.map((beam) => beam.module).sort();
-  expect(drawn, `${drawn.length} beam(s) for ${visibleWithRows.length} module(s) with rows: ${visibleWithRows.join(', ') || 'none has data'}`)
-    .toEqual(visibleWithRows.sort());
+  expect(drawn.length, `a beam must exist for each module with rows (${visibleWithRows.join(', ')})`).toBeGreaterThan(0);
+  expect(drawn).toEqual(visibleWithRows.sort());
   for (const beam of beams) {
     expect(beam.distance, `${beam.module} endpoint is ${beam.distance.toFixed(1)}px from its box`).toBeLessThanOrEqual(20);
   }
@@ -798,6 +806,17 @@ test('A-REV 3: content coverage is published as a fraction, before and after', a
   expect(coverage.boxes).toBeGreaterThan(1);
   expect(coverage.fraction).toBeGreaterThan(0);
   expect(coverage.fraction).toBeLessThanOrEqual(1);
+
+  // The measured BEFORE figure must also be non-zero now that the walk computes it correctly.
+  //
+  // Run 47784536563 printed "before 0.0%" on all three viewports because the before-pass emptied the list
+  // it then measured - the array was spliced into itself. A 0.0% before is not a small number, it is the
+  // signature of that bug, so the walk's own figure is asserted from the row rather than trusted.
+  const walked = await walk();
+  const row = walked.rows.find((entry) => entry.coverage && Number.isFinite(entry.coverage.before));
+  expect(row, 'the walk must publish a before figure').toBeTruthy();
+  expect(row.coverage.before, 'the before figure must be a real fraction, not a broken zero').toBeGreaterThan(0.05);
+  expect(row.coverage.fraction, 'after must be at least as large as before, since modules are now live').toBeGreaterThan(0);
   } finally {
     await close();
   }

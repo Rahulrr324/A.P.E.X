@@ -1495,29 +1495,55 @@ export const SCENE_CLIENT = `'use strict';
         }, 'tasks');
 
         renderModule('sensors', 'scene-sensors', function () {
-          // Real numeric readings only. Strings, objects and nulls are not gauges, and a key:value dump of
-          // them is what this item exists to remove.
-          var perception = state.perception || {};
+          // A-REV item 2, against the REAL payload. The first version read state.perception.loadPerCpu1m
+          // and memoryUsedPercent - keys that do not exist - so it found nothing on every load and the
+          // module collapsed forever. The real readings live in state.resources as nested objects with
+          // their own availability flags, and state.hud.sensor carries the sensor inventory.
+          var resources = state.resources || {};
           var rows = [];
-          ['loadPerCpu1m', 'memoryUsedPercent', 'diskUsedPercent', 'queueDepth'].forEach(function (key) {
-            var value = perception[key];
-            if (!Number.isFinite(value)) return;
-            rows.push(bar(key.replace(/([A-Z])/g, ' $1').replace(/^./, function (c) { return c.toUpperCase(); }),
-              value > 1 ? value / 100 : value, (value > 1 ? (value * 100).toFixed(0) + '%' : value.toFixed(2))));
-          });
+          var cpu = resources.cpu || {};
+          if (cpu.available === true && Number.isFinite(cpu.loadPerCpu1m)) {
+            // Load per CPU: 1.0 is one fully busy core. The bar is against 2.0, which is the point where a
+            // two-core box is saturated - stated here rather than left to the reader to guess.
+            rows.push(bar('Load / CPU', Math.min(1, cpu.loadPerCpu1m / 2), cpu.loadPerCpu1m.toFixed(2)));
+          }
+          var memory = resources.memory || {};
+          if (memory.available === true && Number.isFinite(memory.totalBytes) && memory.totalBytes > 0
+              && Number.isFinite(memory.freeBytes)) {
+            var used = 1 - memory.freeBytes / memory.totalBytes;
+            rows.push(bar('Memory', used, Math.round(used * 100) + '%'));
+          }
+          var storage = resources.storage || resources.disk || null;
+          if (storage && storage.available === true && Number.isFinite(storage.usedBytes) && Number.isFinite(storage.totalBytes) && storage.totalBytes > 0) {
+            var diskUsed = storage.usedBytes / storage.totalBytes;
+            rows.push(bar('Storage', diskUsed, Math.round(diskUsed * 100) + '%'));
+          }
+          // The sensor inventory: how many of the announced sensors can actually read.
+          var sensor = (state.hud && state.hud.sensor && Array.isArray(state.hud.sensor.sensors)) ? state.hud.sensor.sensors : [];
+          if (sensor.length > 0) {
+            var live = sensor.filter(function (entry) { return entry && entry.available === true; }).length;
+            rows.push(bar('Sensors', live / sensor.length, live + '/' + sensor.length));
+          }
           if (rows.length === 0) return null;
           return rows;
-        }, 'perception');
+        }, 'resource fabric');
 
         renderModule('git', 'scene-git', function () {
-          var git = state.git || null;
-          if (!git || !git.branch) return null;
-          var nodes = [hudRow(String(git.branch), String(git.head || '').slice(0, 7), '')];
-          if (Number.isFinite(git.changed)) nodes.push(bar('Changed', Math.min(1, git.changed / 20), String(git.changed)));
+          // state.git does not exist. The workspace lives in state.sources, whose providers carry the
+          // integration inventory - which is a real set of readings, not a branch name, so that is what the
+          // Workspace module shows.
+          var providers = (state.sources && Array.isArray(state.sources.providers)) ? state.sources.providers : [];
+          if (providers.length === 0) return null;
+          var enabled = providers.filter(function (entry) { return entry && entry.enabled === true; }).length;
+          var nodes = [bar('Integrations', enabled / providers.length, enabled + '/' + providers.length)];
+          // Name the enabled ones, because "1/3" does not tell the owner WHICH one is live.
+          providers.slice(0, 4).forEach(function (provider) {
+            nodes.push(hudRow(provider.name || provider.id || 'provider',
+              provider.enabled === true ? 'live' : 'off',
+              provider.enabled === true ? 'live' : ''));
+          });
           return nodes;
-        }, 'workspace');
-
-        // Local autonomy stage is a real reading; show it when the fabric reports one.
+        }, 'integration providers');        // Local autonomy stage is a real reading; show it when the fabric reports one.
         var stage = state.hud && state.hud.stepDown && state.hud.stepDown.auto
           ? state.hud.stepDown.auto.stage : 0;
         window.__apexScene.setStage(stage);

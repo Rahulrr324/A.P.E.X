@@ -430,13 +430,41 @@ async function measureScene(page) {
           if (r.width < 1 || r.height < 1) return;
           legacyParts.push({ name, left: r.left, top: r.top, right: r.right, bottom: r.bottom, area: r.width * r.height });
         };
-        const savedParts = parts.splice(0, parts.length, ...parts);
-        parts.length = 0;
-        pushLegacy(document.getElementById('scene-header'), 'header');
-        pushLegacy(document.getElementById('core-region'), 'core');
-        pushLegacy(document.getElementById('scene-command'), 'command');
-        document.querySelectorAll('.module').forEach((module) => pushLegacy(module, module.id));
-        const before = measure();
+        // THE BUG IN THE FIRST VERSION, which CI printed as "before 0.0%" on all three viewports.
+        //
+        // measure() closes over `parts` and iterates it. The before-pass tried to save the real boxes with
+        // `parts.splice(0, parts.length, ...parts)` - which removes every element and re-inserts the SAME
+        // array, so the live array was emptied, and splicing from an array into itself removed everything
+        // it had just inserted. `before` then measured an empty list and reported 0.0%. A 0.0% "before"
+        // is not a number; it is the shape of a broken measurement, and it looked like a dramatic result.
+        const savedParts = parts.slice();
+        const legacyPartsList = [];
+        const collect = (el, name) => {
+          if (!el) return;
+          const r = el.getBoundingClientRect();
+          if (r.width < 1 || r.height < 1) return;
+          legacyPartsList.push({ name, left: r.left, top: r.top, right: r.right, bottom: r.bottom, area: r.width * r.height });
+        };
+        collect(document.getElementById('scene-header'), 'header');
+        collect(document.getElementById('core-region'), 'core');
+        collect(document.getElementById('scene-command'), 'command');
+        // EVERY module box, painted or not: that IS the before-state. The a6c69f1 page drew a box for each
+        // module whether or not it had anything to put in it.
+        document.querySelectorAll('.module').forEach((module) => collect(module, module.id));
+        // The before figure uses the same rasterisation, over its own list.
+        const before = (function () {
+          const coveredNow = new Uint8Array(cols * rows);
+          for (const part of legacyPartsList) {
+            const x0 = Math.max(0, Math.floor(part.left / cellW));
+            const x1 = Math.min(cols - 1, Math.ceil(part.right / cellW) - 1);
+            const y0 = Math.max(0, Math.floor(part.top / cellH));
+            const y1 = Math.min(rows - 1, Math.ceil(part.bottom / cellH) - 1);
+            for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) coveredNow[y * cols + x] = 1;
+          }
+          let n = 0;
+          for (let i = 0; i < coveredNow.length; i += 1) n += coveredNow[i];
+          return n / (cols * rows);
+        })();
         parts.length = 0;
         for (const part of savedParts) parts.push(part);
         for (const [module, hidden, emptyAttr, display] of restore) {
@@ -451,7 +479,7 @@ async function measureScene(page) {
           before,
           beforeLabel: 'a6c69f1 configuration: every module box drawn, no beam layer',
           parts: parts.map((part) => ({ name: part.name, area: Math.round(part.area) })),
-          legacyParts: legacyParts.map((part) => ({ name: part.name, area: Math.round(part.area) })),
+          legacyParts: legacyPartsList.map((part) => ({ name: part.name, area: Math.round(part.area) })),
           viewport: { w: vw, h: vh },
         };
       })(),
