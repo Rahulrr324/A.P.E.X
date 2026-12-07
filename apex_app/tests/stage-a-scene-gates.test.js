@@ -1436,3 +1436,18 @@ test('A-REV 3: the beam container cannot be hit-tested, overflow, or clip its ow
   // And exactly ONE container, because two were an artefact of the zero-width-strip design.
   assert.equal((SCENE_PAGE.match(/class="beam-band"/g) ?? []).length, 1);
 });
+
+test('A-REV 3: the size comparison only weighs elements that carry content', () => {
+  // Run 47804251713: the Core's area ratio came out 0.198 against "#beam-band" - a 1600x818 decorative
+  // layer with no text and no control in it. The gate was right to compare against something; the
+  // something was not content. The scan now requires text, an interactive descendant or an explicit role,
+  // and skips aria-hidden and data-decorative outright.
+  const walk = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walk, /const carriesContent = \(node\) =>/);
+  assert.match(walk, /getAttribute\('aria-hidden'\) === 'true'/);
+  assert.match(walk, /data-decorative/);
+  assert.match(walk, /text\.length > 0 \|\| !!interactive/);
+  assert.match(walk, /if \(!carriesContent\(node\)\) continue;/);
+  // And the layer says so about itself, so a reader of the markup does not have to infer it from the CSS.
+  assert.match(SCENE_PAGE, /id="beam-band" data-decorative="true" aria-hidden="true"/);
+});

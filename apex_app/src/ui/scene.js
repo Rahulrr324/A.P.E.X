@@ -523,7 +523,7 @@ const SCENE_PAGE_BASE = `<!doctype html>
        within the rail column it belongs to, which is where the eye reads it anyway.
        Both bands are aria-hidden and take no pointer events: they carry nothing for a screen reader and
        must never intercept a click meant for a module beneath. -->
-  <div class="beam-band" id="beam-band" aria-hidden="true"></div>
+  <div class="beam-band" id="beam-band" data-decorative="true" aria-hidden="true"></div>
   <aside class="scene-rail left" aria-label="Missions">
     <section class="module" id="module-missions">
       <h2>Missions</h2>

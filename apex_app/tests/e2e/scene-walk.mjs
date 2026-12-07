@@ -94,9 +94,24 @@ async function measureScene(page) {
     }
 
     // A1.4: the largest other painted box, comparing every element that carries real content.
+    //
+    // "CARRIES REAL CONTENT" IS THE WHOLE RULE, and run 47804251713 is why it is now stated in code. The
+    // scan took every element under <main>, so a decorative layer that spans the region - the beam
+    // container, 1600x818 of empty box - became the "largest other element" and the Core's area ratio came
+    // out at 0.198 against it. The gate was right to compare against something; the something had no text
+    // and no control in it. A layer that draws lines is not a competing box, and an element with no text,
+    // no role and no interactive descendant is not content.
+    const carriesContent = (node) => {
+      if (node.getAttribute('aria-hidden') === 'true') return false;
+      if (node.hasAttribute('data-decorative')) return false;
+      const text = (node.textContent || '').trim();
+      const interactive = node.querySelector('button, a[href], input, select, textarea, [role]');
+      return text.length > 0 || !!interactive;
+    };
     let largestOther = null;
     for (const node of document.querySelectorAll('main *')) {
       if (!node || (core && (node === core || core.contains(node) || node.contains(core)))) continue;
+      if (!carriesContent(node)) continue;
       const box = node.getBoundingClientRect();
       if (box.width < 8 || box.height < 8) continue;
       const area = box.width * box.height;
