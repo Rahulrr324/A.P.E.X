@@ -19,6 +19,8 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { chromium } from 'playwright';
+import { resolveBrowser, noBrowserDiagnostic } from '../../src/ui/browser-binary.js';
 import { walkScene, judgeScene, VIEWPORTS, OVERLAP_POINT_FRACTIONS } from './scene-walk.mjs';
 import { writeMeasurements } from './measurements.mjs';
 import { SCENE_GATES } from '../../src/ui/layout-gates.js';
@@ -227,7 +229,7 @@ test('STAGE A-REV: zero console errors and zero page errors on /scene', async ()
   }
 });
 
-test('STAGE A-REV: the served scene has no inline style attribute (CSP style-src-attr)', async ({ browser }) => {
+test('STAGE A-REV: the served scene has no inline style attribute (CSP style-src-attr)', async () => {
   // Five inline style="--dash:..." attributes were five CSP violations on every load. This asserts the
   // SERVED HTML, so the repair cannot regress without a browser there to notice it.
   // Read from the BROWSER, not from a bare fetch.
@@ -236,19 +238,16 @@ test('STAGE A-REV: the served scene has no inline style attribute (CSP style-src
   // and on /api/events a query token). A bare `fetch(url + '?token=...')` was 401 - presented() only reads
   // the query for /api/events - so this test compared `id="core-svg"` against a 66-byte error body. The
   // browser has already done the exchange; `page.content()` is the bytes the owner receives.
-  const context = await browser.newContext();
+  const scene = await scenePage();
   try {
-    const exchange = await context.request.get(new URL(`/?token=${encodeURIComponent(bearer())}`, baseUrl).href, { maxRedirects: 0 });
-    expect(exchange.status(), `the token exchange must answer 303, got ${exchange.status()}`).toBe(303);
-    const page = await context.newPage();
-    const response = await page.goto(sceneHref());
+    const response = await scene.page.goto(sceneHref());
     expect(response?.status(), 'the authorised scene must be 200').toBe(200);
-    const html = await page.content();
+    const html = await scene.page.content();
     expect(html).toContain('id="core-svg"');
     const inline = html.match(/\sstyle=/g) ?? [];
     expect(inline.length, `inline style attributes in the served scene: ${inline.length}`).toBe(0);
   } finally {
-    await context.close();
+    await scene.close();
   }
 });
 
@@ -399,21 +398,49 @@ function sceneHref() {
 }
 
 /**
- * A page that can load the scene.
+ * A browser, launched the way this repository is allowed to launch one.
  *
- * There is no `storageState` seeding and no crafted cookie here: the browser is pointed at the URL the
- * server printed, which contains the token, and the server's own 303 exchange installs the session. That
- * is the path the owner takes. If it ever stops working, the scene is unreachable for the owner too, and
- * this helper fails at the goto rather than masking it.
+ * THE LESSON FROM RUN 47752148652, and it cost four CI cycles.
+ *
+ * Playwright's `browser` fixture launches its BUNDLED Chromium. This repository does not install one -
+ * `scene-walk.mjs` says so in as many words - because CI uses a system Edge/Chromium instead. So every
+ * test in this file that took `{ browser }` died in 1-6ms with
+ *   browserType.launch: Executable doesn't exist at .../chromium_headless_shell-1255/...
+ * before a single assertion ran, while the thirteen tests that never touched a fixture passed. Nothing
+ * in the file had ever used a browser fixture, so there was no precedent to copy and no gate to notice.
+ *
+ * The resolution below is the SAME one the walk uses, so a scene test and a scene measurement can never
+ * disagree about which browser is real. `resolveBrowser` reports every path it tried when it finds
+ * nothing, and that diagnostic is what gets thrown - a missing browser must read as a missing browser.
  */
-async function scenePage(browser, options = {}) {
+function launchOptions() {
+  let playwrightPath = null;
+  try { playwrightPath = chromium.executablePath(); } catch { playwrightPath = null; }
+  const resolution = resolveBrowser({ platform: process.platform, env: process.env, playwrightPath });
+  if (!resolution || !resolution.executable) {
+    throw new Error(`NO BROWSER: ${noBrowserDiagnostic(resolution)}`);
+  }
+  return { executablePath: resolution.executable, headless: true, resolution };
+}
+
+/**
+ * A page that can load the scene, on a real browser.
+ *
+ * There is no `storageState` seeding and no crafted cookie: the browser is pointed at the URL the server
+ * printed, which contains the token, and the server's own 303 exchange installs the session. That is the
+ * path the owner takes, so if it breaks the scene is unreachable for the owner too.
+ */
+async function scenePage(options = {}) {
+  const { executablePath, headless } = launchOptions();
+  const browser = await chromium.launch({ executablePath, headless });
   const context = await browser.newContext(options);
   const page = await context.newPage();
   const response = await page.goto(new URL(`/?token=${encodeURIComponent(bearer())}`, baseUrl).href);
   if (!response || response.status() !== 200) {
+    await browser.close();
     throw new Error(`the token exchange must land on a 200 page, got ${response ? response.status() : 'no response'}`);
   }
-  return { context, page };
+  return { browser, context, page, close: () => browser.close() };
 }
 
 /**
@@ -447,7 +474,7 @@ async function apiDispatch(line) {
 // STAGE A-REV item 4: the command bar dispatches, and its reply is the router's REAL response.
 // =================================================================================================
 
-test("A-REV 4: a known command renders the router's real receipt, not a paraphrase", async ({ browser }) => {
+test("A-REV 4: a known command renders the router's real receipt, not a paraphrase", async () => {
   // The defect this replaces replied "not dispatched: Stage A does not route commands yet" to EVERY line,
   // including ones the router has handled since T-37. The assertion compares the DOM against the API, so
   // a future reword on either side breaks it rather than drifting.
@@ -456,7 +483,7 @@ test("A-REV 4: a known command renders the router's real receipt, not a paraphra
   expect(api.status, api.diagnostic).toBe(200);
   expect(api.body?.routeKind, api.diagnostic).toBe('git');
 
-  const { context, page } = await scenePage(browser);
+  const { page, close } = await scenePage();
   try {
     await page.goto(sceneHref());
     await page.waitForSelector('#scene-input');
@@ -468,11 +495,11 @@ test("A-REV 4: a known command renders the router's real receipt, not a paraphra
     await expect(page.locator('#scene-reply')).not.toContainText('not dispatched');
     expect(await page.locator('#scene-reply').getAttribute('data-status')).toBe('200');
   } finally {
-    await context.close();
+    await close();
   }
 });
 
-test("A-REV 4: an unmatched line shows the router's real answer for that line", async ({ browser }) => {
+test("A-REV 4: an unmatched line shows the router's real answer for that line", async () => {
   // The router sends unmatched lines to the mission pipeline - documented behaviour, not an error. The
   // gate asserts the screen repeats whatever the server returned, task ids and all.
   const line = 'qwertyuiop asdfgh';
@@ -481,7 +508,7 @@ test("A-REV 4: an unmatched line shows the router's real answer for that line", 
   expect(api.body?.routeKind, api.diagnostic).toBe('mission');
   expect(typeof api.body?.summary, api.diagnostic).toBe('string');
 
-  const { context, page } = await scenePage(browser);
+  const { page, close } = await scenePage();
   try {
     await page.goto(sceneHref());
     await page.waitForSelector('#scene-input');
@@ -489,11 +516,11 @@ test("A-REV 4: an unmatched line shows the router's real answer for that line", 
     await page.click('#scene-send');
     await expect(page.locator('#scene-reply')).toHaveText(`${api.body.summary} (${api.body.routeKind})`, { timeout: 20000 });
   } finally {
-    await context.close();
+    await close();
   }
 });
 
-test("A-REV 4: a rejected line shows the server's real error text", async ({ browser }) => {
+test("A-REV 4: a rejected line shows the server's real error text", async () => {
   // An empty line never reaches the router (the form returns early), so the rejection path is driven with
   // a line the ROUTER refuses. Whatever it says is what must appear.
   const line = 'x'.repeat(2100);
@@ -501,7 +528,7 @@ test("A-REV 4: a rejected line shows the server's real error text", async ({ bro
   expect(api.status, `an over-long line must be refused. ${api.diagnostic}`).toBe(400);
   expect(typeof api.body?.error, api.diagnostic).toBe('string');
 
-  const { context, page } = await scenePage(browser);
+  const { page, close } = await scenePage();
   try {
     await page.goto(sceneHref());
     await page.waitForSelector('#scene-input');
@@ -515,14 +542,14 @@ test("A-REV 4: a rejected line shows the server's real error text", async ({ bro
     await expect(page.locator('#scene-reply')).toHaveText(api.body.error, { timeout: 15000 });
     expect(await page.locator('#scene-reply').getAttribute('data-status')).toBe('400');
   } finally {
-    await context.close();
+    await close();
   }
 });
 
-test('A-REV 4: Enter during the typewriter completes the reply instantly', async ({ browser }) => {
+test('A-REV 4: Enter during the typewriter completes the reply instantly', async () => {
   // "The animation may never be the reason the owner cannot read the answer." Enter mid-animation must
   // finish the text in one frame.
-  const { context, page } = await scenePage(browser);
+  const { page, close } = await scenePage();
   try {
     await page.goto(sceneHref());
     await page.waitForSelector('#scene-input');
@@ -540,12 +567,12 @@ test('A-REV 4: Enter during the typewriter completes the reply instantly', async
     const api = await apiDispatch('briefing');
     expect(finished).toBe(`${api.body.summary} (${api.body.routeKind})`);
   } finally {
-    await context.close();
+    await close();
   }
 });
 
-test('A-REV 4: under reduced motion the reply is written at once, with no animation', async ({ browser }) => {
-  const { context, page } = await scenePage(browser, { reducedMotion: 'reduce' });
+test('A-REV 4: under reduced motion the reply is written at once, with no animation', async () => {
+  const { page, close } = await scenePage({ reducedMotion: 'reduce' });
   try {
     await page.goto(sceneHref());
     await page.waitForSelector('#scene-input');
@@ -556,7 +583,7 @@ test('A-REV 4: under reduced motion the reply is written at once, with no animat
     // No polling slack beyond the network round trip: if it animated, this catches a prefix.
     await expect(page.locator('#scene-reply')).toHaveText(expected, { timeout: 2000 });
   } finally {
-    await context.close();
+    await close();
   }
 });
 
@@ -564,8 +591,8 @@ test('A-REV 4: under reduced motion the reply is written at once, with no animat
 // STAGE A-REV item 5: the console gate captures CSP violations, and it FAILS when they happen.
 // =================================================================================================
 
-test('A-REV 5: the real scene loads with zero console errors, CSP included', async ({ browser }) => {
-  const { context, page } = await scenePage(browser);
+test('A-REV 5: the real scene loads with zero console errors, CSP included', async () => {
+  const { page, close } = await scenePage();
   try {
     const errors = [];
     page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
@@ -575,17 +602,17 @@ test('A-REV 5: the real scene loads with zero console errors, CSP included', asy
     await page.waitForTimeout(1500);
     expect(errors, `console errors on a clean load: ${errors.join(' | ')}`).toEqual([]);
   } finally {
-    await context.close();
+    await close();
   }
 });
 
-test('A-REV 5 PROOF: an injected inline style is caught by the console gate', async ({ browser }) => {
+test('A-REV 5 PROOF: an injected inline style is caught by the console gate', async () => {
   // This is the test that makes the previous one mean something. The probe flag serves the SAME page with
   // one deliberate inline style; CSP logs it as a console error; if this test ever passes with an empty
   // error list, the gate is not watching and the clean-load green above is worthless.
   const url = new URL(sceneHref());
   url.searchParams.set('csp-probe', '1');
-  const { context, page } = await scenePage(browser);
+  const { page, close } = await scenePage();
   try {
     const errors = [];
     page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
@@ -595,7 +622,7 @@ test('A-REV 5 PROOF: an injected inline style is caught by the console gate', as
     const csp = errors.filter((text) => /Content.Security.Policy|inline style|style-src/i.test(text));
     expect(csp.length, `expected a CSP violation, saw: ${errors.join(' | ') || 'nothing'}`).toBeGreaterThan(0);
   } finally {
-    await context.close();
+    await close();
   }
 });
 
@@ -604,10 +631,10 @@ test('A-REV 5 PROOF: an injected inline style is caught by the console gate', as
 // STAGE A-REV items 2, 3 and 6: modules collapse, beams land, structure differs.
 // =================================================================================================
 
-test('A-REV 2: a module with no data is not visible and not interactive', async ({ browser }) => {
+test('A-REV 2: a module with no data is not visible and not interactive', async () => {
   // The fixture is the shipped server with a repo but no approvals and no tasks, which is the state the
   // reviewer photographed. Every module that has nothing must be GONE, not a box saying it is empty.
-  const { context, page } = await scenePage(browser);
+  const { page, close } = await scenePage();
   try {
   await page.goto(sceneHref());
   await page.waitForSelector('#core-word');
@@ -643,12 +670,12 @@ test('A-REV 2: a module with no data is not visible and not interactive', async 
   });
   expect(interactiveInHidden).toBe(0);
   } finally {
-    await context.close();
+    await close();
   }
 });
 
-test('A-REV 3: every beam endpoint is within 20px of the module box it points at', async ({ browser }) => {
-  const { context, page } = await scenePage(browser);
+test('A-REV 3: every beam endpoint is within 20px of the module box it points at', async () => {
+  const { page, close } = await scenePage();
   try {
   await page.goto(sceneHref());
   await page.waitForSelector('#beam-band, .beam-band');
@@ -669,12 +696,12 @@ test('A-REV 3: every beam endpoint is within 20px of the module box it points at
     .map((module) => module.id));
   expect(beams.map((beam) => beam.module).sort()).toEqual(visibleWithRows.sort());
   } finally {
-    await context.close();
+    await close();
   }
 });
 
-test('A-REV 3: content coverage is published as a fraction, before and after', async ({ browser }) => {
-  const { context, page } = await scenePage(browser);
+test('A-REV 3: content coverage is published as a fraction, before and after', async () => {
+  const { page, close } = await scenePage();
   try {
   await page.goto(sceneHref());
   await page.waitForSelector('#core-word');
@@ -709,14 +736,14 @@ test('A-REV 3: content coverage is published as a fraction, before and after', a
   expect(coverage.fraction).toBeGreaterThan(0);
   expect(coverage.fraction).toBeLessThanOrEqual(1);
   } finally {
-    await context.close();
+    await close();
   }
 });
 
-test('A-REV 6: the rendered structure changes with the identity, not just the colour', async ({ browser }) => {
+test('A-REV 6: the rendered structure changes with the identity, not just the colour', async () => {
   // The gate reads the DOM: count the ring groups, the tick lines and the arc blocks that are actually
   // painted, for each identity the selector offers.
-  const { context, page } = await scenePage(browser);
+  const { page, close } = await scenePage();
   try {
   await page.goto(sceneHref());
   await page.waitForFunction(() => window.__apexScene && window.__apexScene.ready);
@@ -743,6 +770,6 @@ test('A-REV 6: the rendered structure changes with the identity, not just the co
   }
   expect(failures, failures.join(' | ')).toEqual([]);
   } finally {
-    await context.close();
+    await close();
   }
 });
