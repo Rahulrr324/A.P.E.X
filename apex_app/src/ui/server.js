@@ -22,6 +22,7 @@ import { Outcome } from '../outcomes.js';
 import { evolutionBoundaries } from '../evolution/lab.js';
 import { IMMUTABLE_BOUNDARY_CODE, governanceBoundaryPolicy } from '../evolution/governance-boundary.js';
 import { hudStatus } from './hud.js';
+import { readWorkspaceGit, defaultGitRunner } from '../perception/host-workspace-sensor.js';
 import { createDoctor } from '../system/doctor.js';
 // STAGE A1 (2026-12-01): the new scene, served at /scene behind staged replacement.
 import { SCENE_PAGE, SCENE_CSS, SCENE_CLIENT, identitySignalsFrom, resolveIdentityWithSignals, scenePageWith, CSP_VIOLATION_PROBE } from './scene.js';
@@ -1628,6 +1629,135 @@ export function createUiServer({
     if (typeof ownerRefreshTimer.unref === 'function') ownerRefreshTimer.unref();
   }
 
+  // STAGE B3 (2026-11-19): THE TELEMETRY CHANNEL.
+  //
+  // B3 requires a sensor change to reach the module DOM within 500 ms. That was not possible on the
+  // existing stream, and the reason is architectural rather than a bug: `state-changed` is emitted only
+  // for STATE_EVENT_OWNERS = tasks, plans, approval, lockdown, runtime, health, conversation. Machine
+  // telemetry lives in `resources`, `hud` and `perception`, which are NOT owners - so a CPU reading
+  // never had a frame to travel in, and the old `/api/state` poll was the only way to see it.
+  //
+  // Three options were available and two were rejected:
+  //
+  //   * Add `resources` to STATE_EVENT_OWNERS. REJECTED: the legacy deck hardcodes the seven owner names
+  //     in its degraded-caption logic (assets.js:2839) and would report the new owners as "unavailable"
+  //     on every load. A new frame is additive; a new owner is a semantic change to a running contract.
+  //   * Poll `/api/state` faster from the client. REJECTED: this is exactly what B3 forbids.
+  //   * Emit a `telemetry` frame on the SAME stream, only when the sampled payload actually changed.
+  //     CHOSEN. One connection, no new owner, and no traffic at all when the machine is quiet.
+  //
+  // The comparison is on a stable serialisation, so an unchanged sample costs a JSON.stringify and
+  // nothing else. `telemetrySeq` increments per emitted frame so a client can tell a repeat from a new
+  // reading without comparing payloads itself.
+  let telemetryTimer = null;
+  let telemetryRunning = false;
+  let telemetrySerialised = null;
+  let telemetrySeq = 0;
+  let telemetryLastAt = null;
+
+  function telemetryIntervalMs() {
+    // A quarter of the heartbeat, so a change is picked up well inside a 500 ms budget even with the
+    // scheduling jitter of a loaded CI runner. Floor of 100 ms keeps a pathological value from spinning.
+    return Math.max(100, Math.min(250, Math.floor(heartbeatMs / 2)));
+  }
+
+  async function sampleTelemetry() {
+    // THE TIMESTAMP IS NOT PART OF THE READING'S IDENTITY, and leaving it in the payload defeated the
+    // whole channel: every sample differed by `at` alone, so the comparison below never matched and the
+    // server emitted ~4 frames a second containing identical numbers. That is client polling renamed as
+    // push, which is the thing B3 exists to forbid. `at` is added at emission time, after the decision.
+    const reading = { schema: 'apex.hud.telemetry/1' };
+    try {
+      reading.resources = app.resources && typeof app.resources.telemetry === 'function'
+        ? await app.resources.telemetry({ storagePaths: [app.dataDir] })
+        : { available: false, reason: 'NO_RESOURCE_FABRIC' };
+    } catch (err) {
+      reading.resources = { available: false, reason: singleLine(err.message, 160) };
+    }
+    // The process table is its own reading and its own tier: it is sampled from the operating system,
+    // not derived from the fabric. A failure here must not blank the CPU bars.
+    try {
+      reading.processes = app.processInspector && typeof app.processInspector.inspect === 'function'
+        ? (() => {
+          const inspected = app.processInspector.inspect({ limit: 8 });
+          const inner = inspected.processes ?? {};
+          return {
+            available: true,
+            platform: inspected.platform ?? null,
+            inspectedAt: inspected.inspectedAt ?? null,
+            top: Array.isArray(inner.topProcesses) ? inner.topProcesses.slice(0, 8) : [],
+            loadAverage: inner.loadAverage ?? null,
+          };
+        })()
+        : { available: false, reason: 'NO_PROCESS_INSPECTOR' };
+    } catch (err) {
+      reading.processes = { available: false, reason: singleLine(err.message, 160) };
+    }
+    // Git is read from the workspace root the perception service is configured with, using the same
+    // reader that sensor uses, so the module and the sensor can never disagree about the branch.
+    try {
+      const root = app.workspaceRoot ?? app.workspaces?.defaultRoot ?? app.perception?.workspaceRoot ?? null;
+      reading.git = typeof readWorkspaceGit === 'function'
+        ? readWorkspaceGit(root, { git: defaultGitRunner })
+        : { available: false, reason: 'NO_GIT_READER' };
+    } catch (err) {
+      reading.git = { available: false, reason: singleLine(err.message, 160) };
+    }
+    return reading;
+  }
+
+  async function publishTelemetry() {
+    if (telemetryRunning) return;
+    telemetryRunning = true;
+    try {
+      const reading = await sampleTelemetry();
+      const serialised = JSON.stringify(reading);
+      // CHANGE IS JUDGED ON VALUES, NOT ON CLOCK TIME. Three timestamps travel inside a reading -
+      // the envelope's own, `resources.at` from the fabric, and `processes.inspectedAt` from the
+      // inspector - and including any of them in the comparison makes every sample differ by
+      // construction. The first version did exactly that and emitted 17 frames in 4 seconds carrying
+      // identical numbers: client polling with extra steps, which is what B3 forbids.
+      //
+      // So the comparison collapses every `*at` / `*At` field to a constant. Real movement - free
+      // memory, a CPU percentage, a process appearing - still differs and still emits, because those
+      // are values rather than readings of when the values were taken.
+      const signature = serialised.replace(/"[A-Za-z]*[Aa]t":"[^"]*"/g, '"at":"*"');
+      if (signature === telemetrySerialised) return;
+      telemetrySerialised = signature;
+      telemetrySeq += 1;
+      reading.at = now().toISOString();
+      telemetryLastAt = reading.at;
+      const frame = Object.freeze({
+        schema: 'apex.hud.telemetry/1',
+        seq: telemetrySeq,
+        streamId,
+        at: reading.at,
+        reading,
+      });
+      for (const sub of subscribers) {
+        if (sub.res.writableEnded || sub.res.destroyed) { unsubscribe(sub); continue; }
+        if (!writeFrame(sub, 'telemetry', frame)) sub.needsReconcile = true;
+      }
+    } catch {
+      // A sampling failure is not a stream failure: the next tick retries, and the absence of a frame is
+      // itself observable to the client's staleness watchdog.
+    } finally {
+      telemetryRunning = false;
+    }
+  }
+
+  function startTelemetry() {
+    if (telemetryTimer) return;
+    publishTelemetry();
+    telemetryTimer = setInterval(() => { publishTelemetry(); }, telemetryIntervalMs());
+    if (typeof telemetryTimer.unref === 'function') telemetryTimer.unref();
+  }
+
+  function stopTelemetry() {
+    if (telemetryTimer) clearInterval(telemetryTimer);
+    telemetryTimer = null;
+  }
+
   function startOwnerMonitoring() {
     ownerFileSignature = currentOwnerFileSignature();
     try {
@@ -1702,7 +1832,15 @@ export function createUiServer({
     const sub = { res, timer: null, needsReconcile: false };
     subscribers.add(sub);
     res.on('close', () => unsubscribe(sub));
-    writeFrame(sub, 'hello', { streamId, headSeq: eventSeq, at: now().toISOString() });
+    writeFrame(sub, 'hello', {
+      streamId,
+      headSeq: eventSeq,
+      at: now().toISOString(),
+      // The last telemetry frame this server emitted, if any. A client that connects mid-stream renders
+      // from this rather than fetching /api/state, which is what keeps the live path stream-only.
+      telemetrySeq,
+      telemetryAt: telemetryLastAt,
+    });
     sendReplayOrReconcile(req, res, url, sub);
     sub.timer = setInterval(() => sendHeartbeat(sub), heartbeatMs);
     if (typeof sub.timer.unref === 'function') sub.timer.unref();
@@ -4625,6 +4763,7 @@ export function createUiServer({
           server.off('error', onError);
           listeningPort = server.address().port;
           startOwnerMonitoring();
+          startTelemetry();
           scheduleOwnerRefresh();
           const hostLabel = host === '::1' ? '[::1]' : host;
           resolve({ host, port: listeningPort, token: authToken, url: `http://${hostLabel}:${listeningPort}/?token=${authToken}` });
@@ -4633,6 +4772,7 @@ export function createUiServer({
     },
     async stop() {
       stopOwnerMonitoring();
+      stopTelemetry();
       for (const sub of [...subscribers]) {
         try { sub.res.end(); } catch { /* already gone */ }
         unsubscribe(sub);

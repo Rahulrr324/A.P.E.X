@@ -37,6 +37,20 @@ function gitRead(runner, args) {
 
 // The workspace half of the reading. It reports counts and names only: no file contents, no diffs,
 // no author identity, and nothing that is not already visible to whoever runs the process.
+// The fixed-argument git runner, exported so anything that reads workspace git uses one implementation.
+// `gitRead` calls it with the argument array only; no shell is involved and the workspace path is passed
+// as `-C <root>` inside that array.
+export function defaultGitRunner(args) {
+  return execFileSync('git', args, {
+    encoding: 'utf8',
+    timeout: HOST_SENSOR_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
+    maxBuffer: 64 * 1024,
+    stdio: ['ignore', 'pipe', 'ignore'],
+    windowsHide: true,
+  });
+}
+
 export function readWorkspaceGit(workspaceDir, { git } = {}) {
   if (typeof workspaceDir !== 'string' || workspaceDir.length === 0) {
     return Object.freeze({ available: false, reason: 'NO_WORKSPACE_ROOT' });

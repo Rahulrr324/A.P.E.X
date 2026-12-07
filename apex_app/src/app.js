@@ -727,6 +727,10 @@ export function createApp({
     // T-38 Step 3: the cross-ledger trace and search, for the Memory Timeline.
     memoryTrace,
     filesystemWorkspaces: workspaces,
+    // STAGE B: the root the git module reads. It is the same value perception and the GitExecutive
+    // were constructed with, exposed rather than re-derived, so a change to workspace configuration
+    // cannot leave the HUD pointing at a different tree than the sensor.
+    workspaceRoot: rootForContext,
     knowledge,
     notes,
     experience,
