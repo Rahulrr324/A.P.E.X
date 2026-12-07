@@ -1412,3 +1412,27 @@ test('A-REV 4: Enter finishes the typewriter instead of starting a second dispat
   // Reduced motion writes it in one assignment.
   assert.match(SCENE_CLIENT, /if \(reduced\) \{ reply\.textContent = pendingText; return; \}/);
 });
+
+// ---------------------------------------------------------------------------------------------
+// STAGE A-REV item 3: the beam container, after three CI runs and three different failures.
+// ---------------------------------------------------------------------------------------------
+test('A-REV 3: the beam container cannot be hit-tested, overflow, or clip its own paths', () => {
+  //   pointer-events:none  does NOT remove a box from elementFromPoint - the nine Core points were
+  //                        reported "covered" in run 47648921385.
+  //   overflow:hidden on a zero-width box clips every child - zero beams drawn in run 47784536563.
+  //   overflow:visible lets children grow the document - horizontal overflow with no offender listed
+  //                        in run 47797771364.
+  //
+  // visibility:hidden is the property that satisfies all three at once: the container keeps its layout so
+  // nothing escapes the viewport, hit-testing skips it so the Core's points are clear, and its child paths
+  // re-enable visibility on themselves so the beams are still painted.
+  assert.match(SCENE_CSS, /\.beam-band \{[^}]*visibility: hidden/);
+  assert.match(SCENE_CSS, /\.beam-band \.beam \{[^}]*visibility: visible/);
+  assert.doesNotMatch(SCENE_CSS, /\.beam-band \{[^}]*pointer-events: none/);
+  assert.match(SCENE_CSS, /\.beam-band \{[^}]*inset: 0[^}]*overflow: hidden/);
+  // A beam starts at a Core EDGE, never at its centre: a line through the glyph would cross the thing it
+  // is meant to connect from.
+  assert.match(SCENE_CLIENT, /var startX = isLeft \? edgeLeft : edgeRight/);
+  // And exactly ONE container, because two were an artefact of the zero-width-strip design.
+  assert.equal((SCENE_PAGE.match(/class="beam-band"/g) ?? []).length, 1);
+});

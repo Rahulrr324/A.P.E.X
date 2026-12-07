@@ -523,8 +523,7 @@ const SCENE_PAGE_BASE = `<!doctype html>
        within the rail column it belongs to, which is where the eye reads it anyway.
        Both bands are aria-hidden and take no pointer events: they carry nothing for a screen reader and
        must never intercept a click meant for a module beneath. -->
-  <div class="beam-band left" data-beam-band="left" aria-hidden="true"></div>
-  <div class="beam-band right" data-beam-band="right" aria-hidden="true"></div>
+  <div class="beam-band" id="beam-band" aria-hidden="true"></div>
   <aside class="scene-rail left" aria-label="Missions">
     <section class="module" id="module-missions">
       <h2>Missions</h2>
@@ -756,14 +755,28 @@ body {
  * transform> rather than by the box. The Core's nine sample points cannot land on the band because the
  * band is not where the Core is.
  */
+/*
+ * THE BEAM CONTAINER, after three CI runs taught me what it must not be.
+ *
+ *   1. full-bleed with pointer-events:none  -> elementFromPoint ignores pointer-events and returns it, so
+ *      all nine Core containment points were "covered" (run 47648921385).
+ *   2. zero-width with overflow:hidden      -> clips every child; no beam was ever drawn (run 47784536563).
+ *   3. zero-width with overflow:visible     -> children escape and grow the document's scroll width, so the
+ *      no-horizontal-overflow gate failed with an empty offender list (run 47797771364).
+ *
+ * What works is the one property that removes a box from hit-testing WITHOUT removing it from the layout:
+ * visibility:hidden. The container spans the main region (so nothing overflows the viewport), it is skipped
+ * by elementFromPoint (so the Core's nine points are clear), and the PATHS re-enable visibility on
+ * themselves. pointer-events:none is deliberately NOT used here: it is the property that failed the first
+ * time, and carrying it alongside the one that works would leave a reader guessing which does the job. A child of a visibility:hidden parent can be visible - that is the difference between
+ * visibility and display - and the paths are drawn only between a Core EDGE and a module EDGE, so no path
+ * ever crosses the Core's interior.
+ */
 .beam-band {
-  position: absolute; top: 0; bottom: 0; width: 0; height: 100%;
-  overflow: visible; pointer-events: none; z-index: 0;
+  position: absolute; inset: 0; overflow: hidden; z-index: 0; visibility: hidden;
 }
-.beam-band.left { left: 0; }
-.beam-band.right { right: 0; }
-.beam-band > svg { position: absolute; top: 0; left: 0; }
-.beam-band .beam { stroke: rgba(120, 190, 240, .38); stroke-width: 1; fill: none; }
+.beam-band svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.beam-band .beam { stroke: rgba(120, 190, 240, .38); stroke-width: 1; fill: none; visibility: visible; }
 .beam-band .beam-live { stroke: rgba(214, 178, 96, .55); }
 .scene-rail, .scene-core-region { position: relative; z-index: 1; }
 
@@ -1854,17 +1867,14 @@ export const SCENE_CLIENT = `'use strict';
   function positionBeams() {
     var main = document.getElementById('main-content');
     var core = document.getElementById('core-stage');
-    var bands = document.querySelectorAll('.beam-band');
-    if (!main || !core || bands.length === 0) return [];
+    var band = document.getElementById('beam-band');
+    if (!main || !core || !band) return [];
     var host = main.getBoundingClientRect();
     var hub = core.getBoundingClientRect();
-
-    for (var bandIndex = 0; bandIndex < bands.length; bandIndex += 1) {
-      while (bands[bandIndex].firstChild) bands[bandIndex].removeChild(bands[bandIndex].firstChild);
-    }
+    while (band.firstChild) band.removeChild(band.firstChild);
 
     // The Core's own edge, not its centre: the beam starts where the Core stops, so no line crosses the
-    // glyph. Left band beams start on the Core's left edge, right band beams on its right edge.
+    // glyph. A module to the left of the Core is reached from the Core's left edge, and vice versa.
     var edgeLeft = hub.left - host.left;
     var edgeRight = hub.right - host.left;
     var edgeY = hub.top - host.top + hub.height / 2;
@@ -1877,12 +1887,11 @@ export const SCENE_CLIENT = `'use strict';
       if (!moduleState[module.id.replace('module-', '')]) continue;
       var box = module.getBoundingClientRect();
       if (box.width === 0 || box.height === 0) continue;
+      // Which Core edge the beam leaves from: the one nearer the module.
       var isLeft = box.left + box.width / 2 < hub.left;
-      var band = bands[isLeft ? 0 : bands.length - 1];
-      if (!band) continue;
 
-      // The module end is the nearest point on ITS OWN bbox, in host coordinates, then rebased into the
-      // band's own coordinate space (the band is a 1px column at the rail edge).
+      // The module end is the nearest point on ITS OWN bbox, in host coordinates. Clamping the Core's edge
+      // into the module's box is what makes this the nearest point ON the box rather than an approximation.
       var boxLeft = box.left - host.left;
       var boxRight = box.right - host.left;
       var boxTop = box.top - host.top;
@@ -1892,33 +1901,16 @@ export const SCENE_CLIENT = `'use strict';
       var endY = Math.max(boxTop, Math.min(edgeY, boxBottom));
       var startX = isLeft ? edgeLeft : edgeRight;
 
-      // EACH BEAM IS ITS OWN THIN STRIP, sized to the path it contains.
+      // HOST COORDINATES THROUGHOUT.
       //
-      // CI run 47790872686 failed the Core containment gate with nine points covered, and the cause was
-      // this layer again: the SVG was host.width x host.height - the whole main region - with the path
-      // translated inside it. overflow:visible on a zero-width band does not stop the CHILD from being
-      // a full-size painted box, and elementFromPoint returns it. A strip whose box is only as tall as the
-      // curve's own bounding box cannot reach the Core's interior, so the nine sample points are safe by
-      // construction rather than by luck.
-      var bandBox = band.getBoundingClientRect();
-      var pathLeft = Math.min(startX, endX);
-      var pathRight = Math.max(startX, endX);
-      var pathTop = Math.min(edgeY, endY);
-      var pathBottom = Math.max(edgeY, endY);
-      var pad = 2;
-      var stripWidth = Math.max(1, pathRight - pathLeft + pad * 2);
-      var stripHeight = Math.max(1, pathBottom - pathTop + pad * 2);
+      // The container spans the main region and is clipped to it, so an SVG the size of the region can be
+      // positioned from the region's own origin with no per-band offset. Every beam is a child path, and
+      // visibility:visible on the path overrides the container's hidden state - so the box that would
+      // be hit-tested is the container, and the container is skipped.
       var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('class', 'beam-svg');
-      svg.setAttribute('width', String(stripWidth));
-      svg.setAttribute('height', String(stripHeight));
-      svg.setAttribute('viewBox', '0 0 ' + stripWidth + ' ' + stripHeight);
-      var group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-      // Translate so the strip's own origin is (pathLeft - pad, pathTop - pad) in host coordinates. The
-      // band's position is subtracted in the same expression, so the maths stays in ONE coordinate space.
-      var originX = (bandBox.left - host.left) - (pathLeft - pad);
-      var originY = -(pathTop - pad);
-      group.setAttribute('transform', 'translate(' + originX.toFixed(1) + ' ' + originY.toFixed(1) + ')');
+      svg.setAttribute('viewBox', '0 0 ' + host.width + ' ' + host.height);
+      svg.setAttribute('preserveAspectRatio', 'none');
       var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       path.setAttribute('class', 'beam beam-live');
       path.setAttribute('data-beam', module.id);
@@ -1927,8 +1919,10 @@ export const SCENE_CLIENT = `'use strict';
         + ' C' + midX.toFixed(1) + ' ' + edgeY.toFixed(1)
         + ' ' + midX.toFixed(1) + ' ' + endY.toFixed(1)
         + ' ' + endX.toFixed(1) + ' ' + endY.toFixed(1));
-      group.appendChild(path);
-      svg.appendChild(group);
+      // The band's own offset, so the path lands where the host-coordinate maths says it should.
+      var bandBox2 = band.getBoundingClientRect();
+      path.setAttribute('transform', 'translate(' + ((bandBox2.left - host.left) * -1).toFixed(1) + ' ' + ((bandBox2.top - host.top) * -1).toFixed(1) + ')');
+      svg.appendChild(path);
       band.appendChild(svg);
       drawn.push({
         module: module.id,
