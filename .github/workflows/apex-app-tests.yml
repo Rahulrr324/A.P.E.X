@@ -1307,6 +1307,34 @@ jobs:
                       f"{name} size: {size.get('diameter','?')}px in {size.get('min','?')}-{size.get('max','?')}px ({band}) "
                       f"| {size.get('heightFraction',0):.1%} of height, headroom {size.get('headroomToCeilingPx','?')}px "
                       f"| modules get {size.get('moduleAreaFraction',0):.1%}")
+              # STAGE A-REV items 2, 3 and 6: the four rows added for this stage. They are published here
+              # because the annotation is the only place in this environment where a number can be read
+              # without downloading an artifact - and the charter requires these numbers to be READ, not
+              # promised.
+              cov = row.get('coverage') or {}
+              if cov:
+                  before = cov.get('before')
+                  before_txt = 'not measured' if before is None else f"{before:.1%}"
+                  parts.append(
+                      f"{name} coverage: after {cov.get('fraction',0):.1%} / before {before_txt} "
+                      f"({len(cov.get('parts') or [])} content box(es) of {cov.get('viewport',{}).get('w','?')}x{cov.get('viewport',{}).get('h','?')})")
+              beams = row.get('beams')
+              if isinstance(beams, list):
+                  worst = max([b.get('distanceToBoxPx', 0) for b in beams], default=0)
+                  parts.append(f"{name} beams: {len(beams)} drawn, worst endpoint {worst}px from its box edge (<=20px)")
+              vis = row.get('moduleVisibility')
+              if isinstance(vis, list):
+                  shown = [m for m in vis if not m.get('hidden')]
+                  empty_shown = [m.get('id') for m in shown if (m.get('rows') or 0) == 0 and (m.get('box') or {}).get('h', 0) > 0]
+                  parts.append(
+                      f"{name} modules: {len(shown)}/{len(vis)} shown"
+                      + (' - EMPTY BUT PAINTED: ' + ', '.join(empty_shown) if empty_shown else '')
+                      + (f" ({', '.join(m.get('id','?').replace('module-','') for m in shown)})" if shown else ' (all collapsed)'))
+              struct = row.get('identityStructure') or {}
+              if struct:
+                  parts.append(
+                      f"{name} identity structure: {struct.get('pairsChecked','?')} pair(s), min {struct.get('minDiffering','?')} fields differ"
+                      + ('' if struct.get('ok') else f" - FAILED: {struct.get('detail','')}"))
           failures = run.get('failures') or []
           if run.get('measurementsError'):
               parts.append(f"measurements: {run['measurementsError']}")
