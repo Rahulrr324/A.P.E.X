@@ -1469,3 +1469,41 @@ test('A-REV 2: the before-pass un-collapses by ATTRIBUTE, not by inline style', 
   assert.match(walk, /unrecoveredModules: unrecovered/);
   assert.match(walk, /module\.setAttribute\('data-empty', emptyAttr\)/);
 });
+
+test('A-REV 2: the module builders read the keys /api/state actually returns', () => {
+  // Run 47784536563 was GREEN with "modules 0/4 shown". Every builder read a key that does not exist, so
+  // every module produced zero rows, collapsed - and the "a module with no rows has no box" test passed,
+  // because it was true. Nothing was broken by the page's own rules; the page was simply empty, and four
+  // gates agreed with it.
+  //
+  // These paths were taken from a live /api/state response, not from the builders' assumptions.
+  // Comments are stripped first: this very test's explanatory prose names the dead keys, and a scan that
+  // matched its own documentation would fail on the comment explaining why it exists.
+  const code = SCENE_CLIENT.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.doesNotMatch(code, /state\.git\b/);
+  assert.doesNotMatch(code, /perception\.loadPerCpu1m/);
+  assert.doesNotMatch(code, /memoryUsedPercent/);
+  // The names of the leaves are what matter - the builders reach them through local aliases
+  // (var cpu = state.resources && state.resources.cpu), which is correct and not something a scan should
+  // forbid. So this asserts the leaf names are READ.
+  assert.match(code, /loadPerCpu1m/);
+  assert.match(code, /state\.resources\.memory|resources\.memory/);
+  assert.match(code, /hud\.sensor\.sensors/);
+  assert.match(code, /state\.sources\.providers/);
+});
+
+test('A-REV 2: no gate can pass by measuring an empty collection', () => {
+  // Four gates in this stage passed over empty collections:
+  //   the beam test compared [] to [], because no module had rows so no beam was drawn;
+  //   the coverage test accepted a "before" of 0.0%, which is not a low value but a broken measurement;
+  //   the module-visibility test asserted that an empty module has no box - true, and useless;
+  //   the pointer-position test iterated a list that was never populated.
+  // Each now asserts non-emptiness FIRST, so a wrong key surfaces as a failure rather than as agreement.
+  const spec = readFileSync(join(appRoot, 'tests', 'e2e', 't47-scene.spec.mjs'), 'utf8');
+  // Each is an assertion that the collection is non-empty BEFORE it is compared, whatever the phrasing.
+  assert.match(spec, /expect\(visibleWithRows\.length,\s*'at least one module must have real data/);
+  assert.match(spec, /expect\(drawn\.length,[\s\S]{0,120}?\)\.toBeGreaterThan\(0\)/);
+  // The before figure must be a real fraction: a zero is the signature of a broken measurement, not a
+  // low value, and this stage shipped one to a green run.
+  assert.match(spec, /coverage\.before[\s\S]{0,150}?toBeGreaterThan\(0\.05\)/);
+});

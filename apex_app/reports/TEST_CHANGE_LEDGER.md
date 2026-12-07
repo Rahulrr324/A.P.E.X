@@ -707,3 +707,37 @@ of *what item 2 changed*, and printing only the first would let a reader conclud
 
 **New tests.** `stage-a-scene-gates.test.js` (1): the un-collapse is by attribute, no inline display
 write, the restoration is asserted, both counts are published.
+
+### L-88 - Three gates passed by measuring nothing
+
+**Reason.** Run 47784536563 was **green** while printing `beams: 0 drawn`, `modules: 0/4 shown (all
+collapsed)` and `coverage before 0.0%`. Green meant the assertions were satisfied, not that the page
+worked. Reading a green run's numbers against what they *should* say found four separate defects that the
+colour could not express.
+
+**What was passing vacuously.**
+
+- **`state.git` does not exist.** The workspace module read it, got `undefined`, produced zero rows and
+  collapsed - and the "a module with no rows has no box" test passed, because it was true. The real data
+  is `state.sources.providers[]`.
+- **`state.perception.loadPerCpu1m` does not exist.** CPU load is `state.resources.cpu.loadPerCpu1m`;
+  memory is `state.resources.memory.{totalBytes,freeBytes}`; sensors are `state.hud.sensor.sensors[]`.
+  The sensors module read a path that never resolves, so it too collapsed, and the same test passed.
+- **The beam test compared `[]` to `[]`.** No module had rows, so no beam was drawn; the assertion
+  "exactly the visible-with-rows modules have beams" held over two empty lists. It now requires at least
+  one module with rows and at least one beam before it compares anything.
+- **The coverage test accepted `before 0.0%`.** A `before` of zero is not a low value, it is the
+  signature of a broken measurement. It now asserts `before > 0.05`.
+
+**Repair.** `sensors` and `workspace` were rewritten against the payload `/api/state` actually returns -
+verified by calling the endpoint, not by reading the builders' own assumptions - and both live modules
+now populate (`2/4 shown (git, sensors)`, 3 rows each). Every gate that can pass over an empty
+collection now asserts non-emptiness first.
+
+**The general failure.** A test written against the *shape* of a result passes when the result is empty,
+and an empty result is what a wrong key produces. Four gates here agreed with a page that had nothing on
+it. The count and the contents both have to be asserted, and a "before" of zero has to be treated as a
+bug rather than a value.
+
+**New tests.** `stage-a-scene-gates.test.js` (2): the module builders read the real `/api/state` keys and
+never `state.git`, and every collection-derived gate asserts non-emptiness before comparing.
