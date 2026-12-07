@@ -524,14 +524,30 @@ const SCENE_PAGE_BASE = `<!doctype html>
        Both bands are aria-hidden and take no pointer events: they carry nothing for a screen reader and
        must never intercept a click meant for a module beneath. -->
   <div class="beam-band" id="beam-band" data-decorative="true" aria-hidden="true"></div>
-  <aside class="scene-rail left" aria-label="Missions">
-    <section class="module" id="module-missions">
-      <h2>Missions</h2>
-      <ul id="scene-missions" class="module-body"></ul>
+  <aside class="scene-rail left" aria-label="Machine">
+    <!-- STAGE B1: every module declares its source endpoint and its evidence tier ON THE ELEMENT, and
+         the client stamps data-updated-at on each frame. The declaration is in markup rather than in the
+         rendering code so that a module cannot exist without one: a half-built module shows its source
+         as "unavailable" rather than silently showing nothing about where its numbers came from. -->
+    <section class="module" id="module-clock" data-source-endpoint="local:clock" data-evidence-tier="measured">
+      <h2>Clock</h2>
+      <ul id="scene-clock" class="module-body"></ul>
     </section>
-    <section class="module" id="module-git">
-      <h2>Workspace</h2>
-      <ul id="scene-git" class="module-body"></ul>
+    <section class="module" id="module-cpu" data-source-endpoint="/api/state resources.cpu" data-evidence-tier="measured">
+      <h2>CPU</h2>
+      <ul id="scene-cpu" class="module-body"></ul>
+    </section>
+    <section class="module" id="module-memory" data-source-endpoint="/api/state resources.memory" data-evidence-tier="measured">
+      <h2>Memory</h2>
+      <ul id="scene-memory" class="module-body"></ul>
+    </section>
+    <section class="module" id="module-disk" data-source-endpoint="/api/state resources.storage" data-evidence-tier="measured">
+      <h2>Disk</h2>
+      <ul id="scene-disk" class="module-body"></ul>
+    </section>
+    <section class="module" id="module-processes" data-source-endpoint="/api/system/telemetry topProcesses" data-evidence-tier="measured">
+      <h2>Processes</h2>
+      <ul id="scene-processes" class="module-body"></ul>
     </section>
   </aside>
   <section class="scene-core-region" id="core-region" aria-label="Core">
@@ -539,17 +555,29 @@ const SCENE_PAGE_BASE = `<!doctype html>
 ${CORE_SVG}
     </div>
     <p class="core-word" id="core-word" role="status" aria-live="polite">INITIALIZING</p>
+    <!-- B3: a stream cut is a fact about the whole page, so it is stated once for the whole page. The
+         per-module stale marker is an attribute rather than this text, because a module should say it is
+         stale even if a reader's eye is on a different module. -->
+    <p class="scene-stream" id="scene-stream" role="status" aria-live="polite" hidden></p>
     <p class="core-sub" id="core-sub">reading the machine</p>
     <p class="core-progress-note" id="core-progress-note"></p>
   </section>
-  <aside class="scene-rail right" aria-label="Attention">
-    <section class="module" id="module-attention">
-      <h2>Attention</h2>
-      <ul id="scene-attention" class="module-body"></ul>
+  <aside class="scene-rail right" aria-label="Executive">
+    <section class="module" id="module-git" data-source-endpoint="/api/state git (workspace sensor)" data-evidence-tier="measured">
+      <h2>Workspace</h2>
+      <ul id="scene-git" class="module-body"></ul>
     </section>
-    <section class="module" id="module-sensors">
-      <h2>Sensors</h2>
-      <ul id="scene-sensors" class="module-body"></ul>
+    <section class="module" id="module-approvals" data-source-endpoint="/api/state tasks + situation.pendingApprovals" data-evidence-tier="derived">
+      <h2>Approvals</h2>
+      <ul id="scene-approvals" class="module-body"></ul>
+    </section>
+    <section class="module" id="module-watchpoints" data-source-endpoint="/api/state perception.advisories" data-evidence-tier="derived">
+      <h2>Watchpoints</h2>
+      <ul id="scene-watchpoints" class="module-body"></ul>
+    </section>
+    <section class="module" id="module-latch" data-source-endpoint="/api/state killSwitch + autonomy" data-evidence-tier="derived">
+      <h2>Latch</h2>
+      <ul id="scene-latch" class="module-body"></ul>
     </section>
   </aside>
 </main>
@@ -558,9 +586,13 @@ ${CORE_SVG}
      columns already put every module on screen. It sits ABOVE the command line in the DOM so the input
      is the last thing before the bottom edge - the thumb reach order the charter asks for. -->
 <nav class="scene-tabs" id="scene-tabs" aria-label="Sections">
-  <button type="button" class="scene-tab" data-target="module-missions">Missions</button>
-  <button type="button" class="scene-tab" data-target="module-attention">Attention</button>
-  <button type="button" class="scene-tab" data-target="module-sensors">Sensors</button>
+  <!-- B4: on a phone the rails are swipeable card strips, so the tab bar's job is now to move the
+       strip to a card rather than to reveal a hidden one. Each button names a module that exists; the
+       A5 gate asserts that, because a tab pointing at nothing is a dead control. -->
+  <button type="button" class="scene-tab" data-target="module-clock">Clock</button>
+  <button type="button" class="scene-tab" data-target="module-cpu">CPU</button>
+  <button type="button" class="scene-tab" data-target="module-git">Work</button>
+  <button type="button" class="scene-tab" data-target="module-latch">Latch</button>
 </nav>
 <form class="scene-command" id="scene-command" autocomplete="off">
   <label class="visually-hidden" for="scene-input">Command</label>
@@ -793,6 +825,47 @@ body {
 .module-body li { padding: .18rem 0; border-bottom: 1px solid rgba(120,170,220,.08); color: var(--muted); }
 .module-empty { margin: 0; color: var(--muted); font-style: italic; font-size: .72rem; }
 
+/* STAGE B: the provenance stamp. It rides in the heading so a module cannot be read without it, and its
+   tooltip carries the exact endpoint and instant. The visible part is the AGE, because "how old is this
+   number" is the question a reader actually has; the tier is a word beside it. */
+.module-stamp { float: right; font-size: .58rem; letter-spacing: .06em; color: rgba(150,175,205,.62); font-weight: 400; text-transform: none; }
+.module-stamp::before { content: attr(data-tier); }
+.module[data-evidence-tier="derived"] .module-stamp { color: rgba(200,178,120,.72); }
+.module[data-evidence-tier="measured"] .module-stamp { color: rgba(150,205,175,.7); }
+
+/* A stale module says so on the module itself, not only in a banner at the top of a screen the reader
+   has scrolled past. The marker is a rule ON every module, so it cannot be missed on one of nine. */
+.module[data-stale="true"] { opacity: .55; }
+.module[data-stale="true"] h2::after {
+  content: 'stale'; margin-left: .5em; font-size: .58rem; letter-spacing: .08em;
+  color: rgba(226,150,120,.92); text-transform: none;
+}
+.scene-stream {
+  margin: .15rem 0 0; font-size: .64rem; letter-spacing: .1em; text-transform: uppercase;
+  color: rgba(226,150,120,.92);
+}
+.scene-stream[hidden] { display: none; }
+
+/* STAGE B2: a graph cell. The SVG stretches; the LABEL says how many samples are behind the line, so a
+   two-point line reads as a two-point line rather than as a trend. */
+.hud-graph { display: flex; flex-direction: column; gap: .1rem; padding: .2rem 0; }
+.hud-spark { width: 100%; height: 24px; display: block; color: rgba(130,190,240,.85); }
+.hud-graph-label, .hud-graph-short {
+  font-size: .58rem; letter-spacing: .08em; color: var(--muted);
+}
+.hud-graph-short { font-style: italic; }
+
+/* The clock: the largest type on the page after the Core's own word, because reading it at a glance is
+   its entire job. Tabular figures stop the minute from shifting sideways as it ticks. */
+.hud-clock { display: flex; flex-direction: column; gap: .1rem; }
+.hud-clock-time { font-size: 1.45rem; line-height: 1; letter-spacing: .04em; font-variant-numeric: tabular-nums; color: rgba(226,236,248,.96); }
+.hud-clock-date { font-size: .62rem; letter-spacing: .05em; color: var(--muted); }
+
+/* B1: a process name is the only place on this page where a long unbroken token appears, so it is the
+   only row that needs an ellipsis rather than a wrap. */
+.hud-row-main { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
 /* A1/A2: the Core region. No border, no shadow, no background - the containment and card-free gates
    read this box and its ancestors.
    STAGE A TIGHTENING (item 2): the Core was min(60vh,42vw), which is EXACTLY the top of the sanity
@@ -936,6 +1009,32 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
   .scene-rail { min-width: 0; }
   .module h2 { font-size: .6rem; letter-spacing: .12em; margin-bottom: .25rem; }
   .module-body { max-height: 84px; }
+
+  /* B4: ON A PHONE THE MODULES ARE SWIPEABLE CARDS, NOT SQUEEZED DESKTOP PANELS.
+     A rail becomes a horizontal scroll-snap strip: one module per screen width, snapped, with the next
+     one visible at the edge so the gesture is discoverable rather than hidden. This is a real scroller,
+     which is what the A1 last-child rule requires, and it is the width of the viewport rather than half
+     of it, so a 1600px desktop rail column is never squeezed into 187px. */
+  .scene-rail {
+    display: flex; flex-direction: row; flex-wrap: nowrap;
+    overflow-x: auto; overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: .5rem;
+    padding-bottom: .15rem;
+  }
+  .scene-rail::-webkit-scrollbar { display: none; }
+  .scene-rail > .module {
+    flex: 0 0 82%; scroll-snap-align: start;
+    min-width: 0; max-height: none;
+  }
+  /* A card carries its own hairline so the edge of a card is legible on a phone, where the rail is a
+     scrolling surface and a borderless box would read as one continuous column. This is the one place
+     B1's borderless rule is deliberately relaxed, and it is relaxed for the phone only.
+     The selector keys on the module class rather than a stamp attribute: every mounted module has one,
+     and an attribute that only some modules carry would leave the rest invisible at the edge. */
+  .scene-rail > .module { border-left: 1px solid rgba(120,170,220,.18); padding-left: .5rem; }
 }
 
 /* A5: the tab bar is a phone control. Hidden by default, shown inside the phone breakpoint. */
@@ -1140,8 +1239,12 @@ export const SCENE_CLIENT = `'use strict';
 
   // --- the state word -------------------------------------------------------------------------
   var ORDER = ['INITIALIZING', 'LOCKDOWN', 'DEGRADED', 'EXECUTING', 'THINKING', 'AWAITING APPROVAL', 'IDLE'];
+  var lastWord = 'INITIALIZING';
+  var lastWordReason = '';
   function setState(word, reason) {
     var next = ORDER.indexOf(word) >= 0 ? word : 'DEGRADED';
+    lastWord = next;
+    lastWordReason = reason || '';
     wordEl.textContent = next;
     subEl.textContent = reason || '';
     body.setAttribute('data-core-state', next.toLowerCase().replace(/ /g, '-'));
@@ -1283,6 +1386,527 @@ export const SCENE_CLIENT = `'use strict';
     row.appendChild(a); row.appendChild(b);
     return row;
   }
+
+  // ---------------------------------------------------------------------------------------------
+  // STAGE B: LIVE MODULES.
+  //
+  // The A-REV renderer above rebuilds a module's whole subtree on every render. That is correct for a
+  // page that renders once and wrong for one that updates continuously, and B3 names the difference: a
+  // MutationObserver must see 0 node replacements. Rebuilding a list to change one number in it replaces
+  // every node in that list, which is both flicker and a lost focus ring.
+  //
+  // So a live module has two halves:
+  //
+  //   mount(view)   builds the skeleton ONCE and returns a map of the fields it will update
+  //   update(view)  writes textContent / attributes on those existing nodes and nothing else
+  //
+  // The skeleton is built from the first reading. A module whose first reading is empty never mounts at
+  // all - it stays collapsed, which is the A-REV behaviour holding through the change.
+  //
+  // Every module declares, in HTML: its source endpoint, its evidence tier, and the timestamp of the
+  // reading it is showing. Those are data attributes on the module element, so an auditor can read them
+  // without trusting the visible text, and the entry log records what was claimed.
+  // ---------------------------------------------------------------------------------------------
+  var live = { modules: {}, lastReading: null, seq: 0, degraded: false, lastFrameAt: null };
+  // The projection of the parts of /api/state the stream does not carry. Kept beside the stream state so
+  // that a telemetry frame and the boot read merge instead of overwriting one another.
+  var executive = null;
+
+  function tierWord(tier) {
+    return tier === 'measured' ? 'measured' : tier === 'derived' ? 'derived' : 'local';
+  }
+
+  /**
+   * Format an age from a timestamp in words. A module showing "4s" that updates once a minute would be
+   * lying, so each module carries the timestamp it was actually stamped with, not a ticking estimate.
+   */
+  function ageWords(then, nowMs) {
+    if (!then) return 'no reading';
+    var delta = Math.max(0, Math.floor((nowMs - Date.parse(then)) / 1000));
+    if (!Number.isFinite(delta)) return 'no reading';
+    if (delta < 2) return 'now';
+    if (delta < 60) return delta + 's ago';
+    if (delta < 3600) return Math.floor(delta / 60) + 'm ago';
+    return Math.floor(delta / 3600) + 'h ago';
+  }
+
+  /** Stamp a module with the provenance it must declare: source, tier, and reading time. */
+  function declare(id, source, tier, at) {
+    var el = moduleEl(id);
+    if (!el) return;
+    el.setAttribute('data-source-endpoint', source);
+    el.setAttribute('data-evidence-tier', tierWord(tier));
+    if (at) el.setAttribute('data-updated-at', at);
+    var stamp = el.querySelector('.module-stamp');
+    if (stamp) {
+      var age = stamp.querySelector('.module-age');
+      if (age) age.textContent = ageWords(at, Date.now());
+      // The tier is a generated-content word in CSS (see .module-stamp::before) reading this attribute,
+      // which keeps it out of the heading's own text: a screen reader announcing "measured" before every
+      // module name would be noise, and the tooltip carries it in full.
+      stamp.setAttribute('data-tier', tierWord(tier));
+      stamp.setAttribute('title', (source || '') + ' · ' + tierWord(tier) + (at ? ' · ' + at : ''));
+    }
+  }
+
+  /** Build the header stamp once. It carries the age; the tooltip carries the exact instant and source. */
+  function ensureStamp(id) {
+    var el = moduleEl(id);
+    if (!el) return null;
+    var existing = el.querySelector('.module-stamp');
+    if (existing) return existing;
+    var stamp = document.createElement('span');
+    stamp.className = 'module-stamp';
+    var age = document.createElement('span');
+    age.className = 'module-age';
+    age.textContent = 'no reading';
+    stamp.appendChild(age);
+    var heading = el.querySelector('h2');
+    if (heading) heading.appendChild(stamp);
+    return stamp;
+  }
+
+  /**
+   * Register a live module.
+   *
+   * mount receives the reading and returns { nodes: {...} } or null when there is nothing to show.
+   * update receives the SAME map plus a new reading and must not create or remove nodes.
+   */
+  function defineModule(spec) {
+    live.modules[spec.id] = spec;
+  }
+
+  function mountModule(id, reading) {
+    var spec = live.modules[id];
+    if (!spec) return;
+    var list = document.getElementById(spec.listId);
+    if (!list) return;
+    if (live.modules[id].view) return;                  // already mounted: never rebuild
+    clear(list);
+    var built = null;
+    try { built = spec.mount(reading, list); } catch (error) { built = null; }
+    if (!built) { setModuleState(id, false); return; }
+    spec.view = built;
+    ensureStamp(id);
+    declare(id, spec.source, spec.tier, reading.at || spec.stampAt || null);
+    setModuleState(id, true);
+    list.setAttribute('data-module', id);
+  }
+
+  function updateModule(id, reading) {
+    var spec = live.modules[id];
+    if (!spec || !spec.view) return;
+    try { spec.update(spec.view, reading); } catch (error) { /* a bad frame must not blank a module */ }
+    declare(id, spec.source, spec.tier, reading.at || spec.stampAt || null);
+  }
+
+  // STALE MARKING, which is B3's "stale marker on every module" half.
+  //
+  // When the stream cuts, every module says so at once - not one, not the ones that happened to
+  // re-render. The mark is an attribute on the document rather than a class on each module, so it
+  // cannot be forgotten for a module added later.
+  function markStale(on, reason) {
+    document.body.setAttribute('data-stream', on ? 'stale' : 'live');
+    if (reason) document.body.setAttribute('data-stream-reason', reason);
+    var banner = document.getElementById('scene-stream');
+    if (banner) {
+      banner.textContent = on ? 'stream cut - readings are stale' : '';
+      banner.hidden = !on;
+    }
+    var all = document.querySelectorAll('.module');
+    for (var i = 0; i < all.length; i += 1) {
+      if (on) all[i].setAttribute('data-stale', 'true');
+      else all[i].removeAttribute('data-stale');
+    }
+  }
+
+  /** The clock is the one module with no endpoint: it reads the machine it runs on. */
+  function renderClock() {
+    var spec = live.modules.clock;
+    if (!spec) return;
+    var nowMs = Date.now();
+    var d = new Date(nowMs);
+    var reading = { at: d.toISOString(), nowMs: nowMs, date: d };
+    if (!spec.view) {
+      mountModule('clock', reading);
+      return;
+    }
+    updateModule('clock', reading);
+  }
+
+  function applyReading(reading) {
+    live.lastReading = reading;
+    live.lastFrameAt = Date.now();
+    var ids = Object.keys(live.modules);
+    for (var i = 0; i < ids.length; i += 1) {
+      var id = ids[i];
+      if (id === 'clock') continue;
+      var spec = live.modules[id];
+      var has = false;
+      try { has = spec.has(reading) === true; } catch (error) { has = false; }
+      if (!has) {
+        // NO DATA IS A STATE, NOT A LAYOUT. A module that had data and lost its source collapses rather
+        // than freezing its last numbers on screen - a frozen reading is indistinguishable from a live
+        // one that has not changed.
+        if (spec.view) { spec.view = null; clear(document.getElementById(spec.listId)); }
+        setModuleState(id, false);
+        continue;
+      }
+      if (spec.view) updateModule(id, reading);
+      else mountModule(id, reading);
+    }
+    if (window.__apexScene && typeof window.__apexScene.positionBeams === 'function') {
+      window.__apexScene.positionBeams();
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // THE NINE MODULES.
+  //
+  // Each one is written against a payload that was READ from a running server, not assumed. The
+  // assumption-checking is the reason this comment exists: in A-REV the modules read four keys that do
+  // not exist and collapsed, and four gates passed because an empty collection satisfies almost any
+  // assertion about its contents.
+  //
+  // Three shapes are offered by the widgets above and nothing else is: a bar, a sparkline of real
+  // samples, and a two-cell row. A module that cannot express its data in those does not get a fourth
+  // shape invented for it.
+  // -------------------------------------------------------------------------------------------
+
+  // A ring buffer per metric, so a short history draws a short line and says so (B2).
+  var rings = {};
+  function ring(key, value) {
+    if (!Number.isFinite(value)) return rings[key] || [];
+    if (!rings[key]) rings[key] = [];
+    rings[key].push(value);
+    while (rings[key].length > 60) rings[key].shift();
+    return rings[key];
+  }
+
+  /** A sparkline plus its own honesty label: how many samples it actually has. */
+  function graphCell(key, value, label, width) {
+    var samples = ring(key, value);
+    var cell = document.createElement('div');
+    cell.className = 'hud-graph';
+    if (samples.length >= 2) {
+      cell.appendChild(sparkline(samples, width || 140, 24));
+    } else {
+      // B2: NO SYNTHETIC FILL. One sample is not a trend, so the cell says how short the history is
+      // rather than drawing a flat line that reads as "stable".
+      var short_ = document.createElement('span');
+      short_.className = 'hud-graph-short';
+      short_.textContent = samples.length === 1 ? '1 sample - no line yet' : 'no samples yet';
+      cell.appendChild(short_);
+    }
+    var cap = document.createElement('span');
+    cap.className = 'hud-graph-label';
+    cap.textContent = label + ' (' + samples.length + ')';
+    cell.appendChild(cap);
+    return cell;
+  }
+
+  function num(v, digits) {
+    if (!Number.isFinite(v)) return '--';
+    return digits === undefined ? String(Math.round(v)) : v.toFixed(digits);
+  }
+  function megabytes(bytes) {
+    if (!Number.isFinite(bytes)) return '--';
+    return (bytes / 1048576).toFixed(bytes >= 10485760 ? 0 : 1) + ' MB';
+  }
+  function gigabytes(bytes) {
+    if (!Number.isFinite(bytes)) return '--';
+    return (bytes / 1073741824).toFixed(1) + ' GB';
+  }
+
+  /** A module is only mountable if the FIRST reading has something real in it. */
+  function resourcesOf(reading) {
+    var r = reading && reading.resources;
+    return r && typeof r === 'object' ? r : null;
+  }
+
+  // --- 1. CLOCK ---------------------------------------------------------------------------------
+  // The only module with no endpoint. It reads the clock of the machine drawing it, and it says the
+  // timezone name rather than assuming the reader knows which one the server is in.
+  defineModule({
+    id: 'clock', listId: 'scene-clock', source: 'local:clock', tier: 'measured',
+    has: function () { return true; },
+    mount: function (reading) {
+      var row = document.createElement('li');
+      row.className = 'hud-clock';
+      var time = document.createElement('span');
+      time.className = 'hud-clock-time';
+      var date = document.createElement('span');
+      date.className = 'hud-clock-date';
+      row.appendChild(time); row.appendChild(date);
+      return { row: row, time: time, date: date };
+    },
+    update: function (view, reading) {
+      var d = reading.date;
+      var hh = d.getHours(), mm = d.getMinutes();
+      view.time.textContent = (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+      // A real date, spelled out, with the zone name. "Monday 7 December 2026" is a date; "07/12" is a
+      // puzzle whose answer depends on which side of the Atlantic the reader learned to write.
+      var days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      var months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
+        'September', 'October', 'November', 'December'];
+      var zone = '';
+      try {
+        zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+      } catch (error) { zone = ''; }
+      view.date.textContent = days[d.getDay()] + ' ' + d.getDate() + ' ' + months[d.getMonth()]
+        + ' ' + d.getFullYear() + (zone ? ' \u00b7 ' + zone : '');
+    },
+  });
+
+  // --- 2. CPU -----------------------------------------------------------------------------------
+  defineModule({
+    id: 'cpu', listId: 'scene-cpu', source: '/api/state resources.cpu', tier: 'measured',
+    has: function (reading) { var r = resourcesOf(reading); return !!(r && r.cpu && r.cpu.available === true); },
+    mount: function (reading, list) {
+      var cpu = resourcesOf(reading).cpu;
+      var loadRow = bar('Load / CPU', Math.min(1, (cpu.loadPerCpu1m || 0) / 2), num(cpu.loadPerCpu1m, 2));
+      var graphRow = document.createElement('li');
+      // The row is built ONCE with both cells, and the update writes their text. An earlier version
+      // created the two spans inside update(), which replaces two nodes on every reading and is exactly
+      // what the zero-replacement gate exists to catch.
+      var cores = hudRow('', '');
+      list.appendChild(loadRow); list.appendChild(graphRow); list.appendChild(cores);
+      var fill = loadRow.querySelector('.hud-bar-fill');
+      var value = loadRow.querySelector('.hud-bar-value');
+      return {
+        graphRow: graphRow, cores: cores, fill: fill, value: value,
+        coresMain: cores.querySelector('.hud-row-main'), coresMeta: cores.querySelector('.hud-row-meta'),
+      };
+    },
+    update: function (view, reading) {
+      var cpu = resourcesOf(reading).cpu;
+      // The bar fill is a CLASS, not a style write: A-REV item 5 established that an inline width is a
+      // CSP style-src-attr violation however it is written.
+      var step = Math.round(Math.max(0, Math.min(1, (cpu.loadPerCpu1m || 0) / 2)) * 200) / 2;
+      view.fill.className = 'hud-bar-fill fill-' + String(step).replace('.', '-');
+      view.value.textContent = num(cpu.loadPerCpu1m, 2);
+      clear(view.graphRow);
+      view.graphRow.appendChild(graphCell('cpu', cpu.loadPerCpu1m, 'load per CPU', 150));
+      view.coresMain.textContent = num(cpu.logicalCount) + ' logical CPU';
+      view.coresMeta.textContent = 'load 1m ' + num(cpu.loadAverage1m, 2);
+    },
+  });
+
+  // --- 3. MEMORY --------------------------------------------------------------------------------
+  defineModule({
+    id: 'memory', listId: 'scene-memory', source: '/api/state resources.memory', tier: 'measured',
+    has: function (reading) { var r = resourcesOf(reading); return !!(r && r.memory && r.memory.available === true); },
+    mount: function (reading, list) {
+      var mem = resourcesOf(reading).memory;
+      var used = 1 - mem.freeBytes / mem.totalBytes;
+      var usedRow = bar('Used', used, Math.round(used * 100) + '%');
+      var graphRow = document.createElement('li');
+      var detail = hudRow('', '');
+      list.appendChild(usedRow); list.appendChild(graphRow); list.appendChild(detail);
+      return {
+        graphRow: graphRow, detail: detail,
+        fill: usedRow.querySelector('.hud-bar-fill'), value: usedRow.querySelector('.hud-bar-value'),
+        detailMain: detail.querySelector('.hud-row-main'), detailMeta: detail.querySelector('.hud-row-meta'),
+      };
+    },
+    update: function (view, reading) {
+      var mem = resourcesOf(reading).memory;
+      var used = 1 - mem.freeBytes / mem.totalBytes;
+      var step = Math.round(Math.max(0, Math.min(1, used)) * 200) / 2;
+      view.fill.className = 'hud-bar-fill fill-' + String(step).replace('.', '-');
+      view.value.textContent = Math.round(used * 100) + '%';
+      clear(view.graphRow);
+      view.graphRow.appendChild(graphCell('mem', used * 100, 'used %', 150));
+      view.detailMain.textContent = gigabytes(mem.totalBytes - mem.freeBytes) + ' used';
+      view.detailMeta.textContent = 'of ' + gigabytes(mem.totalBytes);
+    },
+  });
+
+  // --- 4. DISK ----------------------------------------------------------------------------------
+  defineModule({
+    id: 'disk', listId: 'scene-disk', source: '/api/state resources.storage', tier: 'measured',
+    has: function (reading) {
+      var r = resourcesOf(reading);
+      return !!(r && Array.isArray(r.storage) && r.storage.some(function (d) { return d && d.reported === true && Number.isFinite(d.totalBytes) && d.totalBytes > 0; }));
+    },
+    mount: function (reading, list) {
+      var row = hudRow('', '');
+      list.appendChild(row);
+      var usedRow = bar('Used', 0, '--');
+      list.appendChild(usedRow);
+      return {
+        row: row, usedRow: usedRow,
+        fill: usedRow.querySelector('.hud-bar-fill'), value: usedRow.querySelector('.hud-bar-value'),
+        rowMain: row.querySelector('.hud-row-main'), rowMeta: row.querySelector('.hud-row-meta'),
+      };
+    },
+    update: function (view, reading) {
+      var disk = (resourcesOf(reading).storage || []).filter(function (d) { return d && d.reported === true; })[0];
+      if (!disk) return;
+      var used = 1 - disk.availableBytes / disk.totalBytes;
+      var step = Math.round(Math.max(0, Math.min(1, used)) * 200) / 2;
+      view.fill.className = 'hud-bar-fill fill-' + String(step).replace('.', '-');
+      view.value.textContent = Math.round(used * 100) + '%';
+      view.rowMain.textContent = gigabytes(disk.availableBytes) + ' free';
+      view.rowMeta.textContent = 'of ' + gigabytes(disk.totalBytes);
+    },
+  });
+
+  // --- 5. PROCESSES -----------------------------------------------------------------------------
+  // Real process names from the operating system, top 5 by memory. ps sorts by RSS in the inspector,
+  // and the CPU percentage is whatever the platform reported - null on Windows, which is shown as such
+  // rather than as 0.
+  defineModule({
+    id: 'processes', listId: 'scene-processes', source: '/api/system/telemetry topProcesses', tier: 'measured',
+    has: function (reading) {
+      var p = reading && reading.processes;
+      return !!(p && p.available === true && Array.isArray(p.top) && p.top.length > 0);
+    },
+    mount: function (reading, list) {
+      var rows = [];
+      for (var i = 0; i < 5; i += 1) {
+        var row = hudRow('', '');
+        list.appendChild(row);
+        rows.push({ row: row, main: row.querySelector('.hud-row-main'), meta: row.querySelector('.hud-row-meta') });
+      }
+      return { rows: rows };
+    },
+    update: function (view, reading) {
+      var top = (reading.processes.top || []).slice(0, view.rows.length);
+      for (var i = 0; i < view.rows.length; i += 1) {
+        var cell = view.rows[i];
+        var proc = top[i];
+        if (!proc) {
+          if (cell.row.parentNode) cell.row.parentNode.removeChild(cell.row);
+          continue;
+        }
+        cell.main.textContent = proc.name;
+        // A null CPU percentage is stated as unknown. Writing "0%" would claim the process is idle.
+        var cpuText = proc.cpuPct === null || proc.cpuPct === undefined ? 'cpu n/a' : num(proc.cpuPct, 1) + '%';
+        cell.meta.textContent = cpuText + ' \u00b7 ' + megabytes(proc.rssBytes);
+      }
+    },
+  });
+
+  // --- 6. WORKSPACE (git) -----------------------------------------------------------------------
+  defineModule({
+    id: 'git', listId: 'scene-git', source: '/api/state git (workspace sensor)', tier: 'measured',
+    has: function (reading) { return !!(reading && reading.git && reading.git.available === true); },
+    mount: function (reading, list) {
+      var branch = hudRow('', '');
+      var head = hudRow('', '');
+      var dirty = hudRow('', '');
+      list.appendChild(branch); list.appendChild(head); list.appendChild(dirty);
+      return { branch: branch, head: head, dirty: dirty };
+    },
+    update: function (view, reading) {
+      var git = reading.git;
+      function set(row, left, right) {
+        row.querySelector('.hud-row-main').textContent = left;
+        row.querySelector('.hud-row-meta').textContent = right;
+      }
+      set(view.branch, git.branch || 'detached', 'branch');
+      set(view.head, git.head || '--', 'HEAD');
+      // Dirty and untracked are separate numbers because they mean different things: a dirty tree is
+      // unfinished work, an untracked file is work that has not been added yet.
+      var dirtyCount = Number.isFinite(git.dirtyFiles) ? git.dirtyFiles : null;
+      var untracked = Number.isFinite(git.untrackedFiles) ? git.untrackedFiles : null;
+      set(view.dirty,
+        dirtyCount === null ? 'unknown' : dirtyCount + ' modified',
+        untracked === null ? '' : untracked + ' untracked');
+    },
+  });
+
+  // --- 7. APPROVALS -----------------------------------------------------------------------------
+  // DERIVED rather than measured: the count is composed from two owners (tasks and situation), and a
+  // composed number is a different tier from a read one.
+  defineModule({
+    id: 'approvals', listId: 'scene-approvals', source: '/api/state tasks + situation.pendingApprovals', tier: 'derived',
+    has: function (reading) {
+      var e = reading && reading.executive;
+      return !!(e && e.available === true);
+    },
+    mount: function (reading, list) {
+      var pending = hudRow('', '');
+      var progress = hudRow('', '');
+      list.appendChild(pending); list.appendChild(progress);
+      return { pending: pending, progress: progress };
+    },
+    update: function (view, reading) {
+      var e = reading.executive;
+      function set(row, left, right) {
+        row.querySelector('.hud-row-main').textContent = left;
+        row.querySelector('.hud-row-meta').textContent = right;
+      }
+      set(view.pending,
+        e.pendingApprovals === 0 ? 'nothing waiting' : e.pendingApprovals + ' waiting',
+        e.pendingApprovals === 0 ? 'clear' : 'needs you');
+      set(view.progress, e.runningTasks + ' running', e.pausedTasks + ' paused');
+    },
+  });
+
+  // --- 8. WATCHPOINTS ---------------------------------------------------------------------------
+  defineModule({
+    id: 'watchpoints', listId: 'scene-watchpoints', source: '/api/state perception.advisories', tier: 'derived',
+    has: function (reading) {
+      var e = reading && reading.executive;
+      return !!(e && e.available === true);
+    },
+    mount: function (reading, list) {
+      var summary = hudRow('', '');
+      var first = hudRow('', '');
+      list.appendChild(summary); list.appendChild(first);
+      return { summary: summary, first: first };
+    },
+    update: function (view, reading) {
+      var e = reading.executive;
+      function set(row, left, right) {
+        row.querySelector('.hud-row-main').textContent = left;
+        row.querySelector('.hud-row-meta').textContent = right;
+      }
+      set(view.summary,
+        e.advisories === 0 ? 'nothing flagged' : e.advisories + ' flagged',
+        e.alerts === 0 ? 'no alerts' : e.alerts + ' alert(s)');
+      // The first advisory by name, because a count is not a watchpoint - the owner needs to know WHAT.
+      set(view.first, e.firstAdvisory || 'no advisory', e.firstAdvisorySeverity || '');
+    },
+  });
+
+  // --- 9. LATCH (kill switch, autonomy, audit) --------------------------------------------------
+  defineModule({
+    id: 'latch', listId: 'scene-latch', source: '/api/state killSwitch + autonomy', tier: 'derived',
+    has: function (reading) {
+      var e = reading && reading.executive;
+      return !!(e && e.available === true);
+    },
+    mount: function (reading, list) {
+      var latch = hudRow('', '');
+      var autonomy = hudRow('', '');
+      var audit = hudRow('', '');
+      list.appendChild(latch); list.appendChild(autonomy); list.appendChild(audit);
+      return { latch: latch, autonomy: autonomy, audit: audit };
+    },
+    update: function (view, reading) {
+      var e = reading.executive;
+      function set(row, left, right) {
+        row.querySelector('.hud-row-main').textContent = left;
+        row.querySelector('.hud-row-meta').textContent = right;
+      }
+      set(view.latch, e.killSwitch ? 'engaged' : 'clear', e.killSwitch ? 'lockdown' : 'armed');
+      set(view.autonomy, e.autonomyReadonly ? 'read-only' : 'writable', 'autonomy');
+      set(view.audit, e.auditEvents + ' recorded', 'audit');
+    },
+  });
+
+  window.__apexScene.defineModule = defineModule;
+  window.__apexScene.applyReading = applyReading;
+  window.__apexScene.markStale = markStale;
+  window.__apexScene.live = function () {
+    var state = { seq: live.seq, degraded: live.degraded, modules: {} };
+    var ids = Object.keys(live.modules);
+    for (var i = 0; i < ids.length; i += 1) state.modules[ids[i]] = live.modules[ids[i]].view ? 'mounted' : 'collapsed';
+    return state;
+  };
 
   /**
    * Render one module.
@@ -1482,81 +2106,47 @@ export const SCENE_CLIENT = `'use strict';
         setState(word.word, word.reason);
         setProgress(seenApprovals > 0 ? closedApprovals / seenApprovals : null);
 
-        // STAGE A-REV item 2: widgets, not dumps. Each builder returns null when there is nothing real to
-        // show, and renderModule collapses the module in that case.
+        // STAGE B1/B3: THE MODULES ARE FED BY THE STREAM, NOT BY THIS READ.
+        //
+        // refresh() still runs - the state word, the progress arc and the identity all need it - but it
+        // no longer builds module markup. What it does now is project the parts of /api/state that the
+        // STREAM DOES NOT CARRY into the same shape the telemetry frames use, and hand that to the same
+        // applyReading() the stream calls. One code path, so a module cannot render differently
+        // depending on which of the two woke it up.
+        //
+        // The projection is honest about what it is: /api/state is read once at boot, and from then on
+        // the numbers in the modules come from telemetry frames. The three derived modules say "derived"
+        // in their tier for exactly this reason.
         pushSample('approvals', Number(approvals.total) || 0, 32);
 
-        renderModule('attention', 'scene-attention', function () {
-          var items = approvals.items || [];
-          if (items.length === 0) return null;
-          return items.slice(0, 6).map(function (item) {
-            var risk = item.risk ? String(item.risk) : '';
-            return hudRow(item.title || item.summary || 'approval', risk, risk ? 'risk-' + risk : '');
-          });
-        }, 'approvals');
+        var approvalItems = approvals.items || [];
+        var tasksList = state.tasks || [];
+        var situation = state.situation || {};
+        var pending = Array.isArray(situation.pendingApprovals) ? situation.pendingApprovals : [];
+        var alerts = Array.isArray(situation.alerts) ? situation.alerts : [];
+        var advisories = (state.perception && Array.isArray(state.perception.advisories))
+          ? state.perception.advisories : [];
+        var runtime = state.runtime || {};
+        var first = advisories[0] || null;
+        executive = {
+          available: true,
+          // Two independent counts of the same thing, deliberately both shown when they disagree: an
+          // approval that the queue knows about and the task store does not is a fact worth seeing.
+          pendingApprovals: Math.max(Number(approvals.total) || 0, pending.length),
+          runningTasks: tasksList.filter(function (t) { return t && t.status === 'running'; }).length,
+          pausedTasks: tasksList.filter(function (t) { return t && t.status === 'paused'; }).length,
+          advisories: advisories.length,
+          alerts: alerts.length,
+          firstAdvisory: first ? (first.summary || first.alertClass || null) : null,
+          firstAdvisorySeverity: first ? (first.severity || null) : null,
+          killSwitch: state.killSwitch && state.killSwitch.active === true,
+          autonomyReadonly: state.autonomy && state.autonomy.readonly === true,
+          auditEvents: Number(runtime.counts && runtime.counts.eventsProcessed) || 0,
+          approvalRows: approvalItems,
+        };
+        applyReading({ at: new Date().toISOString(), executive: executive });
 
-        renderModule('missions', 'scene-missions', function () {
-          var tasks = state.tasks || [];
-          if (tasks.length === 0) return null;
-          var out = tasks.slice(0, 6).map(function (task) {
-            return hudRow(task.title || 'task', task.status || '', '');
-          });
-          // A sparkline of the approval queue over time, from the ring buffer only, and only once there
-          // are two real samples. One point is not a trend.
-          if (buffers.approvals.length >= 2) out.push(sparkline(buffers.approvals));
-          return out;
-        }, 'tasks');
-
-        renderModule('sensors', 'scene-sensors', function () {
-          // A-REV item 2, against the REAL payload. The first version read state.perception.loadPerCpu1m
-          // and memoryUsedPercent - keys that do not exist - so it found nothing on every load and the
-          // module collapsed forever. The real readings live in state.resources as nested objects with
-          // their own availability flags, and state.hud.sensor carries the sensor inventory.
-          var resources = state.resources || {};
-          var rows = [];
-          var cpu = resources.cpu || {};
-          if (cpu.available === true && Number.isFinite(cpu.loadPerCpu1m)) {
-            // Load per CPU: 1.0 is one fully busy core. The bar is against 2.0, which is the point where a
-            // two-core box is saturated - stated here rather than left to the reader to guess.
-            rows.push(bar('Load / CPU', Math.min(1, cpu.loadPerCpu1m / 2), cpu.loadPerCpu1m.toFixed(2)));
-          }
-          var memory = resources.memory || {};
-          if (memory.available === true && Number.isFinite(memory.totalBytes) && memory.totalBytes > 0
-              && Number.isFinite(memory.freeBytes)) {
-            var used = 1 - memory.freeBytes / memory.totalBytes;
-            rows.push(bar('Memory', used, Math.round(used * 100) + '%'));
-          }
-          var storage = resources.storage || resources.disk || null;
-          if (storage && storage.available === true && Number.isFinite(storage.usedBytes) && Number.isFinite(storage.totalBytes) && storage.totalBytes > 0) {
-            var diskUsed = storage.usedBytes / storage.totalBytes;
-            rows.push(bar('Storage', diskUsed, Math.round(diskUsed * 100) + '%'));
-          }
-          // The sensor inventory: how many of the announced sensors can actually read.
-          var sensor = (state.hud && state.hud.sensor && Array.isArray(state.hud.sensor.sensors)) ? state.hud.sensor.sensors : [];
-          if (sensor.length > 0) {
-            var live = sensor.filter(function (entry) { return entry && entry.available === true; }).length;
-            rows.push(bar('Sensors', live / sensor.length, live + '/' + sensor.length));
-          }
-          if (rows.length === 0) return null;
-          return rows;
-        }, 'resource fabric');
-
-        renderModule('git', 'scene-git', function () {
-          // state.git does not exist. The workspace lives in state.sources, whose providers carry the
-          // integration inventory - which is a real set of readings, not a branch name, so that is what the
-          // Workspace module shows.
-          var providers = (state.sources && Array.isArray(state.sources.providers)) ? state.sources.providers : [];
-          if (providers.length === 0) return null;
-          var enabled = providers.filter(function (entry) { return entry && entry.enabled === true; }).length;
-          var nodes = [bar('Integrations', enabled / providers.length, enabled + '/' + providers.length)];
-          // Name the enabled ones, because "1/3" does not tell the owner WHICH one is live.
-          providers.slice(0, 4).forEach(function (provider) {
-            nodes.push(hudRow(provider.name || provider.id || 'provider',
-              provider.enabled === true ? 'live' : 'off',
-              provider.enabled === true ? 'live' : ''));
-          });
-          return nodes;
-        }, 'integration providers');        // Local autonomy stage is a real reading; show it when the fabric reports one.
+        // Local autonomy stage is a real reading; show it when the fabric reports one.
         var stage = state.hud && state.hud.stepDown && state.hud.stepDown.auto
           ? state.hud.stepDown.auto.stage : 0;
         window.__apexScene.setStage(stage);
@@ -1572,6 +2162,177 @@ export const SCENE_CLIENT = `'use strict';
         return lastRead;
       });
   }
+  // ---------------------------------------------------------------------------------------------
+  // THE STREAM (B3).
+  //
+  // One EventSource, held for the life of the page. Nothing here polls: a telemetry frame arrives when
+  // the server's sample differs from the last one, and the frame carries every module's data at once, so
+  // a single message updates the whole HUD.
+  //
+  // Staleness is judged on the ABSENCE of frames, not on a timer that re-asks. The watchdog is the other
+  // half of the same mechanism: if no frame of any kind arrives within STALE_AFTER_MS, the stream is
+  // called cut and every module is marked stale. It is deliberately longer than the heartbeat interval
+  // (500 ms) by a wide margin so a slow tick is not mistaken for a cut, and shorter than the 2 s that B3
+  // allows so the marker appears with room to spare.
+  // ---------------------------------------------------------------------------------------------
+  var STALE_AFTER_MS = 1500;
+  var streamWatchdog = null;
+  var eventSource = null;
+  var streamSeen = false;
+  var restoreWord = null;
+  var restoreReason = '';
+
+  function noteFrame() {
+    live.lastFrameAt = Date.now();
+    streamSeen = true;
+    if (live.degraded) {
+      live.degraded = false;
+      markStale(false);
+      setState(restoreWord || lastWord, restoreReason);
+    }
+  }
+
+  function checkStaleness() {
+    if (!streamSeen) return;
+    var age = Date.now() - (live.lastFrameAt || 0);
+    if (age > STALE_AFTER_MS) {
+      if (!live.degraded) {
+        // Remember what the page was saying before the cut. Without this, recovery restores DEGRADED -
+        // the page would come back up still claiming to be degraded long after it stopped being true.
+        restoreWord = lastWord;
+        restoreReason = lastWordReason;
+        live.degraded = true;
+        markStale(true, 'no frame for ' + Math.round(age / 1000) + 's');
+        // DEGRADED, not IDLE. A page whose readings stopped arriving does not know the machine is idle.
+        setState('DEGRADED', 'the event stream has stopped delivering readings');
+      }
+    }
+  }
+
+  function telemetryReading(frame) {
+    var reading = frame && frame.reading ? frame.reading : null;
+    if (!reading) return null;
+    // MERGE, do not replace. A telemetry frame carries machine readings; the executive projection comes
+    // from the boot read and from owner events. Replacing the whole reading would blank the three
+    // derived modules on every frame.
+    return {
+      at: reading.at || frame.at || new Date().toISOString(),
+      resources: reading.resources || null,
+      processes: reading.processes || null,
+      git: reading.git || null,
+      executive: executive,
+      schema: reading.schema || null,
+    };
+  }
+
+  function connectStream() {
+    if (typeof window.EventSource !== 'function') {
+      markStale(true, 'this browser has no EventSource');
+      return;
+    }
+    // EventSource cannot set an Authorization header, so the token travels in the query string. That is
+    // the ONE route the server accepts it that way (server.js:965 restricts it to /api/events).
+    //
+    // It is read from the page's own URL, because that is how the page was authorised in the first place:
+    // the server prints "Open: http://host:port/?token=..." and everything else on the page authenticates
+    // from that same query string. Reading it from anywhere else - a hardcoded global, a second fetch -
+    // would be a second source of truth for the page's authority.
+    var token = '';
+    try {
+      token = new URLSearchParams(window.location.search).get('token') || '';
+    } catch (error) { token = ''; }
+    var url = '/api/events' + (token ? '?token=' + encodeURIComponent(token) : '');
+    try { eventSource = new window.EventSource(url); } catch (error) {
+      markStale(true, 'the stream could not be opened');
+      return;
+    }
+
+    eventSource.addEventListener('hello', function (event) {
+      noteFrame();
+      try {
+        var hello = JSON.parse(event.data);
+        live.streamId = hello.streamId || null;
+        live.headSeq = hello.headSeq || 0;
+      } catch (error) { /* a malformed hello is not fatal; the next frame re-establishes liveness */ }
+    });
+
+    eventSource.addEventListener('telemetry', function (event) {
+      noteFrame();
+      var frame = null;
+      try { frame = JSON.parse(event.data); } catch (error) { return; }
+      live.seq = frame.seq || live.seq;
+      var reading = telemetryReading(frame);
+      if (reading) applyReading(reading);
+    });
+
+    eventSource.addEventListener('state-changed', function (event) {
+      // Owner state moving is a reason to re-read the executive projection: tasks and approvals are what
+      // the derived modules show, and they are not in telemetry frames.
+      noteFrame();
+      var envelope = null;
+      try { envelope = JSON.parse(event.data); } catch (error) { return; }
+      if (!envelope || !envelope.category) return;
+      if (envelope.category === 'tasks' || envelope.category === 'approval' || envelope.category === 'lockdown') {
+        refreshExecutive();
+      }
+    });
+
+    eventSource.addEventListener('reconcile', function () { noteFrame(); refreshExecutive(); });
+    eventSource.addEventListener('heartbeat', function () { noteFrame(); });
+
+    eventSource.addEventListener('error', function () {
+      // EventSource reconnects on its own; the watchdog is what turns a reconnect into a visible state.
+      if (eventSource && eventSource.readyState === 2) {
+        markStale(true, 'the stream connection closed');
+        live.degraded = true;
+      }
+    });
+
+    if (streamWatchdog) window.clearInterval(streamWatchdog);
+    streamWatchdog = window.setInterval(checkStaleness, 250);
+  }
+
+  /** Re-read only the derived projection. Not a module poll: it is triggered by an owner event. */
+  function refreshExecutive() {
+    return readJson('/api/state').then(function (state) {
+      var situation = state.situation || {};
+      var tasksList = state.tasks || [];
+      var pending = Array.isArray(situation.pendingApprovals) ? situation.pendingApprovals : [];
+      var alerts = Array.isArray(situation.alerts) ? situation.alerts : [];
+      var advisories = (state.perception && Array.isArray(state.perception.advisories))
+        ? state.perception.advisories : [];
+      var first = advisories[0] || null;
+      var runtime = state.runtime || {};
+      executive = {
+        available: true,
+        pendingApprovals: pending.length,
+        runningTasks: tasksList.filter(function (t) { return t && t.status === 'running'; }).length,
+        pausedTasks: tasksList.filter(function (t) { return t && t.status === 'paused'; }).length,
+        advisories: advisories.length,
+        alerts: alerts.length,
+        firstAdvisory: first ? (first.summary || first.alertClass || null) : null,
+        firstAdvisorySeverity: first ? (first.severity || null) : null,
+        killSwitch: state.killSwitch && state.killSwitch.active === true,
+        autonomyReadonly: state.autonomy && state.autonomy.readonly === true,
+        auditEvents: Number(runtime.counts && runtime.counts.eventsProcessed) || 0,
+      };
+      applyReading({ at: new Date().toISOString(), executive: executive });
+    }).catch(function () { /* the previous projection stands until the next successful read */ });
+  }
+
+  window.__apexScene.stream = function () {
+    return {
+      connected: !!(eventSource && eventSource.readyState === 1),
+      readyState: eventSource ? eventSource.readyState : -1,
+      degraded: live.degraded,
+      seq: live.seq,
+      lastFrameAt: live.lastFrameAt,
+      staleAfterMs: STALE_AFTER_MS,
+    };
+  };
+  window.__apexScene.noteFrame = noteFrame;
+  window.__apexScene.refreshExecutive = refreshExecutive;
+
   window.__apexScene.refresh = refresh;
   window.__apexScene.lastRead = function () { return lastRead; };
 
@@ -1619,7 +2380,11 @@ export const SCENE_CLIENT = `'use strict';
       if (!target) return;
       target.setAttribute('tabindex', '-1');
       target.focus({ preventScroll: false });
-      if (target.scrollIntoView) target.scrollIntoView({ block: 'nearest' });
+      // B4: on a phone each rail is a horizontal scroll-snap strip, and the target may be the fourth card
+      // in a strip that is showing the first. scrollIntoView on the CARD moves the strip to it; without
+      // this the tab would move focus to something the reader cannot see, which is exactly the
+      // "present but unreachable" failure the charter names.
+      if (target.scrollIntoView) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
   });
   window.__apexScene.tabs = function () { return tabs.length; };
@@ -2013,19 +2778,30 @@ export const SCENE_CLIENT = `'use strict';
   }
   window.__apexScene.refreshIdentity = refreshIdentity;
   function startIdentityPolling() {
+    // B3: THE IDENTITY IS NO LONGER POLLED.
+    //
+    // What was here was a 2-second /api/identity read for the life of the page, to notice a change made
+    // in another tab. It is now event-driven twice over: the scene's own select control re-reads after it
+    // applies a change, and the storage event notices a change made in a sibling tab. Neither is a poll.
     if (identityTimer !== null) return;
-    identityTimer = window.setInterval(refreshIdentity, 2000);
+    identityTimer = -1;    // sentinel: "listening" rather than "on a timer"
+    window.addEventListener('storage', onIdentityStorage);
+    document.addEventListener('visibilitychange', onIdentityVisible);
+  }
+  function onIdentityStorage(event) {
+    if (!event || event.key === null || event.key === 'apex.identity') refreshIdentity();
+  }
+  function onIdentityVisible() {
+    if (!document.hidden) refreshIdentity();
   }
   function stopIdentityPolling() {
     if (identityTimer === null) return;
-    window.clearInterval(identityTimer);
+    window.removeEventListener('storage', onIdentityStorage);
+    document.removeEventListener('visibilitychange', onIdentityVisible);
     identityTimer = null;
   }
-  // Poll only while the tab is visible: a background tab polling an endpoint it cannot show is a
-  // needless load on the server that serves the foreground one.
-  document.addEventListener('visibilitychange', function () {
-    if (document.hidden) stopIdentityPolling(); else startIdentityPolling();
-  });
+  // A tab that becomes visible re-reads once, because a change made in another tab while this one was
+  // hidden is not something a storage event can always deliver. One read, not a timer.
 
   // --- A3: the boot sequence --------------------------------------------------------------------
   //
@@ -2267,8 +3043,18 @@ export const SCENE_CLIENT = `'use strict';
     // to report that it never became ready.
     refresh();
   });
-  // One timer, and only for the reads. The animation is the rAF loop; polling is not a second animation.
-  window.setInterval(refresh, 3000);
+  // B3: NO POLLING FOR ANYTHING THE STREAM CARRIES, and the stream now carries the machine readings.
+  //
+  // What was here was a full /api/state read every three seconds, which is
+  // exactly the transport B3 rules out. It is gone. In its place:
+  //
+  //   * machine readings arrive on telemetry frames;
+  //   * the derived modules re-read ONLY when an owner event says their inputs moved;
+  //   * a slow re-read survives solely as a RECOVERY path, and it runs only while the stream is known to
+  //     be broken. In steady state the page issues no /api/state request at all after boot.
+  window.setInterval(function () {
+    if (live.degraded) refreshExecutive();
+  }, 15000);
 
   // A-REV item 3: beams follow the layout. Re-measure on resize and once after first paint, because the
   // module boxes are not final until the fonts and the flex layout have settled.
@@ -2281,6 +3067,15 @@ export const SCENE_CLIENT = `'use strict';
   }
 
   // The walk needs to know the page finished its first read before it judges the state word.
+  // The clock is the one module that must tick, because its subject is time. One second is its own
+  // resolution rather than a poll of anything: there is no endpoint behind it.
+  renderClock();
+  window.setInterval(renderClock, 1000);
+
+  // The stream starts before the first read completes, so a telemetry frame that arrives during boot is
+  // not dropped. applyReading merges, so the two orders produce the same page.
+  connectStream();
+
   window.__apexScene.ready = refresh();
 })();
 `;

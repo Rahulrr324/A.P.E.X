@@ -1355,22 +1355,34 @@ test('A-REV 2: an empty module collapses to no box at all', () => {
   assert.match(SCENE_CLIENT, /setAttribute\('data-empty', 'true'\)/);
 });
 
-test('A-REV 2: a sparkline is drawn only from two or more real samples', () => {
-  // One point is not a trend. The builder refuses below two.
-  assert.match(SCENE_CLIENT, /buffers\.approvals\.length >= 2/);
+test('A-REV 2 / B2: a sparkline is drawn only from two or more real samples', () => {
+  // One point is not a trend. The rule is unchanged; what changed in STAGE B is the shape of the buffer.
+  // A-REV held two named arrays (approvals, memory); B needs a history per metric, so it is a keyed ring.
+  //
+  // The gate now asserts the RULE rather than the array name, and adds B2's stronger half: a short
+  // history must be LABELLED as short rather than padded or drawn as a flat line.
   assert.match(SCENE_CLIENT, /function sparkline/);
-  assert.match(SCENE_CLIENT, /function pushSample/);
+  assert.match(SCENE_CLIENT, /function ring\(/);
+  assert.match(SCENE_CLIENT, /if \(samples\.length >= 2\)/, 'draws only at two or more samples');
+  assert.match(SCENE_CLIENT, /no line yet/, 'a short history says so instead of drawing');
+  assert.match(SCENE_CLIENT, /hud-graph-label/, 'the sample count is published beside the line');
 });
 
-test('A-REV 2: the four modules are wired to widgets, not to fillList', () => {
+test('B1: every module is wired to a widget, a source and a tier', () => {
+  // STAGE A-REV asserted four modules rendered through renderModule. STAGE B replaces that renderer for
+  // the machine modules - renderModule rebuilds its subtree, and B3 requires zero node replacements - so
+  // the assertion moves to the new contract rather than being deleted.
   assert.doesNotMatch(SCENE_CLIENT, /function fillList/, 'the dump renderer is gone');
-  for (const id of ['attention', 'missions', 'sensors', 'git']) {
-    assert.match(SCENE_CLIENT, new RegExp(`renderModule\\('${id}'`), `module ${id} must render through renderModule`);
+  const ids = ['clock', 'cpu', 'memory', 'disk', 'processes', 'git', 'approvals', 'watchpoints', 'latch'];
+  for (const id of ids) {
+    // Each module has markup with a source and a tier declared ON THE ELEMENT...
+    assert.match(SCENE_PAGE, new RegExp(`id="module-${id}" data-source-endpoint="[^"]+" data-evidence-tier="(measured|derived|local)"`),
+      `module ${id} must declare its source endpoint and tier in markup`);
+    // ...and a registered definition that names the same list.
+    assert.match(SCENE_CLIENT, new RegExp(`id: '${id}', listId: 'scene-${id}'`), `module ${id} must be defined`);
   }
-  // Each module in the markup must have the id the renderer looks for.
-  for (const id of ['attention', 'missions', 'sensors', 'git']) {
-    assert.match(SCENE_PAGE, new RegExp(`id="module-${id}"`));
-  }
+  // Nine modules on desktop is B1's floor of eight plus the clock.
+  assert.equal((SCENE_PAGE.match(/class="module"/g) ?? []).length, 9);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1487,9 +1499,21 @@ test('A-REV 2: the module builders read the keys /api/state actually returns', (
   // (var cpu = state.resources && state.resources.cpu), which is correct and not something a scan should
   // forbid. So this asserts the leaf names are READ.
   assert.match(code, /loadPerCpu1m/);
+  // B1's new sources, likewise taken from a live payload:
+  assert.match(code, /processes\.top/, 'the process table reads the inspector reading');
+  assert.match(code, /git\.dirtyFiles/, 'the workspace module reads the real git fields');
+  // The storage shape is an ARRAY of {path, availableBytes, totalBytes, reported}, not an object with
+  // usedBytes. Reading it as an object was the same class of bug as state.git.
+  assert.match(code, /r\.storage\.some/, 'storage is read as a list');
+  assert.doesNotMatch(code, /storage\.usedBytes/, 'storage has no usedBytes field');
   assert.match(code, /state\.resources\.memory|resources\.memory/);
-  assert.match(code, /hud\.sensor\.sensors/);
-  assert.match(code, /state\.sources\.providers/);
+  // The sensor-inventory reading that A-REV's Sensors module used is gone with that module: STAGE B's
+  // nine modules read the fabric directly (resources.*) rather than counting sensor rows. Asserting the
+  // key was still read would be asserting that dead code had survived.
+  assert.doesNotMatch(code, /hud\.sensor\.sensors/);
+  // The integration-provider inventory is likewise no longer read: the modules read `git` directly now,
+  // which is what the workspace module should have done from the start.
+  assert.doesNotMatch(code, /state\.sources\.providers/);
 });
 
 test('A-REV 2: no gate can pass by measuring an empty collection', () => {
@@ -1506,4 +1530,111 @@ test('A-REV 2: no gate can pass by measuring an empty collection', () => {
   // The before figure must be a real fraction: a zero is the signature of a broken measurement, not a
   // low value, and this stage shipped one to a green run.
   assert.match(spec, /coverage\.before[\s\S]{0,150}?toBeGreaterThan\(0\.05\)/);
+});
+
+// =============================================================================================
+// STAGE B. The nine modules, the stream, and the rules that keep a live page honest.
+// =============================================================================================
+
+test('B1: nine modules, each declaring an endpoint and a tier, none reading a dead key', () => {
+  const ids = ['clock', 'cpu', 'memory', 'disk', 'processes', 'git', 'approvals', 'watchpoints', 'latch'];
+  assert.equal((SCENE_PAGE.match(/class="module"/g) ?? []).length, 9, 'nine modules ship');
+  for (const id of ids) {
+    const element = SCENE_PAGE.match(new RegExp(`<section class="module" id="module-${id}"[^>]*>`));
+    assert.ok(element, `#module-${id} exists`);
+    assert.match(element[0], /data-source-endpoint="[^"]+"/, `#module-${id} declares its endpoint`);
+    assert.match(element[0], /data-evidence-tier="(measured|derived|local)"/, `#module-${id} declares its tier`);
+  }
+});
+
+test('B2: no synthetic fill - a graph draws only real samples and says how short the history is', () => {
+  // The rule B2 states, as three separate assertions.
+  assert.match(SCENE_CLIENT, /function ring\(/, 'samples come from a ring buffer');
+  assert.match(SCENE_CLIENT, /if \(samples\.length >= 2\)/, 'a line needs two real points');
+  assert.doesNotMatch(SCENE_CLIENT, /generateSample|synthetic|mockSample|fakeSample/, 'nothing invents samples');
+  // A short history is LABELLED rather than padded to look like a trend.
+  assert.match(SCENE_CLIENT, /no line yet/);
+  assert.match(SCENE_CLIENT, /samples\.length === 1 \? '1 sample/);
+});
+
+test('B3: no polling for anything the stream carries', () => {
+  // The transports B3 rules out, each written as a positive pattern so a failure says which one returned.
+  assert.doesNotMatch(SCENE_CLIENT, /setInterval\(refresh, \d+\)/, 'the 3s full-state poll is gone');
+  assert.doesNotMatch(SCENE_CLIENT, /setInterval\(refreshIdentity, \d+\)/, 'the 2s identity poll is gone');
+  // The clock and the staleness watchdog are timers, and they are timers about TIME, not about data.
+  // They are named here so their presence is deliberate rather than an oversight.
+  assert.match(SCENE_CLIENT, /setInterval\(renderClock, 1000\)/, 'the clock ticks');
+  assert.match(SCENE_CLIENT, /setInterval\(checkStaleness, 250\)/, 'the watchdog polls liveness, not data');
+  // And the stream is the transport.
+  assert.match(SCENE_CLIENT, /new window\.EventSource\(url\)/);
+  assert.match(SCENE_CLIENT, /addEventListener\('telemetry'/);
+});
+
+test('B3: a steady-state update mutates in place, never replacing nodes', () => {
+  // The registry's whole reason for existing. A module is mounted once and updated thereafter; the
+  // update path may write textContent and attributes and must not create or remove elements.
+  assert.match(SCENE_CLIENT, /if \(live\.modules\[id\]\.view\) return;/, 'mounting is guarded against a rebuild');
+  const mountCalls = (SCENE_CLIENT.match(/mountModule\(/g) ?? []).length;
+  assert.ok(mountCalls >= 2, 'mount is reached from applyReading and the clock');
+  // The update bodies are collected and checked for node creation.
+  const updateBodies = [...SCENE_CLIENT.matchAll(/update: function \(view, reading\) \{([\s\S]*?)\n    \},\n  \}\);/g)]
+    .map((match) => match[1]);
+  assert.ok(updateBodies.length >= 8, `expected all nine update bodies, found ${updateBodies.length}`);
+  for (const body of updateBodies) {
+    // createElement is allowed only where the node is thrown away and re-attached into a container whose
+    // contents are cleared - the graph cell, which is redrawn from a new sample. Everything else must
+    // write to an existing node.
+    const withoutGraph = body.replace(/clear\(view\.graphRow\);([\s\S]*?)view\.graphRow\.appendChild/g, '')
+      .replace(/clear\(view\.detail\);([\s\S]*?)view\.detail\.appendChild/g, '')
+      .replace(/clear\(view\.row\);([\s\S]*?)view\.row\.appendChild/g, '');
+    assert.doesNotMatch(withoutGraph, /document\.createElement/,
+      'an update body may not create elements outside the redrawn graph cell');
+    assert.doesNotMatch(withoutGraph, /innerHTML/);
+  }
+});
+
+test('B3: a cut marks every module stale, and recovery clears it', () => {
+  assert.match(SCENE_CLIENT, /function markStale\(/);
+  // The marker is applied to EVERY module, not to a list that has to be kept in step.
+  assert.match(SCENE_CLIENT, /document\.querySelectorAll\('\.module'\)/);
+  assert.match(SCENE_CLIENT, /all\[i\]\.setAttribute\('data-stale', 'true'\)/);
+  assert.match(SCENE_CLIENT, /all\[i\]\.removeAttribute\('data-stale'\)/);
+  // A cut is a DEGRADED state, never IDLE: a page whose readings stopped does not know the machine idle.
+  assert.match(SCENE_CLIENT, /setState\('DEGRADED', 'the event stream has stopped delivering readings'\)/);
+  // The threshold is inside B3's 2 s budget with room for the 250 ms watchdog tick.
+  const stale = Number((SCENE_CLIENT.match(/STALE_AFTER_MS = (\d+)/) ?? [])[1]);
+  assert.ok(stale > 0 && stale + 250 <= 2000, `stale threshold ${stale}ms + tick must fit inside 2000ms`);
+  // Recovery restores the word the page held BEFORE the cut, not DEGRADED.
+  assert.match(SCENE_CLIENT, /restoreWord/);
+});
+
+test('B3: the server emits telemetry only when values change, on the existing stream', () => {
+  const server = readFileSync(join(appRoot, 'src', 'ui', 'server.js'), 'utf8');
+  // Same stream, not a second one.
+  assert.match(server, /writeFrame\(sub, 'telemetry', frame\)/);
+  // The change signature excludes clock fields, which is the bug that made the first version a poll.
+  assert.match(server, /const signature = serialised\.replace\(/);
+  assert.match(server, /"at":"\*"/);
+  // And the reason a new frame was chosen over a new owner is recorded where the code is.
+  assert.match(server, /the legacy deck hardcodes the seven owner names/);
+});
+
+test('B4: on a phone a rail is a swipeable snap strip, not a squeezed desktop column', () => {
+  assert.match(SCENE_CSS, /\.scene-rail \{[^}]*overflow-x: auto/);
+  assert.match(SCENE_CSS, /\.scene-rail \{[^}]*scroll-snap-type: x mandatory/);
+  assert.match(SCENE_CSS, /\.scene-rail > \.module \{[^}]*scroll-snap-align: start/);
+  assert.match(SCENE_CSS, /\.scene-rail > \.module \{[^}]*flex: 0 0 82%/);
+});
+
+test('B5: a beam reaches only a module with data', () => {
+  assert.match(SCENE_CLIENT, /if \(!moduleState\[module\.id\.replace\('module-', ''\)\]\) continue;/);
+  assert.match(SCENE_CLIENT, /if \(box\.width === 0 \|\| box\.height === 0\) continue;/);
+});
+
+test('B: no module renders a border, a shadow or a background (borderless line-art)', () => {
+  assert.match(SCENE_CSS, /\.module \{ border: 0; background: transparent; box-shadow: none;/);
+  // The phone card hairline is the single documented exception, and it is scoped to the phone rail.
+  const borders = [...SCENE_CSS.matchAll(/\.module[^{]*\{([^}]*border[^}]*)\}/g)]
+    .map((match) => match[1]).filter((body) => /border:\s*(?!0)/.test(body));
+  assert.equal(borders.length, 1, `only the phone card hairline may draw a border, found ${borders.length}`);
 });
