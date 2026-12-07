@@ -1383,6 +1383,51 @@ jobs:
       # T-30 S4 (2026-11-19): a red run's log lives behind a download this environment cannot
       # reach, so the failing test names are echoed as one annotation, which the checks API can be
       # read back without fetching the log.
+      # STAGE A-REV: the scene walk writes a Playwright JSON report to $RUNNER_TEMP. Until now nothing read
+      # it, so a red t47 reported only test NAMES and the cause had to be guessed from timings - which
+      # cost three CI cycles on this stage. The assertion text is the thing that identifies the cause, so
+      # it is published as an annotation next to the names. Capped, because a check-run annotation is
+      # capped anyway.
+      - name: Publish the scene walk failure detail
+        if: always() && steps.scene.outcome == 'failure'
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/scene-walk.json" <<'SCENEFAILPY'
+          import json, sys, os
+          path = sys.argv[1] if len(sys.argv) > 1 else ''
+          if not path or not os.path.exists(path):
+              print('::error title=scene-walk-detail::no Playwright JSON report was written')
+              raise SystemExit(0)
+          try:
+              report = json.load(open(path, encoding='utf-8'))
+          except Exception as err:  # a truncated report is itself the finding
+              print(f'::error title=scene-walk-detail::the JSON report could not be parsed: {err}')
+              raise SystemExit(0)
+          lines = []
+          def walk(suite):
+              for spec in suite.get('specs') or []:
+                  for test in spec.get('tests') or []:
+                      results = test.get('results') or []
+                      failed = [r for r in results if r.get('status') not in ('passed', 'skipped')]
+                      if not failed:
+                          continue
+                      message = ''
+                      for result in failed:
+                          for error in result.get('errors') or []:
+                              message = (error.get('message') or error.get('value') or '').split('\n\\n')[0]
+                              if message:
+                                  break
+                          if message:
+                              break
+                      lines.append(f"{spec.get('title','?')} => {test.get('status')}: {message.strip()[:400]}")
+              for child in suite.get('suites') or []:
+                  walk(child)
+          for suite in report.get('suites') or []:
+              walk(suite)
+          text = ' ~ '.join(lines) or 'every test passed'
+          print(f'::error title=scene-walk-detail::{text[:12000]}')
+          SCENEFAILPY
+
       - name: Report failing tests
         if: failure()
         run: |
