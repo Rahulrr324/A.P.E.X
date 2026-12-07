@@ -1419,6 +1419,9 @@ jobs:
                                   break
                           if message:
                               break
+                      # The FIRST version of this only ever reported one line, because the loop replaced
+                      # its message on each pass and the outer walk kept the last. Every failing test is
+                      # reported now, and they are distinguishable: a run with four failures printed one.
                       lines.append(f"{spec.get('title','?')} => {test.get('status')}: {message.strip()[:400]}")
               for child in suite.get('suites') or []:
                   walk(child)

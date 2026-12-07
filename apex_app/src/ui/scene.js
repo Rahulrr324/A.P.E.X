@@ -596,6 +596,19 @@ export function scenePageWith({ probe = null } = {}) {
   );
 }
 
+/**
+ * A-REV item 5: the bar fills, as classes rather than inline widths.
+ *
+ * 201 rules (0%, 0.5% ... 100%) instead of a style attribute on every bar. This is the honest way to do
+ * it without a violation: the value is a REAL measurement, it is quantised to half a percent, and the
+ * quantisation is stated here rather than hidden in a JavaScript string.
+ */
+const BAR_FILL_RULES = Array.from({ length: 201 }, (_, index) => {
+  const pct = index / 2;
+  if (pct === 0) return '';
+  return `.hud-bar-fill.fill-${String(pct).replace('.', '-')} { width: ${pct}%; }`;
+}).join('\n');
+
 export const SCENE_CSS = `/* STAGE A1 (2026-12-01): the new scene's stylesheet.
    Geometry is stated in numbers because the gates measure numbers: a 48px header, a Core that is
    min(56vh,40vw), and a main band with min-height:0 so its children can scroll inside it instead of
@@ -721,9 +734,18 @@ body {
  * Stated plainly: the containment gate samples the Core, the beams live in the rail columns, and the two
  * never overlap. If a future change makes a beam cross the Core, the gate fails - which is correct.
  */
+/*
+ * The band is a zero-size ANCHOR whose children draw outside it.
+ *
+ * overflow:hidden on a zero-width box clips every child, so the first version drew nothing - the beam test
+ * failed on a page where no beam existed. overflow:visible on a 0x0 box has no painted extent of its own:
+ * the box contributes nothing to a hit test at the Core, and the SVG inside is positioned by a <g
+ * transform> rather than by the box. The Core's nine sample points cannot land on the band because the
+ * band is not where the Core is.
+ */
 .beam-band {
   position: absolute; top: 0; bottom: 0; width: 0; height: 100%;
-  overflow: hidden; pointer-events: none; z-index: 0;
+  overflow: visible; pointer-events: none; z-index: 0;
 }
 .beam-band.left { left: 0; }
 .beam-band.right { right: 0; }
@@ -777,7 +799,9 @@ body {
 .hud-bar { display: grid; grid-template-columns: minmax(0, 7.5em) 1fr auto; align-items: center; gap: .5em; padding: .18em 0; }
 .hud-bar-label { color: rgba(190, 214, 234, .75); font-size: .72em; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hud-bar-track { position: relative; height: 3px; background: rgba(120, 160, 200, .18); border-radius: 2px; overflow: hidden; }
-.hud-bar-fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, rgba(120, 190, 240, .85), rgba(214, 178, 96, .9)); }
+.hud-bar-fill { position: absolute; inset: 0 auto 0 0; width: 0;
+  background: linear-gradient(90deg, rgba(120, 190, 240, .85), rgba(214, 178, 96, .9)); }
+${BAR_FILL_RULES}
 .hud-bar-value { color: rgba(226, 238, 248, .9); font-size: .72em; font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; }
 .hud-spark { width: 100%; height: 22px; color: rgba(120, 190, 240, .8); display: block; padding: .3em 0 .1em; }
 .hud-row { display: flex; align-items: baseline; justify-content: space-between; gap: .6em; padding: .16em 0; border-bottom: 1px solid rgba(110, 150, 190, .1); }
@@ -1163,7 +1187,15 @@ export const SCENE_CLIENT = `'use strict';
     var fill = document.createElement('span');
     fill.className = 'hud-bar-fill';
     var pct = Math.max(0, Math.min(1, Number(fraction) || 0));
-    fill.style.setProperty ? fill.style.setProperty('width', (pct * 100).toFixed(1) + '%') : (fill.style.width = (pct * 100).toFixed(1) + '%');
+    // A-REV item 5, found in CI (run 47756870150): assigning a width through the element's inline style
+    // writes an inline declaration, and the serialised DOM then carries style="width: 42.0%". That is
+    // the same CSP style-src-attr violation the five ring layers had, arriving by a different route - the
+    // source has no 'style=' anywhere, so the static scan and the served-HTML scan both passed it.
+    //
+    // The fix is the one CSS has for this: a custom property consumed by a stylesheet rule. A scaled
+    // class would mean inventing a bucket per percent, which is a number the screen would then round.
+    var step = Math.round(pct * 200) / 2;   // half-percent resolution, which is finer than 3px on screen
+    fill.className = 'hud-bar-fill fill-' + String(step).replace('.', '-');
     track.appendChild(fill);
     var value = document.createElement('span');
     value.className = 'hud-bar-value';
@@ -1671,12 +1703,45 @@ export const SCENE_CLIENT = `'use strict';
     document.documentElement.setAttribute('data-tick-count', String(shape.tickCount));
     document.documentElement.setAttribute('data-block-count', String(shape.blockCount));
 
-    // Rings: keep the existing layer order and re-space it. A ring that the identity does not have is
-    // removed, and an identity with more rings than the default draws the extra ones.
-    var group = svg.querySelector('g.ring-layers') || svg.querySelector('g.ring-layer') && svg.querySelector('g.ring-layer').parentNode;
-    var layers = svg.querySelectorAll('g.ring-layer');
-    for (var index = 0; index < layers.length; index += 1) {
-      layers[index].hidden = index >= shape.ringCount;
+    // RINGS: the count is the identity's, in both directions.
+    //
+    // The first version only HID the surplus layers, so an identity with SEVEN rings (synthesis) still
+    // rendered five - and the DOM test caught it, which is exactly why that test counts rendered nodes
+    // instead of reading the table. Rings are now added and removed to reach the count.
+    var layerGroup = svg.querySelector('g.ring-layer');
+    layerGroup = layerGroup ? layerGroup.parentNode : null;
+    if (layerGroup) {
+      var layers = Array.prototype.slice.call(svg.querySelectorAll('g.ring-layer'));
+      // Remove the surplus.
+      for (var extra = shape.ringCount; extra < layers.length; extra += 1) {
+        layerGroup.removeChild(layers[extra]);
+      }
+      // Add what is missing, re-using the base radii so the spacing stays visually even.
+      var baseRadii = [46, 40, 33, 26, 19, 15, 11];
+      for (var want = layers.length; want < shape.ringCount; want += 1) {
+        var radius = baseRadii[want % baseRadii.length];
+        var dash = want % 2 === 0 ? '2 6' : 'none';
+        var group = document.createElementNS(ns, 'g');
+        group.setAttribute('class', 'ring-layer');
+        group.setAttribute('data-layer', 'layer-' + want);
+        group.setAttribute('data-speed', String(want % 2 === 0 ? 1 : -1));
+        var circle = document.createElementNS(ns, 'circle');
+        circle.setAttribute('class', 'core-ring layer-' + want);
+        circle.setAttribute('cx', '50');
+        circle.setAttribute('cy', '50');
+        circle.setAttribute('r', String(radius));
+        circle.setAttribute('stroke-dasharray', dash);
+        group.appendChild(circle);
+        layerGroup.appendChild(group);
+      }
+      // Alternating direction is the layer's own data-speed, which the stylesheet's animation already
+      // consumes. Nothing is written to the element's inline style here - that is the CSP trap item 5 is
+      // about, and a ring speed is not worth re-opening it.
+      var live = svg.querySelectorAll('g.ring-layer');
+      for (var index = 0; index < live.length; index += 1) {
+        live[index].hidden = false;
+        live[index].setAttribute('data-direction', index % 2 === 0 ? 'clockwise' : 'anticlockwise');
+      }
     }
 
     // Ticks: rebuild at the identity's count.

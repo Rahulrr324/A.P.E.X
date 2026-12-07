@@ -503,18 +503,29 @@ test("A-REV 4: an unmatched line shows the router's real answer for that line", 
   // The router sends unmatched lines to the mission pipeline - documented behaviour, not an error. The
   // gate asserts the screen repeats whatever the server returned, task ids and all.
   const line = 'qwertyuiop asdfgh';
-  const api = await apiDispatch(line);
-  expect(api.status, api.diagnostic).toBe(200);
-  expect(api.body?.routeKind, api.diagnostic).toBe('mission');
-  expect(typeof api.body?.summary, api.diagnostic).toBe('string');
 
+  // THE BUG THIS TEST HAD, caught in CI run 47756870150 (22.6s, a timeout rather than a mismatch).
+  //
+  // It dispatched the line once through the API to get an "expected" summary, then let the page dispatch
+  // it AGAIN. A mission line runs a real task and the receipt names that task's id - so the two calls were
+  // guaranteed to disagree, and the only reason it looked like a product failure is that the assertion
+  // compared a real answer against a different real answer. Dispatch is not idempotent and the test must
+  // not pretend it is.
+  //
+  // So the "real response" is the one the PAGE receives. The response is captured as it arrives and the
+  // DOM is compared against that, which is what "the reply equals the API's response" has to mean.
   const { page, close } = await scenePage();
   try {
     await page.goto(sceneHref());
     await page.waitForSelector('#scene-input');
-    await page.fill('#scene-input', line);
-    await page.click('#scene-send');
-    await expect(page.locator('#scene-reply')).toHaveText(`${api.body.summary} (${api.body.routeKind})`, { timeout: 20000 });
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/command/dispatch') && r.request().method() === 'POST'),
+      (async () => { await page.fill('#scene-input', line); await page.click('#scene-send'); })(),
+    ]);
+    expect(response.status(), `the page's own dispatch must be accepted`).toBe(200);
+    const receipt = await response.json();
+    expect(receipt.routeKind, 'an unmatched line goes to the mission pipeline').toBe('mission');
+    await expect(page.locator('#scene-reply')).toHaveText(`${receipt.summary} (${receipt.routeKind})`, { timeout: 25000 });
   } finally {
     await close();
   }

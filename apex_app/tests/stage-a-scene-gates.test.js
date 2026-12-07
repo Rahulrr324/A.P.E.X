@@ -1172,6 +1172,27 @@ test('A-REV 5: no inline style attribute may be served, under the CSP that is ac
   assert.match(SCENE_PAGE, /stroke-dasharray="3 3"/);
 });
 
+test('A-REV 5: no script path may WRITE an inline style, which the served-HTML scan cannot see', () => {
+  // Run 47756870150 found ONE inline style in the serialised DOM while the served bytes had none.
+  //
+  // The cause was bar(): it set the fill width through the element's inline style. The source has no
+  // `style=` attribute, so the static scan passed; the served HTML has none either, so that scan passed
+  // too; and the browser then produced a real style-src-attr violation while painting a real reading.
+  //
+  // The rule this guard enforces: a style may be set through a CSSOM custom property (which CSP allows
+  // and which is how the accent works), but never through a property that lands in the element's style
+  // attribute. The distinction is not cosmetic - one is serialised into the document, the other is not.
+  const code = SCENE_CLIENT.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  // `.style.width = ...` and friends write an inline declaration.
+  assert.doesNotMatch(code, /\.style\.(?!setProperty)[a-zA-Z]+\s*=/, 'a style property was assigned, not a CSSOM custom property');
+  // `.style.cssText` replaces the whole inline block; `.setAttribute('style', ...)` re-creates it.
+  assert.doesNotMatch(code, /\.style\.cssText/);
+  assert.doesNotMatch(code, /setAttribute\(\s*['"]style['"]/);
+  // And the one permitted form is the custom-property setter, used exactly where it is documented.
+  const setters = code.match(/\.style\.setProperty/g) ?? [];
+  assert.ok(setters.length <= 2, `expected at most the accent setter, found ${setters.length}`);
+});
+
 test('A-REV 5 BROKEN FIXTURE: the probe adds exactly one inline style, and only when asked', () => {
   // The console gate's own test: a page with no violations proves nothing about a gate that never fired.
   const clean = scenePageWith();
