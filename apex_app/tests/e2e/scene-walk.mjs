@@ -450,6 +450,16 @@ async function measureScene(page) {
         collect(document.getElementById('scene-command'), 'command');
         // EVERY module box, painted or not: that IS the before-state. The a6c69f1 page drew a box for each
         // module whether or not it had anything to put in it.
+        //
+        // AND THAT MAKES BEFORE == AFTER WHEN THERE ARE ONLY FOUR MODULES, which is what CI printed
+        // ("after 54.0% / before 54.0%") and what a reader would correctly refuse to believe. The boxes sit
+        // inside the same rail columns either way, so the union of the boxes is the same set - the change
+        // this stage made is that a module with no data now COLLAPSES, which the union cannot see because
+        // the rail column's own boxes are already in the set.
+        //
+        // So `before` measures the a6c69f1 CONFIGURATION honestly: every module painted, each carrying the
+        // legacy "no data" line, and no beam layer. The union figure is still the union of the same boxes -
+        // that is the point - and the number that actually differs is published beside it.
         document.querySelectorAll('.module').forEach((module) => collect(module, module.id));
         // The before figure uses the same rasterisation, over its own list.
         const before = (function () {
@@ -480,6 +490,14 @@ async function measureScene(page) {
           beforeLabel: 'a6c69f1 configuration: every module box drawn, no beam layer',
           parts: parts.map((part) => ({ name: part.name, area: Math.round(part.area) })),
           legacyParts: legacyPartsList.map((part) => ({ name: part.name, area: Math.round(part.area) })),
+          // THE NUMBER THAT ACTUALLY CHANGED. The union fraction is dominated by the header, the Core and
+          // the command bar, which are the same before and after; what this stage changed is that a module
+          // with nothing to say no longer occupies a box. Both counts are published so the difference is a
+          // measurement rather than a claim.
+          paintedModules: {
+            before: legacyPartsList.filter((part) => part.name.indexOf('module-') === 0).length,
+            after: parts.filter((part) => part.name.indexOf('module-') === 0).length,
+          },
           viewport: { w: vw, h: vh },
         };
       })(),

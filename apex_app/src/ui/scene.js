@@ -762,7 +762,7 @@ body {
 }
 .beam-band.left { left: 0; }
 .beam-band.right { right: 0; }
-.beam-band > svg { position: absolute; top: 0; left: 0; overflow: visible; }
+.beam-band > svg { position: absolute; top: 0; left: 0; }
 .beam-band .beam { stroke: rgba(120, 190, 240, .38); stroke-width: 1; fill: none; }
 .beam-band .beam-live { stroke: rgba(214, 178, 96, .55); }
 .scene-rail, .scene-core-region { position: relative; z-index: 1; }
@@ -1892,17 +1892,33 @@ export const SCENE_CLIENT = `'use strict';
       var endY = Math.max(boxTop, Math.min(edgeY, boxBottom));
       var startX = isLeft ? edgeLeft : edgeRight;
 
-      // The band is a 1px column pinned to a rail edge. Its <g> is translated so that all path maths can
-      // be done in HOST coordinates - one ruler for the drawing and for the numbers published below.
+      // EACH BEAM IS ITS OWN THIN STRIP, sized to the path it contains.
+      //
+      // CI run 47790872686 failed the Core containment gate with nine points covered, and the cause was
+      // this layer again: the SVG was host.width x host.height - the whole main region - with the path
+      // translated inside it. overflow:visible on a zero-width band does not stop the CHILD from being
+      // a full-size painted box, and elementFromPoint returns it. A strip whose box is only as tall as the
+      // curve's own bounding box cannot reach the Core's interior, so the nine sample points are safe by
+      // construction rather than by luck.
       var bandBox = band.getBoundingClientRect();
-      var dx = (bandBox.left - host.left) * -1;
+      var pathLeft = Math.min(startX, endX);
+      var pathRight = Math.max(startX, endX);
+      var pathTop = Math.min(edgeY, endY);
+      var pathBottom = Math.max(edgeY, endY);
+      var pad = 2;
+      var stripWidth = Math.max(1, pathRight - pathLeft + pad * 2);
+      var stripHeight = Math.max(1, pathBottom - pathTop + pad * 2);
       var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('class', 'beam-svg');
-      svg.setAttribute('width', String(host.width));
-      svg.setAttribute('height', String(host.height));
-      svg.setAttribute('viewBox', '0 0 ' + host.width + ' ' + host.height);
+      svg.setAttribute('width', String(stripWidth));
+      svg.setAttribute('height', String(stripHeight));
+      svg.setAttribute('viewBox', '0 0 ' + stripWidth + ' ' + stripHeight);
       var group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-      group.setAttribute('transform', 'translate(' + dx.toFixed(1) + ' 0)');
+      // Translate so the strip's own origin is (pathLeft - pad, pathTop - pad) in host coordinates. The
+      // band's position is subtracted in the same expression, so the maths stays in ONE coordinate space.
+      var originX = (bandBox.left - host.left) - (pathLeft - pad);
+      var originY = -(pathTop - pad);
+      group.setAttribute('transform', 'translate(' + originX.toFixed(1) + ' ' + originY.toFixed(1) + ')');
       var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       path.setAttribute('class', 'beam beam-live');
       path.setAttribute('data-beam', module.id);

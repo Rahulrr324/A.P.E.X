@@ -170,7 +170,20 @@ test('A1 scene: the Core is fully visible with an 8px margin, hit at 9/9 points,
   const result = await walk();
   for (const row of result.rows) {
     const core = row.coreVerdict;
-    expect(core.ok, `${row.viewport.name}: ${(core.containment?.failures ?? []).concat(core.cardFree?.offenders ?? []).join('; ')}`).toBe(true);
+    // The message must carry EVERY failure the verdict holds, not two of the four lists.
+    //
+    // Run 47790872686 printed "desktop: " and stopped - the core verdict was false while both messages I
+    // concatenated happened to be empty, because the failure was in `failures` (size / area ratio) or in
+    // `largestOther`, neither of which was in the string. A red test whose message is a viewport name is a
+    // red test that has to be guessed at, and this stage has spent enough runs on that.
+    const why = [
+      ...(core.failures ?? []),
+      ...(core.containment?.failures ?? []),
+      ...(core.cardFree?.offenders ?? []),
+      ...(core.areaRatio < 1 ? [`area ratio ${core.areaRatio} < 1.0`] : []),
+      ...(core.largestOther ? [] : ['no comparison box was measured']),
+    ];
+    expect(core.ok, `${row.viewport.name}: ${why.join('; ') || 'verdict false with no listed reason'}`).toBe(true);
     expect(core.containment.pointsHit, `${row.viewport.name}: overlap points`).toBe(9);
     expect(core.cardFree.checked, `${row.viewport.name}: ancestors checked`).toBeGreaterThan(0);
     expect(core.largestOther, `${row.viewport.name}: a comparison box must be measured`).toBeTruthy();

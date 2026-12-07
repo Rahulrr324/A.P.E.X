@@ -1315,9 +1315,14 @@ jobs:
               if cov:
                   before = cov.get('before')
                   before_txt = 'not measured' if before is None else f"{before:.1%}"
+                  # The union fraction and the painted-module COUNT are both published. The union is
+                  # dominated by the header, the Core and the command bar - identical before and after -
+                  # so the count is the number that shows what item 2 changed.
+                  painted = cov.get('paintedModules') or {}
                   parts.append(
                       f"{name} coverage: after {cov.get('fraction',0):.1%} / before {before_txt} "
-                      f"({len(cov.get('parts') or [])} content box(es) of {cov.get('viewport',{}).get('w','?')}x{cov.get('viewport',{}).get('h','?')})")
+                      f"({len(cov.get('parts') or [])} content box(es) of {cov.get('viewport',{}).get('w','?')}x{cov.get('viewport',{}).get('h','?')}) "
+                      f"| module boxes painted: before {painted.get('before','?')} / after {painted.get('after','?')}")
               beams = row.get('beams')
               if isinstance(beams, list):
                   worst = max([b.get('distanceToBoxPx', 0) for b in beams], default=0)
