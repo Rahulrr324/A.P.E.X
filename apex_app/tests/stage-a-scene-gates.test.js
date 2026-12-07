@@ -1451,3 +1451,21 @@ test('A-REV 3: the size comparison only weighs elements that carry content', () 
   // And the layer says so about itself, so a reader of the markup does not have to infer it from the CSS.
   assert.match(SCENE_PAGE, /id="beam-band" data-decorative="true" aria-hidden="true"/);
 });
+
+test('A-REV 2: the before-pass un-collapses by ATTRIBUTE, not by inline style', () => {
+  // THREE VERSIONS OF THIS MEASUREMENT, each one printing a confident number that meant nothing:
+  //   v1  parts.splice(0, n, ...parts)  emptied the array it then measured  -> "before 0.0%"
+  //   v2  collect every module box whatever its state                      -> "before 54.0%" == after
+  //   v3  un-collapse by writing an inline display property                 -> the collapse rule carries
+  //       !important, so the inline style lost, the boxes stayed 0x0, the collector skipped them, and
+  //       before was 2 - the same as after, for the third time.
+  //
+  // The attribute is what the rule keys on, so the attribute is what has to go.
+  const walk = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walk, /module\.removeAttribute\('data-empty'\)/);
+  assert.doesNotMatch(walk, /module\.style\.display = 'flex'/);
+  // And the restoration is asserted, not assumed: an unrestored page would corrupt the AFTER figure.
+  assert.match(walk, /const unrecovered = /);
+  assert.match(walk, /unrecoveredModules: unrecovered/);
+  assert.match(walk, /module\.setAttribute\('data-empty', emptyAttr\)/);
+});

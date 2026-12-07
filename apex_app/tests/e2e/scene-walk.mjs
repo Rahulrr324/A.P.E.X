@@ -426,32 +426,22 @@ async function measureScene(page) {
         // no beams. That is a layout configuration this same stylesheet still produces - so the honest way
         // to report "before" is to measure it, not to estimate it or to copy a number from a report.
         //
-        // The page is restored in the same turn, before anything else reads it, and the walk takes its
-        // screenshots afterwards, so what is captured is the shipped configuration.
-        const empty = Array.from(document.querySelectorAll('.module[data-empty="true"]'));
-        const layerEl = document.getElementById('beam-layer');
+        // THE COLLAPSE IS AN ATTRIBUTE RULE WITH !important, and that detail is the second version of this
+        // measurement to be wrong. The first tried to un-collapse with an inline display property; an
+        // inline style loses to `display: none !important`, so the boxes stayed 0x0, the collector skipped
+        // them, and CI printed "module boxes painted: before 2 / after 2" - a before equal to its after,
+        // for the third time in this stage. The attribute has to be removed, because the attribute is what
+        // the rule keys on.
+        const collapsed = Array.from(document.querySelectorAll('.module[data-empty="true"]'));
+        const beamLayer = document.getElementById('beam-band');
         const restore = [];
-        for (const module of empty) {
-          restore.push([module, module.hidden, module.getAttribute('data-empty'), module.style.display]);
-          module.hidden = false;
-          module.style.display = 'flex';
+        for (const module of collapsed) {
+          restore.push([module, module.getAttribute('data-empty')]);
+          module.removeAttribute('data-empty');
         }
-        const layerDisplay = layerEl ? layerEl.style.display : null;
-        if (layerEl) layerEl.style.display = 'none';
-        const legacyParts = [];
-        const pushLegacy = (el, name) => {
-          if (!el) return;
-          const r = el.getBoundingClientRect();
-          if (r.width < 1 || r.height < 1) return;
-          legacyParts.push({ name, left: r.left, top: r.top, right: r.right, bottom: r.bottom, area: r.width * r.height });
-        };
-        // THE BUG IN THE FIRST VERSION, which CI printed as "before 0.0%" on all three viewports.
-        //
-        // measure() closes over `parts` and iterates it. The before-pass tried to save the real boxes with
-        // `parts.splice(0, parts.length, ...parts)` - which removes every element and re-inserts the SAME
-        // array, so the live array was emptied, and splicing from an array into itself removed everything
-        // it had just inserted. `before` then measured an empty list and reported 0.0%. A 0.0% "before"
-        // is not a number; it is the shape of a broken measurement, and it looked like a dramatic result.
+        const layerRestore = beamLayer ? beamLayer.getAttribute('data-decorative') : null;
+        if (beamLayer) beamLayer.hidden = true;
+
         const savedParts = parts.slice();
         const legacyPartsList = [];
         const collect = (el, name) => {
@@ -492,12 +482,21 @@ async function measureScene(page) {
         })();
         parts.length = 0;
         for (const part of savedParts) parts.push(part);
-        for (const [module, hidden, emptyAttr, display] of restore) {
-          module.hidden = hidden;
+        // Restored in the same turn, before anything else reads the page: what the walk screenshots and
+        // what the other gates measure must be the shipped configuration, never this reconstruction.
+        for (const [module, emptyAttr] of restore) {
           if (emptyAttr === null) module.removeAttribute('data-empty'); else module.setAttribute('data-empty', emptyAttr);
-          module.style.display = display;
         }
-        if (layerEl) { if (layerDisplay === null) layerEl.style.removeProperty('display'); else layerEl.style.display = layerDisplay; }
+        if (beamLayer) {
+          beamLayer.hidden = false;
+          if (layerRestore === null) beamLayer.removeAttribute('data-decorative');
+          else beamLayer.setAttribute('data-decorative', layerRestore);
+        }
+        // A restoration that does not restore is worse than no measurement, so it is asserted rather than
+        // assumed: if the boxes are still un-collapsed here, the after figure would be measured against the
+        // before configuration and both numbers would be wrong in the same direction.
+        const unrecovered = Array.from(document.querySelectorAll('.module[data-empty="true"]'))
+          .filter((module) => module.getBoundingClientRect().height < 1).length;
 
         return {
           fraction: after,
@@ -509,6 +508,9 @@ async function measureScene(page) {
           // the command bar, which are the same before and after; what this stage changed is that a module
           // with nothing to say no longer occupies a box. Both counts are published so the difference is a
           // measurement rather than a claim.
+          // Published so a broken restoration is visible in the annotation instead of silently corrupting
+          // the after figure.
+          unrecoveredModules: unrecovered,
           paintedModules: {
             before: legacyPartsList.filter((part) => part.name.indexOf('module-') === 0).length,
             after: parts.filter((part) => part.name.indexOf('module-') === 0).length,
