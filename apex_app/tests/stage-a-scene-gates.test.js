@@ -815,7 +815,14 @@ test('A4: an identity change is visible on the Core, not only in a badge', () =>
   // Colour reaches the rings through --accent. Without this, six identities would be six words.
   assert.match(SCENE_CSS, /--accent: var\(--cyan\)/);
   assert.match(SCENE_CSS, /\.core-ring[^{]*\{[^}]*stroke: var\(--accent\)/);
-  assert.match(SCENE_CLIENT, /setProperty\('--accent'/);
+  // STAGE A-REV item 5 changed HOW the accent reaches --accent, and this assertion changed with it.
+  // It used to require a CSSOM custom-property write; that write serialises into the root element's style
+  // attribute, so it was a style-src-attr violation wrapped in a permitted API. The accent is now an
+  // attribute the stylesheet maps, which is both cleaner and checkable from outside the page.
+  assert.match(SCENE_CLIENT, /setAttribute\('data-accent', accent\)/);
+  for (const accent of ['cyan', 'amber', 'red', 'violet', 'green', 'grey', 'ultron']) {
+    assert.match(SCENE_CSS, new RegExp(`html\\[data-accent="${accent}"\\]`), `${accent} must map to --accent`);
+  }
 });
 
 test('A4: no identity may authorize anything', () => {
@@ -1188,9 +1195,12 @@ test('A-REV 5: no script path may WRITE an inline style, which the served-HTML s
   // `.style.cssText` replaces the whole inline block; `.setAttribute('style', ...)` re-creates it.
   assert.doesNotMatch(code, /\.style\.cssText/);
   assert.doesNotMatch(code, /setAttribute\(\s*['"]style['"]/);
-  // And the one permitted form is the custom-property setter, used exactly where it is documented.
-  const setters = code.match(/\.style\.setProperty/g) ?? [];
-  assert.ok(setters.length <= 2, `expected at most the accent setter, found ${setters.length}`);
+  // And there are NO CSSOM writes at all now. The custom-property setter was moved off the element too:
+  // a property written through the CSSOM is still serialised into the style attribute, so it fails the
+  // runtime scan even though CSP permits the write. The accent comes from data-accent and a stylesheet.
+  assert.doesNotMatch(code, /\.style\.setProperty/, 'CSSOM custom properties still serialise into the DOM');
+  assert.match(SCENE_CSS, /html\[data-accent="amber"\] \{ --accent: var\(--amber\); \}/);
+  assert.match(code, /setAttribute\('data-accent', accent\)/);
 });
 
 test('A-REV 5 BROKEN FIXTURE: the probe adds exactly one inline style, and only when asked', () => {

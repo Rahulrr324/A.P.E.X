@@ -1427,8 +1427,11 @@ jobs:
                   walk(child)
           for suite in report.get('suites') or []:
               walk(suite)
-          text = ' ~ '.join(lines) or 'every test passed'
-          print(f'::error title=scene-walk-detail::{text[:12000]}')
+          # `lines` can legitimately be empty while the step is red - a worker that crashed before a spec
+          # recorded a result leaves nothing to read - so the count is printed either way. Without it a
+          # single line looks like "only one test failed" when it may mean "only one error was retained".
+          detail = ' ~ '.join(lines) if lines else 'no per-spec error was recorded'
+          print(f'::error title=scene-walk-detail::{len(lines)} failing spec(s): {detail[:11000]}')
           SCENEFAILPY
 
       - name: Report failing tests

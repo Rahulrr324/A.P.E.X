@@ -621,6 +621,15 @@ export const SCENE_CSS = `/* STAGE A1 (2026-12-01): the new scene's stylesheet.
   --accent: var(--cyan);
   --bg: #04070d;
 }
+/* A-REV item 5: the identity accent, from an ATTRIBUTE rather than an inline custom property.
+   :root keeps cyan as the fallback so the page is correct before the identity has been resolved. */
+html[data-accent="amber"] { --accent: var(--amber); }
+html[data-accent="red"] { --accent: var(--red); }
+html[data-accent="violet"] { --accent: var(--violet); }
+html[data-accent="green"] { --accent: var(--green); }
+html[data-accent="grey"] { --accent: var(--grey); }
+html[data-accent="ultron"] { --accent: var(--ultron); }
+html[data-accent="cyan"] { --accent: var(--cyan); }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); }
 body {
@@ -1662,7 +1671,16 @@ export const SCENE_CLIENT = `'use strict';
         stateTag.textContent = '';
       }
     }
-    document.documentElement.style.setProperty('--accent', 'var(--' + accent + ')');
+    // A-REV item 5: NO inline style, even through the CSSOM.
+    //
+    // This line used to be a custom-property write on <html>. That is permitted by CSP's style-src-attr
+    // policy, and it was the last one in the page - but a custom property written through the CSSOM is
+    // still serialised into the document's style attribute, so the serialised DOM carried
+    // style="--accent: var(--cyan)" on the root element. The served bytes were clean and the runtime DOM
+    // was not, which is exactly the shape of defect this item is about.
+    //
+    // The accent comes from the data-accent attribute set three lines above, and the stylesheet maps it.
+    // One source, no inline declaration, and an attribute a test can read.
     // STAGE A-REV item 6: the identity changes the STRUCTURE, not only the colour.
     //
     // Before this, switching identity repainted the accent and (at most) the ring speed. A person who
