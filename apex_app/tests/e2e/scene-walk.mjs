@@ -313,7 +313,19 @@ async function measureScene(page) {
       // element for a sub-pixel edge while the judge allows 1px produced "0px wider than the viewport
       // (1 element(s))" - a message that contradicts itself.
       if (box.width > 0 && (box.right > document.documentElement.clientWidth + 1.5 || box.left < -1.5)) {
-        overflowing.push({ tag: node.tagName.toLowerCase(), id: node.id || null });
+        // The rect AND the scroll box travel together. Run 47840629094 reported "phone: []" - the document
+        // grew a scrollbar while no element's rect exceeded the viewport, which is the signature of a
+        // clipped scroll container whose CONTENT is wider than its box. A rect alone cannot name that, so
+        // the element's own scrollWidth and clientWidth are carried too.
+        overflowing.push({
+          tag: node.tagName.toLowerCase(),
+          id: node.id || null,
+          cls: node.className || null,
+          right: Math.round(box.right),
+          left: Math.round(box.left),
+          scrollWidth: node.scrollWidth,
+          clientWidth: node.clientWidth,
+        });
         if (overflowing.length >= 8) break;
       }
     }
@@ -355,7 +367,24 @@ async function measureScene(page) {
           .map((node) => ({ selector: node.selector, reason: visuallyHidden(node) ? 'visually hidden (1px + clipped)' : 'not painted' })),
       },
       panels,
-      horizontalOverflow: { scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth, overflowing },
+      horizontalOverflow: {
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+        bodyScrollWidth: document.body.scrollWidth,
+        // Widest scroll box anywhere on the page: if the document grew while no rect exceeded the
+        // viewport, this is where the growth came from.
+        widestScroller: (() => {
+          let widest = null;
+          for (const node of document.querySelectorAll('body *')) {
+            const over = node.scrollWidth - node.clientWidth;
+            if (over > 1 && (!widest || over > widest.over)) {
+              widest = { tag: node.tagName.toLowerCase(), id: node.id || null, cls: node.className || null, over, scrollWidth: node.scrollWidth, clientWidth: node.clientWidth };
+            }
+          }
+          return widest;
+        })(),
+        overflowing,
+      },
       anim,
       stateWord: document.getElementById('core-word')?.textContent ?? null,
       stateAttr: document.body.getAttribute('data-core-state'),

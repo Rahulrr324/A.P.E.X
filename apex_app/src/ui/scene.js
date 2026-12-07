@@ -1001,12 +1001,27 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
      Two rails at 50% each put every aside at ~187px wide, so a 120px module is 22,440px2 and the Core
      stays the largest painted box by a wide margin. The bodies also get shorter, because a 90px panel
      on a phone shows 2-3 rows and scrolls - which the F-02 rule allows because it is a real scroller. */
+  /* B4 AND THE PHONE CORE RATIO ARE IN DIRECT TENSION, and the resolution is width, not compromise.
+     — A rail that spans the full 374px content width makes the Core the smaller painted box: 218px of
+     Core is 47,699px2, and any aside taller than 127.5px beats it. That is the 0.535 regression the gate
+     beside this stylesheet encodes as arithmetic, and it is why the two rails sit SIDE BY SIDE at half
+     width.
+     — B4 wants each module to be a swipeable card rather than a squeezed column.
+
+     Both are satisfied by putting the card strip INSIDE a half-width rail: the rail is 187px, so the Core
+     stays the largest box, and each card is 82% of that rail and snaps - which is a card you swipe, not a
+     desktop column squeezed to 187px, because the strip clips and snaps rather than reflowing.
+
+     The gap is what the overflow failure was about: two 1fr columns plus a gap exceed 100% of the track
+     unless the gap is subtracted from the tracks. */
   .scene-main {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
     grid-template-areas: 'core core' 'left right' !important;
     gap: .4rem;
+    padding: .4rem;
+    box-sizing: border-box;
   }
-  .scene-rail { min-width: 0; }
+  .scene-rail { min-width: 0; max-width: 100%; overflow-x: auto; }
   .module h2 { font-size: .6rem; letter-spacing: .12em; margin-bottom: .25rem; }
   .module-body { max-height: 84px; }
 
@@ -1027,7 +1042,11 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
   .scene-rail::-webkit-scrollbar { display: none; }
   .scene-rail > .module {
     flex: 0 0 82%; scroll-snap-align: start;
-    min-width: 0; max-height: none;
+    /* min-width:0 IS LOAD-BEARING, not tidiness. A flex item defaults to min-width:auto, which floors it
+       at its MIN-CONTENT width - and a process row is a long unbroken token. Without this, one card named
+       something long is wider than its 82% basis, the strip's content is wider than the strip, and the
+       whole grid column is pushed. The card is exactly one basis wide, always. */
+    min-width: 0; max-width: 100%; max-height: none;
   }
   /* A card carries its own hairline so the edge of a card is legible on a phone, where the rail is a
      scrolling surface and a borderless box would read as one continuous column. This is the one place
@@ -1488,6 +1507,10 @@ export const SCENE_CLIENT = `'use strict';
     if (!built) { setModuleState(id, false); return; }
     spec.view = built;
     ensureStamp(id);
+    // FILL ON THE SAME FRAME. Mounting builds the skeleton; without this call it stayed blank until the
+    // next frame, which is why the phone viewport - measured sooner after load than the two desktops -
+    // showed only the modules fed by the boot read.
+    try { spec.update(built, reading); } catch (error) { /* the skeleton stands; the next frame retries */ }
     declare(id, spec.source, spec.tier, reading.at || spec.stampAt || null);
     setModuleState(id, true);
     list.setAttribute('data-module', id);
@@ -1630,7 +1653,7 @@ export const SCENE_CLIENT = `'use strict';
   defineModule({
     id: 'clock', listId: 'scene-clock', source: 'local:clock', tier: 'measured',
     has: function () { return true; },
-    mount: function (reading) {
+    mount: function (reading, list) {
       var row = document.createElement('li');
       row.className = 'hud-clock';
       var time = document.createElement('span');
@@ -1638,6 +1661,10 @@ export const SCENE_CLIENT = `'use strict';
       var date = document.createElement('span');
       date.className = 'hud-clock-date';
       row.appendChild(time); row.appendChild(date);
+      // APPENDED, which the first version forgot. The node was built and returned and never entered the
+      // document, so the module was painted with a heading and no reading - and CI reported exactly that:
+      // "EMPTY BUT PAINTED: module-clock".
+      list.appendChild(row);
       return { row: row, time: time, date: date };
     },
     update: function (view, reading) {

@@ -383,14 +383,33 @@ export function evaluateDocumentFit({ scrollHeight, innerHeight, clippedInside =
 }
 
 /** Horizontal overflow at a narrow viewport, with the offending elements named. */
-export function evaluateHorizontalOverflow({ scrollWidth, clientWidth, overflowing = [] }) {
+export function evaluateHorizontalOverflow({ scrollWidth, clientWidth, overflowing = [], widestScroller = null, bodyScrollWidth = null }) {
   const over = Number(scrollWidth) - Number(clientWidth);
   const ok = over <= 1 && overflowing.length === 0;
+  // WHY THE REASON TEXT CARRIES A SECOND CASE.
+  //
+  // When the document is wider than the viewport but no element's rect exceeds it, the growth came from
+  // a clipped scroll container - a strip whose CONTENT is wider than its box. The old message said
+  // "40px wider than the viewport" with no element list, which reads as a contradiction and is
+  // impossible to act on. Run 47840629094 produced exactly that ("phone: []"). The widest scroller names
+  // where the growth is, and the caller supplies it.
+  let reason = 'fits';
+  if (!ok) {
+    const named = overflowing?.length ? ` (${overflowing.length} element(s))` : '';
+    const cause = !overflowing?.length && widestScroller
+      ? `; widest scroll box: ${widestScroller.cls ? '.' + String(widestScroller.cls).trim().replace(/\s+/g, '.') : widestScroller.tag}${widestScroller.id ? '#' + widestScroller.id : ''} overflows by ${widestScroller.over}px`
+      : '';
+    const body = !overflowing?.length && Number(bodyScrollWidth) > Number(clientWidth) + 1
+      ? `; body is ${Number(bodyScrollWidth) - Number(clientWidth)}px wider than the viewport`
+      : '';
+    reason = `${Math.max(0, over)}px wider than the viewport${named}${cause}${body}`;
+  }
   return {
     ok,
     overflowPx: Math.max(0, over),
     failing: (overflowing ?? []).slice(0, 10),
-    reason: ok ? 'fits' : `${Math.max(0, over)}px wider than the viewport${overflowing?.length ? ` (${overflowing.length} element(s))` : ''}`,
+    widestScroller: widestScroller ?? null,
+    reason,
   };
 }
 

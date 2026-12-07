@@ -1650,6 +1650,7 @@ export function createUiServer({
   // nothing else. `telemetrySeq` increments per emitted frame so a client can tell a repeat from a new
   // reading without comparing payloads itself.
   let telemetryTimer = null;
+  let slowTimer = null;
   let telemetryRunning = false;
   let telemetrySerialised = null;
   let telemetrySeq = 0;
@@ -1659,6 +1660,49 @@ export function createUiServer({
     // A quarter of the heartbeat, so a change is picked up well inside a 500 ms budget even with the
     // scheduling jitter of a loaded CI runner. Floor of 100 ms keeps a pathological value from spinning.
     return Math.max(100, Math.min(250, Math.floor(heartbeatMs / 2)));
+  }
+
+  // THE EXPENSIVE READINGS RUN ON THEIR OWN, SLOWER CLOCK.
+  //
+  // `resources.telemetry()` is cheap - it is os.cpus(), os.totalmem() and one statfs. The other two are
+  // not: the process table shells out to `ps` (or `tasklist`) and the git reader runs four `git` commands,
+  // and BOTH ARE SYNCHRONOUS. Sampling them at 4 Hz blocked the event loop for long enough that other
+  // requests on this server timed out - which is how it presented: a different spec whose page reported
+  // failed requests and console errors, with nothing in its own code changed.
+  //
+  // So they are cached and refreshed on a slower interval, and a frame reuses the last reading. The
+  // timestamp on the reading says when it was actually taken, which is what the module's age stamp
+  // reports - a cached git reading shown as "20s ago" is honest, and one shown as "now" would not be.
+  var SLOW_SAMPLE_MS = 2000;
+  var slowCache = { processes: null, git: null, at: null };
+
+  function refreshSlowTelemetry() {
+    try {
+      slowCache.processes = app.processInspector && typeof app.processInspector.inspect === 'function'
+        ? (() => {
+          const inspected = app.processInspector.inspect({ limit: 8 });
+          const inner = inspected.processes ?? {};
+          return {
+            available: true,
+            platform: inspected.platform ?? null,
+            inspectedAt: inspected.inspectedAt ?? null,
+            top: Array.isArray(inner.topProcesses) ? inner.topProcesses.slice(0, 8) : [],
+            loadAverage: inner.loadAverage ?? null,
+          };
+        })()
+        : { available: false, reason: 'NO_PROCESS_INSPECTOR' };
+    } catch (err) {
+      slowCache.processes = { available: false, reason: singleLine(err.message, 160) };
+    }
+    try {
+      const root = app.workspaceRoot ?? app.workspaces?.defaultRoot ?? app.perception?.workspaceRoot ?? null;
+      slowCache.git = typeof readWorkspaceGit === 'function'
+        ? { ...readWorkspaceGit(root, { git: defaultGitRunner }), readAt: now().toISOString() }
+        : { available: false, reason: 'NO_GIT_READER' };
+    } catch (err) {
+      slowCache.git = { available: false, reason: singleLine(err.message, 160) };
+    }
+    slowCache.at = now().toISOString();
   }
 
   async function sampleTelemetry() {
@@ -1676,33 +1720,11 @@ export function createUiServer({
     }
     // The process table is its own reading and its own tier: it is sampled from the operating system,
     // not derived from the fabric. A failure here must not blank the CPU bars.
-    try {
-      reading.processes = app.processInspector && typeof app.processInspector.inspect === 'function'
-        ? (() => {
-          const inspected = app.processInspector.inspect({ limit: 8 });
-          const inner = inspected.processes ?? {};
-          return {
-            available: true,
-            platform: inspected.platform ?? null,
-            inspectedAt: inspected.inspectedAt ?? null,
-            top: Array.isArray(inner.topProcesses) ? inner.topProcesses.slice(0, 8) : [],
-            loadAverage: inner.loadAverage ?? null,
-          };
-        })()
-        : { available: false, reason: 'NO_PROCESS_INSPECTOR' };
-    } catch (err) {
-      reading.processes = { available: false, reason: singleLine(err.message, 160) };
-    }
-    // Git is read from the workspace root the perception service is configured with, using the same
-    // reader that sensor uses, so the module and the sensor can never disagree about the branch.
-    try {
-      const root = app.workspaceRoot ?? app.workspaces?.defaultRoot ?? app.perception?.workspaceRoot ?? null;
-      reading.git = typeof readWorkspaceGit === 'function'
-        ? readWorkspaceGit(root, { git: defaultGitRunner })
-        : { available: false, reason: 'NO_GIT_READER' };
-    } catch (err) {
-      reading.git = { available: false, reason: singleLine(err.message, 160) };
-    }
+    //
+    // Both of these come from the slow cache rather than a fresh read, because both shell out
+    // synchronously. See refreshSlowTelemetry for why that distinction is load-bearing.
+    reading.processes = slowCache.processes ?? { available: false, reason: 'NOT_YET_SAMPLED' };
+    reading.git = slowCache.git ?? { available: false, reason: 'NOT_YET_SAMPLED' };
     return reading;
   }
 
@@ -1748,6 +1770,9 @@ export function createUiServer({
 
   function startTelemetry() {
     if (telemetryTimer) return;
+    refreshSlowTelemetry();
+    slowTimer = setInterval(() => { refreshSlowTelemetry(); }, SLOW_SAMPLE_MS);
+    if (typeof slowTimer.unref === 'function') slowTimer.unref();
     publishTelemetry();
     telemetryTimer = setInterval(() => { publishTelemetry(); }, telemetryIntervalMs());
     if (typeof telemetryTimer.unref === 'function') telemetryTimer.unref();
@@ -1755,7 +1780,9 @@ export function createUiServer({
 
   function stopTelemetry() {
     if (telemetryTimer) clearInterval(telemetryTimer);
+    if (slowTimer) clearInterval(slowTimer);
     telemetryTimer = null;
+    slowTimer = null;
   }
 
   function startOwnerMonitoring() {

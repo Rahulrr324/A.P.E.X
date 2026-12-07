@@ -691,6 +691,16 @@ test('A-REV 2: a module with no data is not visible and not interactive', async 
       const word = document.getElementById('core-word');
       return word && word.textContent && word.textContent !== 'INITIALIZING';
     }, null, { timeout: 30000 });
+    // AND WAIT FOR A MODULE TO ACTUALLY POPULATE.
+    //
+    // The A-REV version measured as soon as the wordmark left INITIALIZING, which was correct when the
+    // modules were rendered by that same read. In STAGE B they are fed by telemetry frames, so at that
+    // instant the first frame may still be in flight - and a module measured mid-mount has no rows, which
+    // this test reports as "has no rows but is 187x96". The condition names what has to be true: at least
+    // one module is painted WITH rows.
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('.module'))
+      .some((module) => !module.hidden && getComputedStyle(module).display !== 'none'
+        && module.querySelectorAll('.module-body > *').length > 0), null, { timeout: 30000 });
   const modules = await page.evaluate(() => Array.from(document.querySelectorAll('.module')).map((module) => {
     const box = module.getBoundingClientRect();
     const style = getComputedStyle(module);
@@ -746,7 +756,31 @@ test('A-REV 3: every beam endpoint is within 20px of the module box it points at
   // requestAnimationFrame after first paint; this waits for that call to have happened.
   await page.waitForFunction(() => window.__apexScene && typeof window.__apexScene.positionBeams === 'function', null, { timeout: 30000 });
   await page.waitForFunction(() => window.__apexScene && Array.isArray(window.__apexScene.beams), null, { timeout: 30000 });
-  await page.waitForTimeout(400);   // one layout pass after the font settles, so boxes are final
+  // WAIT FOR THE TELEMETRY-DRIVEN MODULES TO MOUNT AND FOR THE BEAMS TO CATCH UP.
+  //
+  // `beams` existing is evidence that positionBeams() ran, not that it ran AFTER the last module
+  // appeared. STAGE B's modules arrive on telemetry frames, so the sequence is: the boot read mounts the
+  // derived modules, a frame mounts the machine ones, and each setModuleState re-runs positionBeams.
+  // Reading the array between those two compares a partly-arrived page against a partly-arrived beam
+  // list - which is the mismatch CI reported.
+  //
+  // So the wait is for a STABLE beam count: the count equals the number of visible modules with rows,
+  // stays equal for 250 ms, and the page has at least four of them (B1's floor minus the clock, which has
+  // rows but no endpoint).
+  await page.waitForFunction(() => {
+    const api = window.__apexScene;
+    if (!api || !Array.isArray(api.beams)) return false;
+    const visible = Array.from(document.querySelectorAll('.module'))
+      .filter((m) => !m.hidden && getComputedStyle(m).display !== 'none'
+        && m.querySelectorAll('.module-body > *').length > 0).length;
+    if (visible < 4) return false;
+    if (api.beams.length !== visible) return false;
+    const now = Date.now();
+    const key = visible + ':' + api.beams.length;
+    if (api.__beamStableKey !== key) { api.__beamStableKey = key; api.__beamStableAt = now; return false; }
+    return now - api.__beamStableAt > 250;
+  }, null, { timeout: 30000 });
+  await page.waitForTimeout(200);   // one layout pass after the font settles, so boxes are final
   const beams = await page.evaluate(() => (window.__apexScene.beams || []).map((beam) => {
     const box = beam.box;
     const dx = Math.max(box.left - beam.x, 0, beam.x - box.right);
