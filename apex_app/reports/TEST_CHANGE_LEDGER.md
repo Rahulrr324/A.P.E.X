@@ -638,3 +638,72 @@ was copied from a report or estimated.
 within 20px of its module's box and exactly the visible-with-rows modules have beams; coverage is a real
 fraction between 0 and 1. New measurement rows: `scene_content_coverage`,
 `scene_beam_endpoints_within_20px`, `scene_module_visibility`, `scene_identity_structure`.
+
+### L-86 - A beam layer that failed four gates, one at a time
+
+**Reason.** STAGE A-REV item 3, after L-85. The beams existed and no gate that reads the whole page
+could tolerate them. Each repair satisfied one gate and revealed the next, because a full-bleed
+decorative layer is newly visible to four independent checks at once.
+
+**The sequence, in the order CI found it.**
+
+| Layer | Core containment 9/9 | beams drawn | horizontal overflow |
+|---|---|---|---|
+| full-bleed, `pointer-events: none` | **fails 9/9** | 2 | ok |
+| 0-width, `overflow: hidden` | ok | **0** | ok |
+| 0-width, `overflow: visible` | ok | 2 | **fails** |
+| region-sized, `visibility: hidden`, paths visible | ok | 2 | ok |
+
+`pointer-events: none` does not remove a box from `elementFromPoint` - it is a hit-testing *target*
+property, not a hit-testing *skip* property, so all nine Core sample points returned the layer. A
+zero-width box clips its children no matter how tall it is, so `overflow: hidden` silently deleted every
+beam. `overflow: visible` then let the strips grow the document past 1600px, and the overflow gate failed
+with an **empty offender list** - the growth came from a positioning context, not from a box.
+
+`visibility: hidden` is the one property that does all three: the container keeps its layout (nothing
+escapes), hit-testing skips it (the Core is clear), and the paths re-enable visibility on themselves (the
+beams still paint). `pointer-events: none` was REMOVED rather than left beside the property that works.
+
+**The fifth failure was not about geometry.** With the layer finally painted and invisible, the
+Core-versus-largest-other-box gate compared the Core against `#beam-band` - 1600x818 of empty box - and
+reported an area ratio of 0.198. The comparison now requires *content*: text, an interactive descendant
+or an explicit role, and skips `aria-hidden` and `data-decorative`. The layer marks itself
+`data-decorative="true"`, so the intent is in the markup and not only in the CSS.
+
+**New tests.** `stage-a-scene-gates.test.js` (2). One asserts the property rather than the three symptoms
+(`visibility: hidden` present, `visibility: visible` on the path, `pointer-events: none` absent, one
+container spanning the region, beams start at a Core **edge**). The other asserts the content requirement
+in the size comparison.
+
+### L-87 - `before` was measuring the after-page, three times
+
+**Reason.** The coverage figure published `after 54.0% / before 54.0%` on all three viewports. A before
+equal to its after is not a small difference; it is the shape of a measurement that never left the
+present. Three successive versions were wrong, each in a different way, and each printed a number a
+reader would accept.
+
+**The three versions.**
+
+1. `parts.splice(0, parts.length, ...parts)` to save the real boxes. This removes every element and
+   re-inserts **the same array**, so the live array is emptied by the removal and the re-insertion copies
+   from an emptied source. `before` measured nothing and CI printed `before 0.0%` - which looked like a
+   dramatic result rather than a broken one.
+2. Collect every `.module` box whatever its state. Honest, but the four module boxes sit **inside the
+   same rail columns** either way, so the union of the boxes is the same set and the fraction cannot
+   move. The union is dominated by the header, the Core and the command bar, none of which changed.
+3. Un-collapse the empty modules with an inline display property. The collapse rule is
+   `display: none !important`, so the inline style lost, the boxes stayed 0x0, the collector skipped them,
+   and `before` was 2 - the same 2 as `after`.
+
+**Repair.** Remove the `data-empty` **attribute**, because the attribute is what the rule keys on. The
+beam layer is hidden with `hidden`, which is again a state the stylesheet defines rather than an inline
+override. The restoration is **asserted**, not assumed: modules still 0-height after restoring would make
+the after figure measure the before configuration, and both numbers would be wrong in the same direction.
+That count is published as `unrecoveredModules`.
+
+**And the figure that actually changed is now published beside the union** - `module boxes painted:
+before N / after M`. The union is the right measure of *coverage*; the painted count is the right measure
+of *what item 2 changed*, and printing only the first would let a reader conclude nothing happened.
+
+**New tests.** `stage-a-scene-gates.test.js` (1): the un-collapse is by attribute, no inline display
+write, the restoration is asserted, both counts are published.
