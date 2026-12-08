@@ -1833,10 +1833,18 @@ export const SCENE_CLIENT = `'use strict';
       // what the zero-replacement gate exists to catch.
       var cores = hudRow('', '');
       list.appendChild(loadRow); list.appendChild(graphRow); list.appendChild(cores);
+      // THE CELL IS BUILT AT MOUNT, not on the first update. A cell created during update() is a node
+      // ADDED in steady state, and B3's gate counts additions as flicker for the same reason as removals:
+      // whatever is created once must then be destroyed and recreated to change. Building it here means the
+      // mount pays the cost once and every update after it is pure mutation.
+      // NULL, NOT ZERO. ring() ignores a value that is not finite, so null samples nothing - while 0 would
+      // push a fabricated zero into the history and draw it. The cell exists; its history is honestly empty.
+      var graphCellEl = graphCell('cpu', null, 'load per CPU', 150);
+      graphRow.appendChild(graphCellEl);
       var fill = loadRow.querySelector('.hud-bar-fill');
       var value = loadRow.querySelector('.hud-bar-value');
       return {
-        graphRow: graphRow, cores: cores, fill: fill, value: value,
+        graphRow: graphRow, graphCell: graphCellEl, cores: cores, fill: fill, value: value,
         coresMain: cores.querySelector('.hud-row-main'), coresMeta: cores.querySelector('.hud-row-meta'),
       };
     },
@@ -1866,8 +1874,10 @@ export const SCENE_CLIENT = `'use strict';
       var graphRow = document.createElement('li');
       var detail = hudRow('', '');
       list.appendChild(usedRow); list.appendChild(graphRow); list.appendChild(detail);
+      var graphCellEl = graphCell('mem', null, 'used %', 150);
+      graphRow.appendChild(graphCellEl);
       return {
-        graphRow: graphRow, detail: detail,
+        graphRow: graphRow, graphCell: graphCellEl, detail: detail,
         fill: usedRow.querySelector('.hud-bar-fill'), value: usedRow.querySelector('.hud-bar-value'),
         detailMain: detail.querySelector('.hud-row-main'), detailMeta: detail.querySelector('.hud-row-meta'),
       };
@@ -2055,8 +2065,10 @@ export const SCENE_CLIENT = `'use strict';
       var rx = hudRow('', '');
       var tx = hudRow('', '');
       list.appendChild(graphRow); list.appendChild(rx); list.appendChild(tx);
+      var graphCellEl = graphCell('net-rx', null, 'rx KB/s', 150);
+      graphRow.appendChild(graphCellEl);
       return {
-        graphRow: graphRow, rx: rx, tx: tx,
+        graphRow: graphRow, graphCell: graphCellEl, rx: rx, tx: tx,
         rxMain: rx.querySelector('.hud-row-main'), rxMeta: rx.querySelector('.hud-row-meta'),
         txMain: tx.querySelector('.hud-row-main'), txMeta: tx.querySelector('.hud-row-meta'),
       };

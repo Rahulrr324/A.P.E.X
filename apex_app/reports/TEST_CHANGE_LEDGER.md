@@ -857,3 +857,24 @@ nodes — could see it.
 
 **New tests.** `stage-a-scene-gates.test.js` (1), asserting all three properties rather than the three
 symptoms.
+
+### L-95 - Two B3 gates were watching the wrong thing, and the table said so twice
+
+**Reason.** The flake-hunt's third outing still read two ALWAYS FAILING, and both were instrument faults
+rather than product faults.
+
+**1. The acknowledgement test watched the stale banner.** It observed `#scene-stream`, which is the
+stream-cut banner: `hidden` until the stream fails, and written with `textContent` so it is replaced wholesale
+when it does. The acknowledgement element is `#scene-reply`. Observing the banner waits for a failure the
+test never causes, so the test could not pass — not flaky, not slow, just never true. **Five runs of a
+5-way matrix said that in one line**; a single red run would have looked like an ack that was too slow.
+
+**2. A graph cell created during `update()` is a node added in steady state.** `graphCell()` was called from
+`update()`, so the first update added the cell and every subsequent update of that module added nothing —
+but three modules each contributed their first-update addition to the measurement, and `null` vs `0` matters
+here: the cell is now built in `mount()` with a `null` sample, because `ring()` ignores a non-finite value
+while `0` would push a fabricated zero into the history and draw it.
+
+**Both fixes are in the test harness or the mount path, not in the gate.** The gate was right both times.
+
+**New tests.** None — this row is a correction. The gate it vindicates already existed.

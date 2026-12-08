@@ -1062,10 +1062,16 @@ test('B3: a command is acknowledged within 100ms - measured from the keystroke',
   const result = await page.evaluate(async () => {
     const input = document.getElementById('scene-input');
     const form = document.getElementById('scene-command');
-    if (!input || !form) return { error: 'the command bar is not on the page' };
+    // #scene-reply IS THE ACKNOWLEDGEMENT ELEMENT, not #scene-stream.
+    //
+    // #scene-stream is the stale banner - `hidden` until the stream cuts, written with textContent, so a
+    // test observing it would wait for a stream failure this test never causes. The flake table reported
+    // this test ALWAYS FAILING in 5 of 5 runs, which is what watching the wrong element looks like: not
+    // flaky, not slow, just never true.
+    const transcript = document.getElementById('scene-reply');
+    if (!input || !form || !transcript) return { error: 'the command bar is not on the page' };
     input.focus();
     input.value = 'status';
-    const transcript = document.getElementById('scene-stream');
     const sender = document.getElementById('scene-send');
     const at = performance.now();
     const seen = new Promise((resolve) => {
