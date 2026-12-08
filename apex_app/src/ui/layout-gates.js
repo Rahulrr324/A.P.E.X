@@ -385,7 +385,18 @@ export function evaluateDocumentFit({ scrollHeight, innerHeight, clippedInside =
 /** Horizontal overflow at a narrow viewport, with the offending elements named. */
 export function evaluateHorizontalOverflow({ scrollWidth, clientWidth, overflowing = [], widestScroller = null, bodyScrollWidth = null }) {
   const over = Number(scrollWidth) - Number(clientWidth);
-  const ok = over <= 1 && overflowing.length === 0;
+  // ONLY THE ELEMENTS THE PAGE CANNOT REACH COUNT.
+  //
+  // B4 made every phone rail a horizontal scroll-snap strip, so cards 2, 3 and 4 sit beyond the viewport's
+  // right edge until the user swipes. Their rects exceed it on every walk. The gate then failed with
+  // "0px wider than the viewport (6 element(s))" - an overflow of zero, a failure, and six culprits, in
+  // one sentence. The document genuinely does not overflow by a single pixel; the elements are inside a
+  // scroller that reaches them, which is what "swipeable card" means.
+  //
+  // `reachableInScroller` is set by the walk, which walks ancestors looking for overflow-x: auto|scroll.
+  // Elements without it (the default, so old callers are unchanged) are counted as before.
+  const unreachable = (overflowing ?? []).filter((entry) => entry.reachableInScroller !== true);
+  const ok = over <= 1 && unreachable.length === 0;
   // WHY THE REASON TEXT CARRIES A SECOND CASE.
   //
   // When the document is wider than the viewport but no element's rect exceeds it, the growth came from
@@ -395,11 +406,11 @@ export function evaluateHorizontalOverflow({ scrollWidth, clientWidth, overflowi
   // where the growth is, and the caller supplies it.
   let reason = 'fits';
   if (!ok) {
-    const named = overflowing?.length ? ` (${overflowing.length} element(s))` : '';
-    const cause = !overflowing?.length && widestScroller
+    const named = unreachable.length ? ` (${unreachable.length} element(s))` : '';
+    const cause = !unreachable.length && widestScroller
       ? `; widest scroll box: ${widestScroller.cls ? '.' + String(widestScroller.cls).trim().replace(/\s+/g, '.') : widestScroller.tag}${widestScroller.id ? '#' + widestScroller.id : ''} overflows by ${widestScroller.over}px`
       : '';
-    const body = !overflowing?.length && Number(bodyScrollWidth) > Number(clientWidth) + 1
+    const body = !unreachable.length && Number(bodyScrollWidth) > Number(clientWidth) + 1
       ? `; body is ${Number(bodyScrollWidth) - Number(clientWidth)}px wider than the viewport`
       : '';
     reason = `${Math.max(0, over)}px wider than the viewport${named}${cause}${body}`;
@@ -407,7 +418,9 @@ export function evaluateHorizontalOverflow({ scrollWidth, clientWidth, overflowi
   return {
     ok,
     overflowPx: Math.max(0, over),
-    failing: (overflowing ?? []).slice(0, 10),
+    failing: unreachable.slice(0, 10),
+    // Published so "six elements, zero pixels" is explained rather than merely permitted.
+    reachableInScroller: (overflowing ?? []).length - unreachable.length,
     widestScroller: widestScroller ?? null,
     reason,
   };

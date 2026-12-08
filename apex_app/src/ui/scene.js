@@ -1567,8 +1567,27 @@ export const SCENE_CLIENT = `'use strict';
   }
 
   function applyReading(reading) {
-    live.lastReading = reading;
+    // MERGE THE SECTIONS, because the two producers each bring a different half.
+    //
+    // The boot read from /api/state brings executive (tasks, approvals, latch, watchpoints). Telemetry
+    // frames bring resources, processes and git. Each was replacing the whole reading, so whichever
+    // arrived second blanked the other's modules - and since the boot read always lands after the first
+    // frame, the machine modules mounted and then immediately collapsed. CI showed exactly that: 4/9
+    // mounted, all four fed by the boot read, on every viewport.
+    //
+    // A section that is absent is left as it was; a section that is present replaces its own previous
+    // value. That keeps "this source has stopped reporting" expressible as a present-but-unavailable
+    // section, which is different from "this frame did not carry that section".
+    var merged = {
+      at: reading.at || null,
+      resources: reading.resources !== undefined ? reading.resources : (live.lastReading ? live.lastReading.resources : null),
+      processes: reading.processes !== undefined ? reading.processes : (live.lastReading ? live.lastReading.processes : null),
+      git: reading.git !== undefined ? reading.git : (live.lastReading ? live.lastReading.git : null),
+      executive: reading.executive !== undefined ? reading.executive : (live.lastReading ? live.lastReading.executive : null),
+    };
+    live.lastReading = merged;
     live.lastFrameAt = Date.now();
+    reading = merged;
     var ids = Object.keys(live.modules);
     for (var i = 0; i < ids.length; i += 1) {
       var id = ids[i];

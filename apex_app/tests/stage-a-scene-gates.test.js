@@ -1638,3 +1638,62 @@ test('B: no module renders a border, a shadow or a background (borderless line-a
     .map((match) => match[1]).filter((body) => /border:\s*(?!0)/.test(body));
   assert.equal(borders.length, 1, `only the phone card hairline may draw a border, found ${borders.length}`);
 });
+
+test('B: a partial reading must MERGE, not replace - two producers own different sections', () => {
+  // Run 47858276626: 4 of 9 modules mounted on every viewport, and the four that mounted were exactly
+  // the ones fed by the boot /api/state read. The machine modules mounted from the first telemetry frame
+  // and then collapsed, because the boot read arrived second and replaced the whole reading with its own
+  // executive-only one. Whichever producer ran second blanked the other's modules.
+  //
+  // A section that is ABSENT means "this frame did not carry it"; a section that is present but
+  // unavailable means "this source has stopped reporting". Those are different facts and the merge has to
+  // distinguish them, which is why the check is `!== undefined` rather than a truthiness test.
+  assert.match(SCENE_CLIENT, /var merged = \{/);
+  assert.match(SCENE_CLIENT, /reading\.resources !== undefined \? reading\.resources :/);
+  assert.match(SCENE_CLIENT, /reading\.processes !== undefined \? reading\.processes :/);
+  assert.match(SCENE_CLIENT, /reading\.git !== undefined \? reading\.git :/);
+  assert.match(SCENE_CLIENT, /reading\.executive !== undefined \? reading\.executive :/);
+  assert.match(SCENE_CLIENT, /live\.lastReading = merged;/);
+  assert.match(SCENE_CLIENT, /reading = merged;/);
+});
+
+test('B4: content inside a horizontal scroller is reachable, not overflowing', () => {
+  // Run 47858276626: the phone failed the no-overflow gate with "0px wider than the viewport (6
+  // element(s))". Both halves of that sentence were true and together they were nonsense: the DOCUMENT
+  // overflowed by zero, and six cards sat beyond the right edge because B4 turned every phone rail into a
+  // horizontal scroll-snap strip and a swipe brings them in.
+  //
+  // The gate was measuring the wrong thing. Overflow is content the page cannot bring into view; a card in
+  // a scroller is exactly content the page CAN bring into view, by the gesture the design is built around.
+  const six = Array.from({ length: 6 }, () => ({ tag: 'article', cls: 'module', reachableInScroller: true }));
+  const reachable = evaluateHorizontalOverflow({ scrollWidth: 390, clientWidth: 390, overflowing: six });
+  assert.equal(reachable.ok, true, 'six swipeable cards in a strip are not six defects');
+  assert.equal(reachable.reachableInScroller, 6);
+
+  // And the gate still fails the thing it exists to catch: an element that nothing can scroll to.
+  const stuck = evaluateHorizontalOverflow({
+    scrollWidth: 420, clientWidth: 390,
+    overflowing: [{ tag: 'div', id: 'wide', reachableInScroller: false }],
+  });
+  assert.equal(stuck.ok, false);
+  assert.match(stuck.reason, /30px wider than the viewport \(1 element\(s\)\)/);
+
+  // A mixed page reports only the unreachable ones, so the count in the message is actionable.
+  const mixed = evaluateHorizontalOverflow({
+    scrollWidth: 420, clientWidth: 390,
+    overflowing: [
+      { tag: 'article', cls: 'module', reachableInScroller: true },
+      { tag: 'div', id: 'stuck', reachableInScroller: false },
+    ],
+  });
+  assert.equal(mixed.ok, false);
+  assert.equal(mixed.failing.length, 1);
+  assert.equal(mixed.failing[0].id, 'stuck');
+
+  // The walk must actually decide reachability by walking ancestors - a field that is never set would make
+  // this whole guard vacuous.
+  const walk = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walk, /const reachableHorizontally = \(node\) => \{/);
+  assert.match(walk, /style\.overflowX === 'auto' \|\| style\.overflowX === 'scroll'/);
+  assert.match(walk, /reachableInScroller: reachableHorizontally\(node\)/);
+});

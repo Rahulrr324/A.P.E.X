@@ -306,6 +306,25 @@ async function measureScene(page) {
     }
 
     // A1.9: horizontal overflow, per element.
+    //
+    // B4 CHANGED WHAT COUNTS HERE, and the change is a correction rather than an allowance. On a phone the
+    // rails are horizontal scroll-snap strips: card 2, 3 and 4 sit BEYOND the viewport's right edge by
+    // design, and swiping brings them in. Their rects exceed the viewport on every phone walk, so the old
+    // scan flagged 6 elements while the document's own scrollWidth exceeded the viewport by ZERO - and the
+    // gate then printed "0px wider than the viewport (6 element(s))", a sentence that contradicts itself.
+    //
+    // An element is only overflow if the page cannot bring it into view. If some ancestor is a horizontal
+    // scroller, the content is REACHABLE, which is the property the gate is actually about. Reachability is
+    // decided here and the decision is carried on the element so the annotation can show it.
+    const reachableHorizontally = (node) => {
+      let parent = node.parentElement;
+      while (parent && parent !== document.body) {
+        const style = window.getComputedStyle(parent);
+        if (style.overflowX === 'auto' || style.overflowX === 'scroll') return true;
+        parent = parent.parentElement;
+      }
+      return false;
+    };
     const overflowing = [];
     for (const node of document.querySelectorAll('body *')) {
       const box = node.getBoundingClientRect();
@@ -325,6 +344,9 @@ async function measureScene(page) {
           left: Math.round(box.left),
           scrollWidth: node.scrollWidth,
           clientWidth: node.clientWidth,
+          // Reachable inside a horizontal scroller is not overflow. Reported rather than dropped, so the
+          // count is visible and a future reader can see why six cards in a strip are not six defects.
+          reachableInScroller: reachableHorizontally(node),
         });
         if (overflowing.length >= 8) break;
       }
@@ -361,6 +383,7 @@ async function measureScene(page) {
       points,
       ancestors,
       largestOther,
+      liveState,
       header: { height: headerBox?.height ?? 0, rows: headerRows, detail: headerDetail },
       document: {
         scrollHeight: document.documentElement.scrollHeight,
