@@ -830,3 +830,30 @@ own assertion text. The summary keeps `flaky`, `always_failed` and `always_passe
 
 **New tests.** `stage-a-scene-gates.test.js` (3): the seams act on the product's own stream, the watchdog
 threshold sits between the heartbeat and the 2 s budget, and the flake-hunt's structure is asserted.
+
+### L-94 - Flicker, found by the flake-hunt, in three places at once
+
+**Reason.** The flake-hunt's second outing read `ALWAYS FAILING: B3: steady-state updates mutate text in
+place` in 5 of 5 runs, with `removed 17 (added 18)` and `removed 22 (added 18)` as the assertion text. This
+is the gate doing precisely what B3 asks: **the counts were all correct and the page twitched several times
+a second.** No gate that counts elements could have said so.
+
+**Three causes, all real.**
+
+1. `graphCell()` was rebuilt every frame — `clear(view.graphRow)` then `appendChild()` — on three modules.
+   The cell is now created once and mutated: the polyline's `points` is a string rewrite, the caption is a
+   text update, and the presence of the line changes at most once, when the second sample arrives. That
+   transition is the one legitimate structural change a graph makes in its lifetime.
+2. The **processes** module removed an unpopulated row, which the next frame rebuilt. A row with no process
+   is now hidden and keeps its place — the module whose job is to be watchable was producing the twitch.
+3. `setModuleState()` called `positionBeams()` on **every** call, and `positionBeams()` tore down and
+   rebuilt every beam. `setModuleState` runs once per module per frame, so that was up to nine SVGs a frame.
+   It now returns early unless the module's state actually changed, and `positionBeams()` diffs its SVG map
+   instead of clearing the band.
+
+**Why this had to be a behavioural gate.** A DOM count, a coverage fraction and a module count all stayed
+green through all three defects. Only counting *replacements* — which is a different question from counting
+nodes — could see it.
+
+**New tests.** `stage-a-scene-gates.test.js` (1), asserting all three properties rather than the three
+symptoms.

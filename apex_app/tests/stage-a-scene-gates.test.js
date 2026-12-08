@@ -1363,7 +1363,11 @@ test('A-REV 2 / B2: a sparkline is drawn only from two or more real samples', ()
   // history must be LABELLED as short rather than padded or drawn as a flat line.
   assert.match(SCENE_CLIENT, /function sparkline/);
   assert.match(SCENE_CLIENT, /function ring\(/);
-  assert.match(SCENE_CLIENT, /if \(samples\.length >= 2\)/, 'draws only at two or more samples');
+  // The rule, expressed as the value the branch keys on. It used to be an inline `if (samples.length >= 2)`
+  // inside a cell that was rebuilt every frame; B3's no-flicker gate forced the cell to be reused, so the
+  // same rule now names a variable. The RULE is what this asserts, not the syntax that carried it.
+  assert.match(SCENE_CLIENT, /var wantsLine = samples\.length >= 2;/, 'draws only at two or more samples');
+  assert.match(SCENE_CLIENT, /if \(wantsLine\) \{/);
   assert.match(SCENE_CLIENT, /no line yet/, 'a short history says so instead of drawing');
   assert.match(SCENE_CLIENT, /hud-graph-label/, 'the sample count is published beside the line');
 });
@@ -1565,7 +1569,7 @@ test('B1: eleven modules, each declaring an endpoint and a tier, none reading a 
 test('B2: no synthetic fill - a graph draws only real samples and says how short the history is', () => {
   // The rule B2 states, as three separate assertions.
   assert.match(SCENE_CLIENT, /function ring\(/, 'samples come from a ring buffer');
-  assert.match(SCENE_CLIENT, /if \(samples\.length >= 2\)/, 'a line needs two real points');
+  assert.match(SCENE_CLIENT, /var wantsLine = samples\.length >= 2;/, 'a line needs two real points');
   assert.doesNotMatch(SCENE_CLIENT, /generateSample|synthetic|mockSample|fakeSample/, 'nothing invents samples');
   // A short history is LABELLED rather than padded to look like a trend.
   assert.match(SCENE_CLIENT, /no line yet/);
@@ -1854,4 +1858,39 @@ test('B1: the ledger records this stage, and names what each row cost', () => {
   assert.match(ledger, /48096910887/, 'the duplicate-id run must be cited');
   assert.match(ledger, /0px wider than the viewport/, 'the self-contradicting message must be quoted');
   assert.match(ledger, /60 distinct test\(s\): 1 flaky, 5 always failing/, 'the flake table must be quoted');
+});
+
+test('B3: every per-frame path MUTATES, and nothing rebuilds on a steady-state update', () => {
+  // The flake-hunt's first useful product: the table read "ALWAYS FAILING: B3: steady-state updates mutate
+  // text in place" in 5 of 5 runs, with `removed 17 (added 18)` and `removed 22 (added 18)` as the message.
+  //
+  // Three separate causes, all of them real:
+  //   1. graphCell() was rebuilt every frame by clear() + appendChild() - three modules, ~6 nodes a frame.
+  //   2. the processes module REMOVED an unpopulated row, which the next frame rebuilt - 2 nodes per short
+  //      table per frame.
+  //   3. setModuleState() called positionBeams() on EVERY call, and positionBeams() tore down and rebuilt
+  //      every beam. setModuleState runs once per module per frame, so that was up to 9 SVGs a frame.
+  //
+  // What a reader would have seen is a page that twitched several times a second, and no gate that counted
+  // elements could have said so - the counts were all correct. This is why the flicker gate counts
+  // REPLACEMENTS rather than presence.
+  const client = SCENE_CLIENT;
+  // 1. No per-frame teardown of a graph cell.
+  assert.doesNotMatch(client, /clear\(view\.graphRow\)/, 'a graph cell must not be cleared every frame');
+  assert.match(client, /function graphCell\(key, value, label, width, cell\)/, 'graphCell takes and reuses a cell');
+  assert.match(client, /line\.setAttribute\('points', sparkPoints\(/, 'a live line rewrites its geometry');
+  // Every caller reuses its own cell rather than building a new one.
+  assert.equal((client.match(/graphCell\('[a-z-]+', [^)]*view\.graphCell\)/g) ?? []).length, 3,
+    'all three graph callers pass their existing cell');
+  // 2. A process row with no process is hidden, not removed.
+  assert.match(client, /cell\.row\.hidden = true; cell\.hidden = true;/);
+  assert.doesNotMatch(client, /cell\.row\.parentNode\.removeChild\(cell\.row\)/);
+  // 3. Beams are only repositioned when a module's state actually CHANGES.
+  assert.match(client, /var changed = moduleState\[id\] !== hasData;/);
+  assert.match(client, /if \(!changed\) return;/);
+  // And positionBeams diffs rather than clears.
+  assert.doesNotMatch(client, /while \(band\.firstChild\) band\.removeChild\(band\.firstChild\)/,
+    'the band must not be emptied on every call');
+  assert.match(client, /var existing = \{\};/, 'positionBeams keeps a map of the beams that already exist');
+  assert.match(client, /svg\.setAttribute\('data-beam-for', module\.id\)/, 'a beam is keyed to its module');
 });

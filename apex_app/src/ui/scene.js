@@ -1322,6 +1322,17 @@ export const SCENE_CLIENT = `'use strict';
   function setModuleState(id, hasData) {
     var el = moduleEl(id);
     if (!el) return;
+    // WHETHER THIS CALL CHANGES ANYTHING, which is not the same as being called.
+    //
+    // The first version repositioned the beams on EVERY call - and setModuleState runs once per module per
+    // frame. positionBeams() rebuilds every beam element, so a nine-module page was destroying and
+    // recreating up to nine SVG paths on every reading that left even one module's state unchanged. B3's
+    // no-flicker gate counted it as 17-22 node replacements per steady-state update: the gate was right and
+    // the page was twitching.
+    //
+    // A beam only needs redrawing when a module APPEARS or DISAPPEARS, because a beam to a collapsed module
+    // points at empty space. Two calls in a row with the same answer need nothing.
+    var changed = moduleState[id] !== hasData;
     moduleState[id] = hasData;
     if (hasData) {
       el.removeAttribute('data-empty');
@@ -1330,8 +1341,7 @@ export const SCENE_CLIENT = `'use strict';
       el.setAttribute('data-empty', 'true');
       el.hidden = true;
     }
-    // Reposition the beams whenever a module appears or disappears, because a beam to a collapsed module
-    // would point at empty space.
+    if (!changed) return;
     if (window.__apexScene && typeof window.__apexScene.positionBeams === 'function') {
       window.__apexScene.positionBeams();
     }
@@ -1374,6 +1384,18 @@ export const SCENE_CLIENT = `'use strict';
    * The ring buffer is the only source. If there are fewer than two samples there is no line to draw and
    * the caller must not draw one - a flat line through one point is an invented trend.
    */
+  /** The point string for a sample series. Separated from sparkline() so a live graph can rewrite it. */
+  function sparkPoints(samples, w, h) {
+    var max = Math.max.apply(null, samples);
+    var min = Math.min.apply(null, samples);
+    var span = max - min || 1;
+    return samples.map(function (value, index) {
+      var x = samples.length === 1 ? 0 : (index / (samples.length - 1)) * w;
+      var y = h - ((value - min) / span) * (h - 2) - 1;
+      return x.toFixed(2) + ',' + y.toFixed(2);
+    }).join(' ');
+  }
+
   function sparkline(samples, width, height) {
     var w = width || 120;
     var h = height || 22;
@@ -1663,26 +1685,69 @@ export const SCENE_CLIENT = `'use strict';
   }
 
   /** A sparkline plus its own honesty label: how many samples it actually has. */
-  function graphCell(key, value, label, width) {
+  /**
+   * A sparkline and its honesty label, UPDATED IN PLACE.
+   *
+   * THE FIRST VERSION REBUILT THIS CELL EVERY FRAME, and B3's no-flicker gate counted it: 17-22 element
+   * replacements per steady-state update, on three modules. Nothing about that is theoretical. A node that
+   * is destroyed and recreated four times a second cannot hold focus, its text selection is lost, and if a
+   * reader is mid-gesture on it the gesture dies. The eye reads it as a twitch.
+   *
+   * So the cell is created ONCE and then mutated: the polyline's points attribute is a string update, the
+   * caption's textContent is a text update, and the presence of the polyline changes at most once - when the second
+   * sample arrives. That transition is the ONE legitimate structural change, and it happens once per module
+   * per page load rather than per frame.
+   *
+   * The samples are still ring-buffer reads with real timestamps; nothing about the honesty of the graph
+   * changed, only the cost of drawing it.
+   */
+  function graphCell(key, value, label, width, cell) {
     var samples = ring(key, value);
-    var cell = document.createElement('div');
-    cell.className = 'hud-graph';
-    if (samples.length >= 2) {
-      cell.appendChild(sparkline(samples, width || 140, 24));
-    } else {
+    var host = cell || document.createElement('div');
+    host.className = 'hud-graph';
+    var wantsLine = samples.length >= 2;
+
+    var line = host.querySelector('polyline');
+    var note = host.querySelector('.hud-graph-short');
+    var caption = host.querySelector('.hud-graph-label');
+
+    if (wantsLine) {
+      if (!line) {
+        // Remove the "no line yet" note only when the line actually replaces it. This is the single
+        // structural change a graph makes in its lifetime.
+        if (note) host.removeChild(note);
+        var svg = sparkline(samples, width || 140, 24);
+        host.insertBefore(svg, caption || null);
+        line = host.querySelector('polyline');
+      } else {
+        // The path already exists: rewrite its geometry. No node is created or destroyed.
+        line.setAttribute('points', sparkPoints(samples, width || 140, 24));
+      }
+    } else if (!note) {
       // B2: NO SYNTHETIC FILL. One sample is not a trend, so the cell says how short the history is
       // rather than drawing a flat line that reads as "stable".
+      if (line) {
+        var svgEl = line.ownerSVGElement;
+        if (svgEl && svgEl.parentNode === host) host.removeChild(svgEl);
+      }
       var short_ = document.createElement('span');
       short_.className = 'hud-graph-short';
-      short_.textContent = samples.length === 1 ? '1 sample - no line yet' : 'no samples yet';
-      cell.appendChild(short_);
+      host.insertBefore(short_, caption || null);
+      note = short_;
     }
-    var cap = document.createElement('span');
-    cap.className = 'hud-graph-label';
-    cap.textContent = label + ' (' + samples.length + ')';
-    cell.appendChild(cap);
-    return cell;
+    if (note && !wantsLine) {
+      note.textContent = samples.length === 1 ? '1 sample - no line yet' : 'no samples yet';
+    }
+
+    if (!caption) {
+      caption = document.createElement('span');
+      caption.className = 'hud-graph-label';
+      host.appendChild(caption);
+    }
+    caption.textContent = label + ' (' + samples.length + ')';
+    return host;
   }
+
 
   function num(v, digits) {
     if (!Number.isFinite(v)) return '--';
@@ -1782,8 +1847,9 @@ export const SCENE_CLIENT = `'use strict';
       var step = Math.round(Math.max(0, Math.min(1, (cpu.loadPerCpu1m || 0) / 2)) * 200) / 2;
       view.fill.className = 'hud-bar-fill fill-' + String(step).replace('.', '-');
       view.value.textContent = num(cpu.loadPerCpu1m, 2);
-      clear(view.graphRow);
-      view.graphRow.appendChild(graphCell('cpu', cpu.loadPerCpu1m, 'load per CPU', 150));
+      // The cell is REUSED. Rebuilding it every frame is exactly the node replacement B3 forbids.
+      view.graphCell = graphCell('cpu', cpu.loadPerCpu1m, 'load per CPU', 150, view.graphCell);
+      if (view.graphCell.parentNode !== view.graphRow) view.graphRow.appendChild(view.graphCell);
       view.coresMain.textContent = num(cpu.logicalCount) + ' logical CPU';
       view.coresMeta.textContent = 'load 1m ' + num(cpu.loadAverage1m, 2);
     },
@@ -1812,8 +1878,8 @@ export const SCENE_CLIENT = `'use strict';
       var step = Math.round(Math.max(0, Math.min(1, used)) * 200) / 2;
       view.fill.className = 'hud-bar-fill fill-' + String(step).replace('.', '-');
       view.value.textContent = Math.round(used * 100) + '%';
-      clear(view.graphRow);
-      view.graphRow.appendChild(graphCell('mem', used * 100, 'used %', 150));
+      view.graphCell = graphCell('mem', used * 100, 'used %', 150, view.graphCell);
+      if (view.graphCell.parentNode !== view.graphRow) view.graphRow.appendChild(view.graphCell);
       view.detailMain.textContent = gigabytes(mem.totalBytes - mem.freeBytes) + ' used';
       view.detailMeta.textContent = 'of ' + gigabytes(mem.totalBytes);
     },
@@ -1874,9 +1940,14 @@ export const SCENE_CLIENT = `'use strict';
         var cell = view.rows[i];
         var proc = top[i];
         if (!proc) {
-          if (cell.row.parentNode) cell.row.parentNode.removeChild(cell.row);
+          // HIDDEN, NOT REMOVED. This removed the row and the next frame rebuilt it, which B3's
+          // no-flicker gate counted as two node replacements per short process table per frame - the
+          // exact twitch the gate exists to prevent, produced by the module whose job is to be watchable.
+          // A row that has no process is hidden and keeps its place.
+          if (!cell.hidden) { cell.row.hidden = true; cell.hidden = true; }
           continue;
         }
+        if (cell.hidden) { cell.row.hidden = false; cell.hidden = false; }
         cell.main.textContent = proc.name;
         // A null CPU percentage is stated as unknown. Writing "0%" would claim the process is idle.
         var cpuText = proc.cpuPct === null || proc.cpuPct === undefined ? 'cpu n/a' : num(proc.cpuPct, 1) + '%';
@@ -1997,8 +2068,8 @@ export const SCENE_CLIENT = `'use strict';
       // would be a second reading pretending to be the same one.
       var rxKb = net.rxPerSecond / 1024;
       var txKb = net.txPerSecond / 1024;
-      clear(view.graphRow);
-      view.graphRow.appendChild(graphCell('net-rx', rxKb, 'rx KB/s', 150));
+      view.graphCell = graphCell('net-rx', rxKb, 'rx KB/s', 150, view.graphCell);
+      if (view.graphCell.parentNode !== view.graphRow) view.graphRow.appendChild(view.graphCell);
       view.rxMain.textContent = formatRate(net.rxPerSecond);
       view.rxMeta.textContent = 'in';
       view.txMain.textContent = formatRate(net.txPerSecond);
@@ -2845,7 +2916,18 @@ export const SCENE_CLIENT = `'use strict';
     if (!main || !core || !band) return [];
     var host = main.getBoundingClientRect();
     var hub = core.getBoundingClientRect();
-    while (band.firstChild) band.removeChild(band.firstChild);
+    // Diff-aware: ONE SVG per beam, keyed by the module it points at. The first version cleared the whole
+    // band and rebuilt it, which is a node replacement per beam per call - and this is called on resize and
+    // whenever a module changes state, so a resize storm flickered every line on the page.
+    //
+    // An SVG that still belongs stays; one whose module collapsed is removed; one that is new is added. The
+    // path inside a surviving SVG is REWRITTEN, never replaced.
+    var existing = {};
+    var kids = Array.prototype.slice.call(band.children);
+    for (var k = 0; k < kids.length; k += 1) {
+      var key = kids[k].getAttribute('data-beam-for');
+      if (key) existing[key] = kids[k];
+    }
 
     // The Core's own edge, not its centre: the beam starts where the Core stops, so no line crosses the
     // glyph. A module to the left of the Core is reached from the Core's left edge, and vice versa.
@@ -2881,13 +2963,24 @@ export const SCENE_CLIENT = `'use strict';
       // positioned from the region's own origin with no per-band offset. Every beam is a child path, and
       // visibility:visible on the path overrides the container's hidden state - so the box that would
       // be hit-tested is the container, and the container is skipped.
-      var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('class', 'beam-svg');
-      svg.setAttribute('viewBox', '0 0 ' + host.width + ' ' + host.height);
-      svg.setAttribute('preserveAspectRatio', 'none');
-      var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('class', 'beam beam-live');
-      path.setAttribute('data-beam', module.id);
+      var svg = existing[module.id] || null;
+      if (svg) {
+        delete existing[module.id];
+        svg.setAttribute('viewBox', '0 0 ' + host.width + ' ' + host.height);
+      } else {
+        svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', 'beam-svg');
+        svg.setAttribute('viewBox', '0 0 ' + host.width + ' ' + host.height);
+        svg.setAttribute('preserveAspectRatio', 'none');
+        svg.setAttribute('data-beam-for', module.id);
+      }
+      var path = svg.firstChild;
+      if (!path) {
+        path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('class', 'beam beam-live');
+        path.setAttribute('data-beam', module.id);
+        svg.appendChild(path);
+      }
       var midX = (startX + endX) / 2;
       path.setAttribute('d', 'M' + startX.toFixed(1) + ' ' + edgeY.toFixed(1)
         + ' C' + midX.toFixed(1) + ' ' + edgeY.toFixed(1)
@@ -2896,8 +2989,7 @@ export const SCENE_CLIENT = `'use strict';
       // The band's own offset, so the path lands where the host-coordinate maths says it should.
       var bandBox2 = band.getBoundingClientRect();
       path.setAttribute('transform', 'translate(' + ((bandBox2.left - host.left) * -1).toFixed(1) + ' ' + ((bandBox2.top - host.top) * -1).toFixed(1) + ')');
-      svg.appendChild(path);
-      band.appendChild(svg);
+      if (!svg.parentNode) band.appendChild(svg);
       drawn.push({
         module: module.id,
         // Reported in HOST coordinates, which is the space the box below is in, so the distance check is
@@ -2906,6 +2998,13 @@ export const SCENE_CLIENT = `'use strict';
         y: Number(endY.toFixed(1)),
         box: { left: Number(boxLeft.toFixed(1)), top: Number(boxTop.toFixed(1)), right: Number(boxRight.toFixed(1)), bottom: Number(boxBottom.toFixed(1)) },
       });
+    }
+    // Anything left in the existing map belongs to a module that no longer has data. Its beam is removed,
+    // because a line to a collapsed module is a line to empty space.
+    for (var staleKey in existing) {
+      if (Object.prototype.hasOwnProperty.call(existing, staleKey) && existing[staleKey].parentNode === band) {
+        band.removeChild(existing[staleKey]);
+      }
     }
     // Published for the walk, which asserts the endpoint against the box it was derived from.
     window.__apexScene.beams = drawn;
