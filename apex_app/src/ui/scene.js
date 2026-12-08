@@ -531,7 +531,7 @@ const SCENE_PAGE_BASE = `<!doctype html>
          as "unavailable" rather than silently showing nothing about where its numbers came from. -->
     <section class="module" id="module-clock" data-source-endpoint="local:clock" data-evidence-tier="measured">
       <h2>Clock</h2>
-      <ul id="scene-clock" class="module-body"></ul>
+      <ul id="module-clock-list" class="module-body"></ul>
     </section>
     <section class="module" id="module-cpu" data-source-endpoint="/api/state resources.cpu" data-evidence-tier="measured">
       <h2>CPU</h2>
@@ -577,7 +577,7 @@ ${CORE_SVG}
     </section>
     <section class="module" id="module-latch" data-source-endpoint="/api/state killSwitch + autonomy" data-evidence-tier="derived">
       <h2>Latch</h2>
-      <ul id="scene-latch" class="module-body"></ul>
+      <ul id="module-latch-list" class="module-body"></ul>
     </section>
   </aside>
 </main>
@@ -857,9 +857,17 @@ body {
 
 /* The clock: the largest type on the page after the Core's own word, because reading it at a glance is
    its entire job. Tabular figures stop the minute from shifting sideways as it ticks. */
-.hud-clock { display: flex; flex-direction: column; gap: .1rem; }
+/* A DATE IS A LONG UNBROKEN TOKEN AND A PHONE IS 390px WIDE.
+   "Friday 19 November 2026 · Asia/Kolkata" does not wrap at a space the browser thinks is breakable, and in a
+   card that is 82% of a phone rail it forced the card wider than its own basis - which widened the strip's
+   content, which is what run 48096910887 reported as three overflowing elements. min-width:0 lets the
+   flex item shrink below its min-content width, and the date wraps rather than pushes. */
+.hud-clock { display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
 .hud-clock-time { font-size: 1.45rem; line-height: 1; letter-spacing: .04em; font-variant-numeric: tabular-nums; color: rgba(226,236,248,.96); }
-.hud-clock-date { font-size: .62rem; letter-spacing: .05em; color: var(--muted); }
+.hud-clock-date {
+  font-size: .62rem; letter-spacing: .05em; color: var(--muted);
+  min-width: 0; overflow-wrap: anywhere; white-space: normal;
+}
 
 /* B1: a process name is the only place on this page where a long unbroken token appears, so it is the
    only row that needs an ellipsis rather than a wrap. */
@@ -1679,7 +1687,7 @@ export const SCENE_CLIENT = `'use strict';
   // The only module with no endpoint. It reads the clock of the machine drawing it, and it says the
   // timezone name rather than assuming the reader knows which one the server is in.
   defineModule({
-    id: 'clock', listId: 'scene-clock', source: 'local:clock', tier: 'measured',
+    id: 'clock', listId: 'module-clock-list', source: 'local:clock', tier: 'measured',
     has: function () { return true; },
     mount: function (reading, list) {
       var row = document.createElement('li');
@@ -1929,7 +1937,7 @@ export const SCENE_CLIENT = `'use strict';
 
   // --- 9. LATCH (kill switch, autonomy, audit) --------------------------------------------------
   defineModule({
-    id: 'latch', listId: 'scene-latch', source: '/api/state killSwitch + autonomy', tier: 'derived',
+    id: 'latch', listId: 'module-latch-list', source: '/api/state killSwitch + autonomy', tier: 'derived',
     has: function (reading) {
       var e = reading && reading.executive;
       return !!(e && e.available === true);

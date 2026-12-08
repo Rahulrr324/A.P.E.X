@@ -1378,8 +1378,18 @@ test('B1: every module is wired to a widget, a source and a tier', () => {
     // Each module has markup with a source and a tier declared ON THE ELEMENT...
     assert.match(SCENE_PAGE, new RegExp(`id="module-${id}" data-source-endpoint="[^"]+" data-evidence-tier="(measured|derived|local)"`),
       `module ${id} must declare its source endpoint and tier in markup`);
-    // ...and a registered definition that names the same list.
-    assert.match(SCENE_CLIENT, new RegExp(`id: '${id}', listId: 'scene-${id}'`), `module ${id} must be defined`);
+    // ...and a registered definition whose list id resolves to an element inside that module.
+    //
+    // THIS USED TO ASSERT `listId: 'scene-${id}'`, and that assertion is why the duplicate-id defect
+    // survived: it encoded the naming convention that caused it. clock and latch both have a HEADER
+    // element called scene-clock / scene-latch, so the module lists took those ids, getElementById
+    // returned the header span, and the module lists stayed empty while the gate confirmed the spelling.
+    // The gate now checks the property - the list is inside the module - instead of the wording.
+    const declaration = new RegExp(`id: '${id}', listId: '([a-z-]+)'`).exec(SCENE_CLIENT);
+    assert.ok(declaration, `module ${id} must be defined`);
+    const listId = declaration[1];
+    const inModule = SCENE_PAGE.split(`id="module-${id}"`)[1]?.split('<section')[0] ?? '';
+    assert.ok(inModule.includes(`id="${listId}"`), `module ${id}: listId "${listId}" must be inside module-${id}`);
   }
   // Nine modules on desktop is B1's floor of eight plus the clock.
   assert.equal((SCENE_PAGE.match(/class="module"/g) ?? []).length, 9);
@@ -1696,4 +1706,47 @@ test('B4: content inside a horizontal scroller is reachable, not overflowing', (
   assert.match(walk, /const reachableHorizontally = \(node\) => \{/);
   assert.match(walk, /style\.overflowX === 'auto' \|\| style\.overflowX === 'scroll'/);
   assert.match(walk, /reachableInScroller: reachableHorizontally\(node\)/);
+});
+
+test('B1: every element id in the page is UNIQUE', () => {
+  // Run 48096910887: "8/9 shown - EMPTY BUT PAINTED: module-clock, module-latch". Both modules were
+  // mounted, appended, and then updated against the WRONG ELEMENT, so they painted a heading and no
+  // reading.
+  //
+  // The cause: the scene already had a header <span id="scene-clock"> for the top-bar time and a
+  // <span id="scene-latch"> for the latch badge. The new module lists reused those exact ids. A duplicate
+  // id is not an error the browser reports - getElementById silently returns the FIRST match - so
+  // mountModule appended rows into the header span, which cannot hold an <li>, and the module's own list
+  // stayed empty. Every gate that reads the module by its wrapper saw a mounted module. Only the row
+  // count could see it, and nothing was counting rows at mount time.
+  //
+  // The scene is built from one template string, so uniqueness is decidable statically.
+  // SCENE_PAGE is SCENE_PAGE_BASE: the CSP probe is a separate string produced on request, and it differs
+  // by one style attribute, not by an id.
+  const ids = [...SCENE_PAGE.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
+  const counts = new Map();
+  for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+  const duplicated = [...counts.entries()].filter(([, count]) => count > 1).map(([id]) => id);
+  assert.deepEqual(duplicated, [], `duplicate id(s) in SCENE_PAGE: ${duplicated.join(', ')}`);
+  assert.ok(ids.length >= 20, `expected a page with real ids, found ${ids.length}`);
+});
+
+test('B1: every module list id resolves to an element inside that module, not the header', () => {
+  // The weaker property, stated separately: even if ids were unique, a listId that points at an element
+  // outside its own module would mount rows into the wrong place and look mounted.
+  const client = SCENE_CLIENT;
+  const declarations = [...client.matchAll(/id: '([a-z]+)', listId: '([a-z-]+)'/g)];
+  assert.ok(declarations.length >= 9, `expected nine modules, found ${declarations.length}`);
+  for (const [, id, listId] of declarations) {
+    // The list must live in the module with the matching id, and the module block is the <section>.
+    const afterModule = SCENE_PAGE.split(`id="module-${id}"`)[1];
+    assert.ok(afterModule, `module ${id} has no section`);
+    const upToNextSection = afterModule.split('<section')[0];
+    assert.ok(
+      upToNextSection.includes(`id="${listId}"`),
+      `module ${id}: listId "${listId}" is not inside module-${id}`,
+    );
+    // And it must not be the header's own element of the same name.
+    assert.doesNotMatch(listId, /^scene-(clock|latch)$/, `module ${id} reuses the header id ${listId}`);
+  }
 });
