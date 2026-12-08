@@ -1750,3 +1750,18 @@ test('B1: every module list id resolves to an element inside that module, not th
     assert.doesNotMatch(listId, /^scene-(clock|latch)$/, `module ${id} reuses the header id ${listId}`);
   }
 });
+
+test('B4: the overflow scan weighs layout boxes, not SVG geometry or decoration', () => {
+  // The phone's remaining three "overflowing elements" were not layout at all: a path inside a region-sized
+  // <svg width=100%> has a bounding rect that follows its stroke, so a beam drawn near the right edge
+  // reports a rect past the viewport while contributing nothing to the document's scroll width - the SVG
+  // clips it. An aria-hidden decorative layer cannot push a page either.
+  //
+  // Counting them made the gate unfixable: the layout was correct and the report was about paint.
+  const walk = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(walk, /const laidOut = \(node\) => \{/);
+  assert.match(walk, /if \(node\.ownerSVGElement \|\| node\.tagName\.toLowerCase\(\) === 'svg'\) return false;/);
+  assert.match(walk, /if \(node\.getAttribute\('aria-hidden'\) === 'true'\) return false;/);
+  assert.match(walk, /if \(node\.hasAttribute\('data-decorative'\)\) return false;/);
+  assert.match(walk, /for \(const node of document\.querySelectorAll\('body \*'\)\) \{\n      if \(!laidOut\(node\)\) continue;/);
+});

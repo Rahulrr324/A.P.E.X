@@ -413,7 +413,15 @@ export function evaluateHorizontalOverflow({ scrollWidth, clientWidth, overflowi
     const body = !unreachable.length && Number(bodyScrollWidth) > Number(clientWidth) + 1
       ? `; body is ${Number(bodyScrollWidth) - Number(clientWidth)}px wider than the viewport`
       : '';
-    reason = `${Math.max(0, over)}px wider than the viewport${named}${cause}${body}`;
+    // NAME THE CULPRITS IN THE REASON ITSELF. The spec's message used the reason when it had one, so a
+    // failure printed "0px wider than the viewport" and the element list never reached the annotation -
+    // the same shape of blind spot as `[]` for a 40px overflow (run 47840629094), one layer up.
+    const who = unreachable.slice(0, 3).map((entry) => {
+      const cls = entry.cls ? '.' + String(entry.cls).trim().replace(/\s+/g, '.') : '';
+      const id = entry.id ? '#' + entry.id : '';
+      return `${entry.tag}${id}${cls} right=${entry.right}`;
+    }).join(', ');
+    reason = `${Math.max(0, over)}px wider than the viewport${named}${cause}${body}${who ? `; ${who}` : ''}`;
   }
   return {
     ok,

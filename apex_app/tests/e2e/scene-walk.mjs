@@ -325,8 +325,20 @@ async function measureScene(page) {
       }
       return false;
     };
+    // SVG GEOMETRY IS NOT A LAYOUT BOX, and counting it produced a failure that could not be acted on.
+    // A path inside a region-sized <svg width=100%> has a bounding rect that follows its stroke, so a beam
+    // drawn near the right edge reports a rect past the viewport while contributing NOTHING to the
+    // document's scroll width - the SVG clips it. The band is also aria-hidden and data-decorative. Only
+    // elements that can actually affect layout belong in this scan.
+    const laidOut = (node) => {
+      if (node.ownerSVGElement || node.tagName.toLowerCase() === 'svg') return false;
+      if (node.getAttribute('aria-hidden') === 'true') return false;
+      if (node.hasAttribute('data-decorative')) return false;
+      return true;
+    };
     const overflowing = [];
     for (const node of document.querySelectorAll('body *')) {
+      if (!laidOut(node)) continue;
       const box = node.getBoundingClientRect();
       // 1px of slack, the same slack evaluateHorizontalOverflow allows on scrollWidth. Reporting an
       // element for a sub-pixel edge while the judge allows 1px produced "0px wider than the viewport
