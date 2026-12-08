@@ -17,6 +17,205 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # ===============================================================================================
+  # FLAKE-HUNT: the same browser suite, five times, on identical code.
+  #
+  # The charter requires this before Stage C, and the requirement is specific about WHY: a suite that
+  # passes four times and fails once has not told you anything about the code, and the fifth run is the
+  # only one carrying information about the instrument. So this job is not "run it again to see" - it is a
+  # measurement of the suite's own variance, published as a table.
+  #
+  # It is a MATRIX rather than a loop: five independent runners, five fresh chromium processes, five
+  # separate machines' worth of scheduling noise. A loop in one job would reuse the same container and
+  # understate the variance it is trying to measure.
+  #
+  # `fail-fast: false` is load-bearing. Without it, run #2 failing would cancel #3, #4 and #5 and the
+  # flake rate would be computed from a truncated sample - the one thing this job exists to avoid.
+  # ===============================================================================================
+  flake-hunt:
+    name: Flake hunt (run ${{ matrix.attempt }} of 5)
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3, 4, 5]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install development dependencies only
+        working-directory: apex_app
+        run: npm ci --ignore-scripts
+      - name: Browser suite, attempt ${{ matrix.attempt }}
+        id: hunt
+        working-directory: apex_app
+        run: |
+          set -o pipefail
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/hunt-${{ matrix.attempt }}.json" \
+            node node_modules/playwright/cli.js test --reporter=list,json \
+            2>&1 | tee "$RUNNER_TEMP/hunt-${{ matrix.attempt }}.log"
+          exit "${PIPESTATUS[0]}"
+      # ONE ANNOTATION PER ATTEMPT, carrying every failed test's OWN ASSERTION TEXT.
+      #
+      # A flake table made of test titles is not actionable: "t46 deck fits" failing five times and
+      # "t46 deck fits" failing once with `expect(failedRequests).toEqual([])` are different defects.
+      # The JSON reporter keeps each failure's message, so the message travels.
+      - name: Publish attempt ${{ matrix.attempt }}
+        if: always()
+        shell: bash
+        run: |
+          python3 - "${{ matrix.attempt }}" "${{ steps.hunt.outcome }}" <<'HUNTPY'
+          import json, os, sys
+          attempt = sys.argv[1]
+          outcome = sys.argv[2] if len(sys.argv) > 2 else 'unknown'
+          temp = os.environ.get('RUNNER_TEMP', '/tmp')
+          path = os.path.join(temp, f'hunt-{attempt}.json')
+          lines = []
+          if not os.path.exists(path):
+              lines.append(f'attempt {attempt}: {outcome} - no JSON report was written')
+          else:
+              data = json.load(open(path, encoding='utf-8'))
+
+              def walk(suite, prefix=''):
+                  """Every spec, recursing into nested describes."""
+                  for spec in suite.get('specs', []):
+                      yield spec
+                  for child in suite.get('suites', []):
+                      yield from walk(child, prefix)
+
+              total = 0
+              failed = []
+              skipped = 0
+              for suite in data.get('suites', []):
+                  for spec in walk(suite):
+                      for test in spec.get('tests', []):
+                          results = test.get('results', [])
+                          if not results:
+                              continue
+                          total += 1
+                          final = results[-1]
+                          if final.get('status') == 'skipped':
+                              skipped += 1
+                          elif final.get('status') != 'passed':
+                              # The assertion text, not the title. Trimmed to keep the annotation readable
+                              # but never trimmed to a count - the first 300 chars carry the expectation.
+                              error = (final.get('error') or {}).get('message') or '(no message)'
+                              failed.append(f"{spec.get('title', '?')} => {error[:300]}")
+              lines.append(f'attempt {attempt}: {outcome} - {total} test(s), {len(failed)} failed, {skipped} skipped')
+              for entry in failed:
+                  lines.append(f'attempt {attempt} FAILED: {entry}')
+              # A flake is a test that failed in SOME attempts and passed in others. A single attempt
+              # cannot know that, so each attempt publishes its own outcome and the summary job below
+              # intersects them.
+          level = 'warning' if outcome != 'success' else 'notice'
+          print(f'::{"warning" if level == "warning" else "notice"} title=flake-hunt-attempt-{attempt}::' + ' ~ '.join(lines))
+          HUNTPY
+      - name: Keep the attempt's log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flake-hunt-attempt-${{ matrix.attempt }}
+          path: |
+            ${{ runner.temp }}/hunt-${{ matrix.attempt }}.log
+            ${{ runner.temp }}/hunt-${{ matrix.attempt }}.json
+          retention-days: 14
+          if-no-files-found: warn
+
+  flake-summary:
+    name: Flake table
+    if: ${{ always() }}
+    needs: flake-hunt
+    runs-on: ubuntu-latest
+    steps:
+      - name: Collect every attempt
+        uses: actions/download-artifact@v4
+        with:
+          pattern: flake-hunt-attempt-*
+          path: ${{ runner.temp }}/hunt
+      # THE TABLE IS COMPUTED, NOT SUMMARISED. "Flaky" is not a feeling about a run; it is a statement
+      # that one test produced different outcomes on identical code. That is decidable from the five JSON
+      # reports and it is the only thing this job may claim.
+      - name: Compute the flake table
+        shell: bash
+        run: |
+          python3 <<'TABLEPY'
+          import glob, json, os, collections
+          root = os.path.join(os.environ.get('RUNNER_TEMP', '/tmp'), 'hunt')
+          reports = sorted(glob.glob(os.path.join(root, '**', 'hunt-*.json'), recursive=True))
+          outcomes = collections.defaultdict(list)   # title -> [(attempt, status, message)]
+          attempts_seen = []
+          for path in reports:
+              attempt = os.path.basename(path).replace('hunt-', '').replace('.json', '')
+              attempts_seen.append(attempt)
+              data = json.load(open(path, encoding='utf-8'))
+
+              def walk(suite):
+                  for spec in suite.get('specs', []):
+                      yield spec
+                  for child in suite.get('suites', []):
+                      yield from walk(child)
+
+              for suite in data.get('suites', []):
+                  for spec in walk(suite):
+                      for test in spec.get('tests', []):
+                          results = test.get('results', [])
+                          if not results:
+                              continue
+                          final = results[-1]
+                          message = (final.get('error') or {}).get('message') or ''
+                          outcomes[spec.get('title', '?')].append((attempt, final.get('status'), message))
+
+          lines = []
+          lines.append(f'attempts collected: {len(attempts_seen)} ({", ".join(attempts_seen) or "none"})')
+          if not outcomes:
+              lines.append('NO TABLE: no JSON report was collected, so no variance was measured')
+          else:
+              flaky, always_failed, always_passed = [], [], []
+              for title, records in sorted(outcomes.items()):
+                  statuses = {status for _, status, _ in records}
+                  if len(statuses) > 1 and 'skipped' not in statuses:
+                      flaky.append((title, records))
+                  elif statuses == {'failed'}:
+                      always_failed.append(title)
+                  elif statuses == {'passed'}:
+                      always_passed.append(title)
+              lines.append(f'{len(outcomes)} distinct test(s): {len(flaky)} flaky, {len(always_failed)} always failing, {len(always_passed)} always passing')
+              for title, records in flaky:
+                  detail = '; '.join(
+                      f"#{attempt}={status}" + (f" [{message[:160]}]" if status != 'passed' and message else '')
+                      for attempt, status, message in records)
+                  lines.append(f'FLAKY: {title} ~~ {detail}')
+              for title in always_failed:
+                  lines.append(f'ALWAYS FAILING: {title}')
+              # Deterministic failures are NOT flakes and must not be averaged into a rate. A test that
+              # failed 5/5 is a real defect; calling it flaky would excuse it.
+              if always_failed:
+                  lines.append('the always-failing tests above are DEFECTS, not flakes - they are excluded from the rate')
+          body = ' ~ '.join(lines)
+          # The whole table in one annotation: this environment reads annotations, not artifacts.
+          print(f'::{"warning" if any(l.startswith(("FLAKY", "ALWAYS")) for l in lines) else "notice"} title=flake-table::{body}')
+          # And a plain-text copy, so the table is greppable outside GitHub's UI.
+          out = os.path.join(os.environ.get('RUNNER_TEMP', '/tmp'), 'flake-table.txt')
+          open(out, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+          with open(os.environ.get('GITHUB_STEP_SUMMARY', os.devnull), 'a', encoding='utf-8') as handle:
+              handle.write('## Flake table (5 identical runs)\n\n')
+              for line in lines:
+                  handle.write(f'- {line}\n')
+          TABLEPY
+      - name: Keep the table
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flake-table
+          path: ${{ runner.temp }}/flake-table.txt
+          retention-days: 14
+          if-no-files-found: warn
+
   test:
     name: Node.js test suite
     runs-on: ubuntu-latest

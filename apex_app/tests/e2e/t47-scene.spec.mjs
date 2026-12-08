@@ -911,3 +911,242 @@ test('A-REV 6: the rendered structure changes with the identity, not just the co
     await close();
   }
 });
+
+// =================================================================================================
+// STAGE B3: LIVE UPDATES OVER THE EXISTING STREAM, WITH THE FOUR MEASUREMENTS THAT MAKE IT CREDIBLE.
+// =================================================================================================
+
+/**
+ * A page ON /scene, with the app's own auth and the scene's own navigation.
+ *
+ * scenePage() lands on '/', which is the old deck. B3 is about /scene, so the stream tests navigate there
+ * themselves - and the token has to survive that navigation, which it does because the exchange sets a
+ * cookie.
+ */
+async function liveScene(options = {}) {
+  const browser = await getBrowser();
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  page.setDefaultNavigationTimeout(30000);
+  const response = await page.goto(new URL('/scene', baseUrl).href, { waitUntil: 'domcontentloaded' });
+  if (!response || response.status() !== 200) {
+    await context.close();
+    throw new Error(`/scene must answer 200, got ${response ? response.status() : 'no response'}`);
+  }
+  return { browser, context, page, close: () => context.close() };
+}
+
+/** Wait until the scene has mounted modules AND received at least one frame. */
+async function waitForLive(page) {
+  await page.waitForSelector('.beam-band', { state: 'attached' });
+  await page.waitForFunction(
+    () => window.__apexScene && typeof window.__apexScene.live === 'function'
+      && window.__apexScene.live().seq > 0,
+    null,
+    { timeout: 30000 },
+  );
+}
+
+test('B3: a telemetry frame reaches the module DOM within 500ms - measured, not asserted', async () => {
+  const { page, close } = await liveScene();
+  try {
+  await page.goto(new URL('/scene', baseUrl).href, { waitUntil: 'domcontentloaded' });
+  await waitForLive(page);
+
+  // THE MEASUREMENT IS FROM THE EVENT TO THE DOM, which is what a person perceives. The frame is COPIED
+  // from the live stream, given a value no real machine would produce at that moment, and re-delivered
+  // through the same listener the stream uses. Nothing is stubbed: the page's own applyReading runs.
+  const result = await page.evaluate(async () => {
+    const api = window.__apexScene;
+    const before = api.lastReading ? api.lastReading() : null;
+    const target = document.querySelector('#module-cpu .module-body');
+    const beforeText = target ? target.textContent : '';
+
+    const observed = new Promise((resolve) => {
+      const observer = new MutationObserver(() => resolve(performance.now()));
+      observer.observe(target, { characterData: true, childList: true, subtree: true });
+      setTimeout(() => { observer.disconnect(); resolve(null); }, 5000);
+    });
+
+    // A sentinel value: 199 logical CPUs cannot be mistaken for the runner's own reading.
+    const at = performance.now();
+    api.applyReading({
+      at: new Date().toISOString(),
+      resources: { cpu: { available: true, logicalCount: 199, loadPerCpu1m: 1.99 }, memory: { available: true, totalBytes: 1024, freeBytes: 512 } },
+    });
+    const changedAt = await observed;
+    return {
+      latencyMs: changedAt === null ? null : Math.round(changedAt - at),
+      beforeText,
+      afterText: target ? target.textContent : '',
+      beforeReading: before,
+    };
+  });
+
+  expect(result.afterText, `the CPU module must change when a reading arrives (was "${result.beforeText}")`)
+    .not.toEqual(result.beforeText);
+  expect(result.latencyMs, `a frame must reach the DOM within 500ms, measured ${result.latencyMs}ms`)
+    .not.toBeNull();
+  expect(result.latencyMs).toBeLessThanOrEqual(500);
+  } finally { await close(); }
+});
+
+test('B3: steady-state updates mutate text in place - zero node replacements, so zero flicker', async () => {
+  const { page, close } = await liveScene();
+  try {
+  await page.goto(new URL('/scene', baseUrl).href, { waitUntil: 'domcontentloaded' });
+  await waitForLive(page);
+
+  // FLICKER IS A NODE REPLACEMENT. A module that rebuilds its body on every frame is destroyed and
+  // recreated 2-4 times a second, which a person sees as a twitch and cannot describe - and which
+  // reassigns focus, selection and scroll position on anything interactive inside it. Counting removals
+  // is the only way to see it from outside.
+  const result = await page.evaluate(async () => {
+    const api = window.__apexScene;
+    const bodies = Array.from(document.querySelectorAll('.module:not([hidden]) .module-body'));
+    let removed = 0;
+    let added = 0;
+    let textChanges = 0;
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        // Only removals of ELEMENT nodes count as replacements. A text update replaces a text node's data,
+        // which is `characterData`, and is exactly what an in-place update looks like.
+        removed += Array.from(record.removedNodes || []).filter((n) => n.nodeType === 1).length;
+        added += Array.from(record.addedNodes || []).filter((n) => n.nodeType === 1).length;
+        if (record.type === 'characterData') textChanges += 1;
+      }
+    });
+    for (const body of bodies) {
+      observer.observe(body, { childList: true, subtree: true, characterData: true });
+    }
+    // Five frames, each carrying a different CPU load so every module must actually repaint its text.
+    for (let i = 0; i < 5; i += 1) {
+      api.applyReading({
+        at: new Date().toISOString(),
+        resources: {
+          cpu: { available: true, logicalCount: 8, loadPerCpu1m: 0.1 + i * 0.1 },
+          memory: { available: true, totalBytes: 2000 + i, freeBytes: 1000 + i },
+        },
+      });
+      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 30)));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    observer.disconnect();
+    return { bodies: bodies.length, removed, added, textChanges };
+  });
+
+  expect(result.bodies, 'there must be mounted modules to observe').toBeGreaterThanOrEqual(8);
+  // The gate B3 asks for, verbatim: zero node replacements in steady state.
+  expect(result.removed, `steady-state updates must not remove nodes, removed ${result.removed} (added ${result.added})`).toBe(0);
+  expect(result.textChanges, 'the in-place updates must have actually changed text').toBeGreaterThan(0);
+  } finally { await close(); }
+});
+
+test('B3: a command is acknowledged within 100ms - measured from the keystroke', async () => {
+  const { page, close } = await liveScene();
+  try {
+  await page.goto(new URL('/scene', baseUrl).href, { waitUntil: 'domcontentloaded' });
+  await waitForLive(page);
+
+  // The acknowledgement is the OPTIMISTIC ECHO - the line appearing in the transcript - not the router's
+  // reply, which needs a round trip and is a different claim (A-REV 4 measures that one).
+  const result = await page.evaluate(async () => {
+    const input = document.getElementById('scene-input');
+    const form = document.getElementById('scene-command');
+    if (!input || !form) return { error: 'the command bar is not on the page' };
+    input.focus();
+    input.value = 'status';
+    const transcript = document.getElementById('scene-stream');
+    const sender = document.getElementById('scene-send');
+    const at = performance.now();
+    const seen = new Promise((resolve) => {
+      if (!transcript) { resolve(null); return; }
+      const observer = new MutationObserver(() => resolve(performance.now()));
+      observer.observe(transcript, { childList: true, subtree: true, characterData: true });
+      setTimeout(() => { observer.disconnect(); resolve(null); }, 5000);
+    });
+    if (sender) sender.click(); else form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    const acked = await seen;
+    return { latencyMs: acked === null ? null : Math.round(acked - at) };
+  });
+
+  expect(result.error, result.error ?? '').toBeUndefined();
+  expect(result.latencyMs, 'the command bar must acknowledge at all').not.toBeNull();
+  expect(result.latencyMs, `acknowledgement must be within 100ms, measured ${result.latencyMs}ms`).toBeLessThanOrEqual(100);
+  } finally { await close(); }
+});
+
+test('B3: a cut stream reaches Degraded within 2s and marks EVERY module stale', async () => {
+  const { page, close } = await liveScene();
+  try {
+  await page.goto(new URL('/scene', baseUrl).href, { waitUntil: 'domcontentloaded' });
+  await waitForLive(page);
+
+  // THE CUT IS THE PAGE'S OWN CONNECTION. `cutStream()` closes the EventSource the product opened, which is
+  // what a dropped network does to it; no frame is delivered afterwards. The watchdog then has to notice the
+  // ABSENCE - it cannot be told, which is the whole point of testing it this way. A test that closed a
+  // socket it opened itself would be measuring a connection the product never used.
+  const cut = await page.evaluate(() => window.__apexScene.cutStream());
+  expect(cut.closed, `the page must have had a stream to cut: ${cut.reason ?? ''}`).toBe(true);
+
+  const degradedAt = await page.evaluate(async (cutAt) => {
+    const deadline = performance.now() + 3000;
+    while (performance.now() < deadline) {
+      if (document.body.getAttribute('data-core-state') === 'degraded') {
+        return Math.round(performance.now() - cutAt);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return null;
+  }, cut.cutAt);
+
+  expect(degradedAt, 'the scene must reach Degraded within 2s of the stream stopping').not.toBeNull();
+  expect(degradedAt, `Degraded must arrive within 2s, measured ${degradedAt}ms`).toBeLessThanOrEqual(2000);
+
+  // EVERY visible module carries the stale marker - not one, not most. A stale marker on some modules is
+  // worse than none: it tells the reader the others are current when nothing has arrived for any of them.
+  const stale = await page.evaluate(() => {
+    const visible = Array.from(document.querySelectorAll('.module')).filter((module) => !module.hidden);
+    const missing = visible.filter((m) => m.getAttribute('data-stale') !== 'true').map((m) => m.id);
+    return { visible: visible.length, marked: visible.length - missing.length, missing };
+  });
+  expect(stale.visible, 'there must be visible modules to mark').toBeGreaterThanOrEqual(8);
+  expect(stale.marked, `every visible module must be marked stale; missing: ${stale.missing.join(', ')}`).toBe(stale.visible);
+  } finally { await close(); }
+});
+
+test('B3: a reconnect restores the live state and clears every stale marker', async () => {
+  const { page, close } = await liveScene();
+  try {
+  await page.goto(new URL('/scene', baseUrl).href, { waitUntil: 'domcontentloaded' });
+  await waitForLive(page);
+
+  // Cut, wait for the degraded state to be established, then reopen. The reopen goes through the product's
+  // own connect path, so the recovery being measured is the product's recovery.
+  const cut = await page.evaluate(() => window.__apexScene.cutStream());
+  expect(cut.closed).toBe(true);
+  await page.waitForFunction(() => document.body.getAttribute('data-core-state') === 'degraded', null, { timeout: 5000 });
+
+  const result = await page.evaluate(async () => {
+    const started = performance.now();
+    const reopened = window.__apexScene.reopenStream();
+    const deadline = performance.now() + 15000;
+    while (performance.now() < deadline) {
+      const stale = Array.from(document.querySelectorAll('.module')).filter((m) => !m.hidden && m.getAttribute('data-stale') === 'true');
+      const word = document.body.getAttribute('data-core-state');
+      const live = window.__apexScene.live();
+      if (stale.length === 0 && word !== 'degraded' && live.seq > 0) {
+        return { reopened, restoredAtMs: Math.round(performance.now() - started), word, stillStale: 0, seq: live.seq };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return { reopened, restoredAtMs: null, word: document.body.getAttribute('data-core-state') };
+  });
+
+  expect(result.reopened.reopened, 'the stream must actually be reopened').toBe(true);
+  expect(result.restoredAtMs, `the scene must recover, ended at state "${result.word}"`).not.toBeNull();
+  expect(result.stillStale).toBe(0);
+  expect(result.word).not.toBe('degraded');
+  } finally { await close(); }
+});

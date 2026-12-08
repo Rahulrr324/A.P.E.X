@@ -2405,6 +2405,27 @@ export const SCENE_CLIENT = `'use strict';
     }).catch(function () { /* the previous projection stands until the next successful read */ });
   }
 
+  /**
+   * B3 TEST SEAMS: cut and reopen the stream the page already owns.
+   *
+   * These exist so the browser test can cut the REAL connection rather than simulate one. The alternative -
+   * letting a test close a socket it opens itself - measures a connection the product never used. These two
+   * functions act on the page's own eventSource, so what the watchdog notices is exactly what
+   * it would notice on a dropped network.
+   *
+   * They only ever stop and start the stream the page already had; neither can fabricate a reading.
+   */
+  window.__apexScene.cutStream = function () {
+    if (!eventSource) return { closed: false, reason: 'no stream was opened' };
+    try { eventSource.close(); } catch (error) { return { closed: false, reason: String(error) }; }
+    eventSource = null;
+    return { closed: true, cutAt: Date.now() };
+  };
+  window.__apexScene.reopenStream = function () {
+    var was = eventSource;
+    connectStream();
+    return { reopened: !!eventSource && eventSource !== was, connected: !!(eventSource && eventSource.readyState === 1) };
+  };
   window.__apexScene.stream = function () {
     return {
       connected: !!(eventSource && eventSource.readyState === 1),

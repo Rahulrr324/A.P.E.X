@@ -1765,3 +1765,54 @@ test('B4: the overflow scan weighs layout boxes, not SVG geometry or decoration'
   assert.match(walk, /if \(node\.hasAttribute\('data-decorative'\)\) return false;/);
   assert.match(walk, /for \(const node of document\.querySelectorAll\('body \*'\)\) \{\n      if \(!laidOut\(node\)\) continue;/);
 });
+
+// ---------------------------------------------------------------------------------------------
+// STAGE B3: the five live-update gates, and the flake-hunt that has to exist before Stage C.
+// ---------------------------------------------------------------------------------------------
+
+test('B3: the client exposes a real cut and a real reopen, not a simulation', () => {
+  // The cut has to act on the product's OWN stream. A test that closes a socket it opened itself measures
+  // a connection the product never used; the watchdog notices the absence of frames, and the absence has
+  // to be of the real thing.
+  assert.match(SCENE_CLIENT, /window\.__apexScene\.cutStream = function \(\) \{/);
+  assert.match(SCENE_CLIENT, /window\.__apexScene\.reopenStream = function \(\) \{/);
+  assert.match(SCENE_CLIENT, /try \{ eventSource\.close\(\); \}/);
+  assert.match(SCENE_CLIENT, /connectStream\(\);/);
+  // And neither seam can fabricate a reading - they only stop and start a connection.
+  assert.doesNotMatch(SCENE_CLIENT, /cutStream = function \(\) \{[\s\S]{0,200}applyReading/);
+});
+
+test('B3: the watchdog fires before the 2s the gate allows, and recovery restores the prior word', () => {
+  // STALE_AFTER_MS must sit between the heartbeat (500ms) and the 2s budget. Shorter and a slow tick is
+  // mistaken for a cut; longer and the marker arrives after the gate has already failed - which is a
+  // green test running on a page that visibly failed.
+  const match = /var STALE_AFTER_MS = (\d+);/.exec(SCENE_CLIENT);
+  assert.ok(match, 'the watchdog threshold must be a named constant');
+  const staleAfter = Number(match[1]);
+  assert.ok(staleAfter > 500, `STALE_AFTER_MS ${staleAfter} must exceed the 500ms heartbeat`);
+  assert.ok(staleAfter < 2000, `STALE_AFTER_MS ${staleAfter} must leave room inside B3's 2s budget`);
+  // Recovery must restore what the page was saying BEFORE the cut, not DEGRADED.
+  assert.match(SCENE_CLIENT, /restoreWord = lastWord;/);
+  assert.match(SCENE_CLIENT, /setState\(restoreWord \|\| lastWord, restoreReason\)/);
+  // A cut is DEGRADED, not IDLE: a page that stopped receiving readings does not know the machine is idle.
+  assert.match(SCENE_CLIENT, /setState\('DEGRADED', 'the event stream has stopped delivering readings'\)/);
+  // Every module is marked, not just the one that changed.
+  assert.match(SCENE_CLIENT, /all\[i\]\.setAttribute\('data-stale', 'true'\)/);
+});
+
+test('B3 FLAKE-HUNT: five identical runs exist in CI, and the table is computed from their JSON', () => {
+  const workflow = readFileSync(join(appRoot, '..', '.github', 'workflows', 'apex-app-tests.yml'), 'utf8');
+  // A matrix of five, not a loop in one job: five fresh chromium processes on five runners is what
+  // measures variance. A loop reuses one container and understates the thing being measured.
+  assert.match(workflow, /attempt: \[1, 2, 3, 4, 5\]/);
+  assert.match(workflow, /flake-hunt:/);
+  assert.match(workflow, /flake-summary:/);
+  // fail-fast must be false, or attempt 2 failing cancels 3-5 and the sample is truncated.
+  assert.match(workflow, /fail-fast: false/);
+  // Each attempt publishes its failures' OWN assertion text, not a count.
+  assert.match(workflow, /hunt-\$\{\{ matrix\.attempt \}\}\.json/);
+  assert.match(workflow, /\(final\.get\('error'\) or \{\}\)\.get\('message'\)/);
+  // The summary distinguishes a flake from a deterministic failure, because they are different defects.
+  assert.match(workflow, /flaky, always_failed, always_passed = \[\], \[\], \[\]/);
+  assert.match(workflow, /the always-failing tests above are DEFECTS, not flakes/);
+});
