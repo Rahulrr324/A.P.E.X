@@ -741,3 +741,92 @@ bug rather than a value.
 
 **New tests.** `stage-a-scene-gates.test.js` (2): the module builders read the real `/api/state` keys and
 never `state.git`, and every collection-derived gate asserts non-emptiness before comparing.
+
+### L-89 - Eleven modules, and the two that mounted into the header
+
+**Reason.** STAGE B1. Run `48096910887` reported `8/9 shown - EMPTY BUT PAINTED: module-clock,
+module-latch`: both mounted, both with zero rows.
+
+**Repair.** The scene already had `<span id="scene-clock">` and `<span id="scene-latch">` in the header. The
+module lists reused those ids, and `getElementById` returns the FIRST match — so `mountModule` appended
+`<li>` rows into a header `<span>`. Renamed to `module-clock-list` / `module-latch-list`.
+
+**The gate that should have caught it asserted the convention.** `listId: 'scene-${id}'` encoded the exact
+naming that caused the defect, so it confirmed the spelling while checking nothing about the target. It now
+resolves the list id and asserts the element is inside its own module, and a second gate asserts every id in
+the page is unique — a property the browser never reports and no existing gate could see.
+
+**New tests.** `stage-a-scene-gates.test.js` (2).
+
+### L-90 - A sentence that contradicted itself: "0px wider than the viewport (6 element(s))"
+
+**Reason.** STAGE B4. The phone failed the no-overflow gate with an overflow of zero and six named culprits.
+
+**Repair.** Both halves were true and the gate was measuring the wrong thing. B4 makes every phone rail a
+horizontal scroll-snap strip, so cards 2-4 sit beyond the right edge until swiped. Overflow is content the
+page CANNOT bring into view; a card in a scroller is exactly content it can. The walk now walks ancestors for
+an `overflow-x` scroller and the gate counts only unreachable elements, publishing `reachableInScroller`.
+
+**Then the same gate failed for a second reason:** SVG geometry. A path in a region-sized `<svg width=100%>`
+has a bounding rect that follows its stroke, so a beam near the right edge reports a rect past the viewport
+while contributing zero to the scroll width. The scan now skips SVG subtrees and `aria-hidden` /
+`data-decorative` layers — an element that cannot affect layout is not an overflow.
+
+**And the reason text did not name the culprits.** The spec printed `reason`, and `reason` omitted the
+element list when unreachable elements existed. It now carries tag, id, class and right edge.
+
+**New tests.** `stage-a-scene-gates.test.js` (2).
+
+### L-91 - Network and battery were "unavailable", which was true and was not the answer
+
+**Reason.** STAGE B1. `resources.network` said `NO_NETWORK_TELEMETRY_PROVIDER` and battery did not exist.
+Both are real kernel sources on Linux.
+
+**Repair.** `/proc/net/dev` for cumulative counters (loopback excluded — it counts the machine talking to
+itself), and `/sys/class/power_supply` for battery capacity and state. A cumulative counter is **not** a
+throughput: the fabric subtracts two samples and divides by elapsed time, and refuses to divide by zero.
+One sample reports `NEED_TWO_SAMPLES` and the graph says how short its history is rather than drawing a flat
+line through one point.
+
+A desktop with no battery reports `available: false, reason: 'NO_BATTERY'` and the module collapses.
+Reporting 0 % would be a reading of a battery that is not there.
+
+**Two tests had to move, and both moved stricter.** `t17` asserted `network.reported === false`; it now
+asserts real counters, that one sample cannot produce a rate, that a frozen clock is refused, and that an
+injected machine with/without a battery is handled — including the 0-100 clamp. `ui-server` asserted
+`network.available === null`; it now accepts a real reading or an honest absence and never a meaningless
+number.
+
+**New tests.** `t17-resource-fabric.test.js` (1 rewritten, 1 new).
+
+### L-92 - Two producers, one reading, and whichever landed second blanked the other
+
+**Reason.** STAGE B1/B3. Run `47858276626` showed `4/9` modules and the four were exactly the ones fed by
+the boot `/api/state` read.
+
+**Repair.** `applyReading` replaced the whole reading with whatever arrived. The boot read carries
+`executive`; telemetry frames carry `resources`, `processes` and `git`. Each blanked the other's modules.
+The sections now MERGE, and the test for presence is `!== undefined` rather than truthiness — because a
+section that is ABSENT ("this frame did not carry it") and a section that is present but unavailable ("this
+source stopped reporting") are different facts, and only the second should collapse a module.
+
+**New tests.** `stage-a-scene-gates.test.js` (1).
+
+### L-93 - The flake-hunt, and the five always-failing tests it found were mine
+
+**Reason.** The charter requires the flake-hunt before Stage C. On its first outing the table read
+`60 distinct test(s): 1 flaky, 5 always failing, 54 always passing`.
+
+**What it found.** The five were the new B3 tests, all `Error: /scene must answer 200, got 401`. The token is
+exchanged at `/` for a cookie and `/scene` reads it; `liveScene()` navigated straight to `/scene` and skipped
+the exchange. Five runs showing the SAME five failing 5/5 is a deterministic defect, not a flake — and
+reporting it as ALWAYS FAILING rather than averaging it into a rate is what made it diagnosable in one
+reading.
+
+**The design decisions that matter.** A 5-way matrix with `fail-fast: false`, because attempt 2 failing must
+not cancel 3-5 and truncate the sample the job exists to measure. Five fresh chromium processes on five
+runners measures variance; a loop in one container would understate it. Each attempt publishes its failures'
+own assertion text. The summary keeps `flaky`, `always_failed` and `always_passed` as separate lists.
+
+**New tests.** `stage-a-scene-gates.test.js` (3): the seams act on the product's own stream, the watchdog
+threshold sits between the heartbeat and the 2 s budget, and the flake-hunt's structure is asserted.

@@ -1232,8 +1232,26 @@ describe('owner-backed workspaces', () => {
     assert.equal(resources.memory.available, true);
     assert.equal(resources.gpu.reported, false);
     assert.match(resources.gpu.reason, /NO_GPU_METADATA_PROVIDER/);
-    assert.equal(resources.network.available, null);
-    assert.equal(resources.network.reported, false);
+    // STAGE B1: network is now a REAL reading on a machine that has /proc/net/dev, so "reported false" is no
+    // longer the truth. What still holds, and is what this line was really protecting, is that an absent
+    // provider is never reported as a zero reading: `available` is either true with real counters, or false
+    // with a reason. Never a number that means nothing.
+    if (resources.network.reported === true) {
+      assert.equal(resources.network.available, true);
+      assert.ok(resources.network.rxBytes >= 0);
+      assert.equal(typeof resources.network.rateAvailable, 'boolean');
+    } else {
+      assert.equal(resources.network.available, false);
+      assert.match(resources.network.reason, /NETWORK_COUNTERS_UNREADABLE/);
+    }
+    // Battery: this machine has none, and a desktop reporting 0% would be a reading of a battery that is not
+    // there. Either it is real, or it is absent with a reason.
+    if (resources.battery.reported === true) {
+      assert.ok(resources.battery.capacity >= 0 && resources.battery.capacity <= 100);
+    } else {
+      assert.equal(resources.battery.available, false);
+      assert.match(resources.battery.reason, /NO_BATTERY/);
+    }
     assert.equal(typeof resources.reservations, 'number');
   });
 

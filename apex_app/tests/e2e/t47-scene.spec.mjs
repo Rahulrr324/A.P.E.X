@@ -929,6 +929,17 @@ async function liveScene(options = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
   page.setDefaultNavigationTimeout(30000);
+  // THE EXCHANGE COMES FIRST, and the flake-hunt is why this is written down.
+  //
+  // These five tests navigated straight to /scene and got 401 on all five attempts: the token is exchanged
+  // at "/" for a cookie, and /scene reads the cookie. Going straight there skips the exchange. A
+  // deterministic 401 in five out of five runs is exactly what the flake table is supposed to surface as
+  // ALWAYS FAILING rather than flaky - and it did, which is the table working on its first real outing.
+  const exchange = await page.goto(new URL(`/?token=${encodeURIComponent(bearer())}`, baseUrl).href, { waitUntil: 'domcontentloaded' });
+  if (!exchange || exchange.status() !== 200) {
+    await context.close();
+    throw new Error(`the token exchange must land on a 200 page, got ${exchange ? exchange.status() : 'no response'}`);
+  }
   const response = await page.goto(new URL('/scene', baseUrl).href, { waitUntil: 'domcontentloaded' });
   if (!response || response.status() !== 200) {
     await context.close();
@@ -951,7 +962,6 @@ async function waitForLive(page) {
 test('B3: a telemetry frame reaches the module DOM within 500ms - measured, not asserted', async () => {
   const { page, close } = await liveScene();
   try {
-  await page.goto(new URL('/scene', baseUrl).href, { waitUntil: 'domcontentloaded' });
   await waitForLive(page);
 
   // THE MEASUREMENT IS FROM THE EVENT TO THE DOM, which is what a person perceives. The frame is COPIED
@@ -995,7 +1005,6 @@ test('B3: a telemetry frame reaches the module DOM within 500ms - measured, not 
 test('B3: steady-state updates mutate text in place - zero node replacements, so zero flicker', async () => {
   const { page, close } = await liveScene();
   try {
-  await page.goto(new URL('/scene', baseUrl).href, { waitUntil: 'domcontentloaded' });
   await waitForLive(page);
 
   // FLICKER IS A NODE REPLACEMENT. A module that rebuilds its body on every frame is destroyed and
@@ -1046,7 +1055,6 @@ test('B3: steady-state updates mutate text in place - zero node replacements, so
 test('B3: a command is acknowledged within 100ms - measured from the keystroke', async () => {
   const { page, close } = await liveScene();
   try {
-  await page.goto(new URL('/scene', baseUrl).href, { waitUntil: 'domcontentloaded' });
   await waitForLive(page);
 
   // The acknowledgement is the OPTIMISTIC ECHO - the line appearing in the transcript - not the router's
@@ -1080,7 +1088,6 @@ test('B3: a command is acknowledged within 100ms - measured from the keystroke',
 test('B3: a cut stream reaches Degraded within 2s and marks EVERY module stale', async () => {
   const { page, close } = await liveScene();
   try {
-  await page.goto(new URL('/scene', baseUrl).href, { waitUntil: 'domcontentloaded' });
   await waitForLive(page);
 
   // THE CUT IS THE PAGE'S OWN CONNECTION. `cutStream()` closes the EventSource the product opened, which is
@@ -1119,7 +1126,6 @@ test('B3: a cut stream reaches Degraded within 2s and marks EVERY module stale',
 test('B3: a reconnect restores the live state and clears every stale marker', async () => {
   const { page, close } = await liveScene();
   try {
-  await page.goto(new URL('/scene', baseUrl).href, { waitUntil: 'domcontentloaded' });
   await waitForLive(page);
 
   // Cut, wait for the degraded state to be established, then reopen. The reopen goes through the product's
@@ -1148,5 +1154,81 @@ test('B3: a reconnect restores the live state and clears every stale marker', as
   expect(result.restoredAtMs, `the scene must recover, ended at state "${result.word}"`).not.toBeNull();
   expect(result.stillStale).toBe(0);
   expect(result.word).not.toBe('degraded');
+  } finally { await close(); }
+});
+
+test('B1: at least eight modules are visible on desktop, and each declares its source, tier and update', async () => {
+  const { page, close } = await liveScene();
+  try {
+  await waitForLive(page);
+  // The walk measures all three viewports; this asserts the DESKTOP floor B1 asks for, on the page itself.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.waitForTimeout(300);
+  const result = await page.evaluate(() => {
+    const visible = Array.from(document.querySelectorAll('.module')).filter((module) => {
+      if (module.hidden) return false;
+      const style = getComputedStyle(module);
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+      const box = module.getBoundingClientRect();
+      return box.width > 0 && box.height > 0;
+    });
+    return {
+      visible: visible.map((module) => ({
+        id: module.id,
+        source: module.getAttribute('data-source-endpoint'),
+        tier: module.getAttribute('data-evidence-tier'),
+        updated: module.getAttribute('data-updated-at'),
+        rows: module.querySelectorAll('.module-body > *').length,
+        hasWidget: !!module.querySelector('.hud-bar, .hud-spark, .hud-row, .hud-clock, table, svg'),
+      })),
+      all: document.querySelectorAll('.module').length,
+    };
+  });
+
+  expect(result.visible.length, `desktop must show at least 8 modules; shown: ${result.visible.map((m) => m.id).join(', ')}`)
+    .toBeGreaterThanOrEqual(8);
+  // EVERY visible module declares all three, or it is not a live module - it is a decoration with a heading.
+  for (const module of result.visible) {
+    expect(module.source, `${module.id} must declare a source endpoint`).toBeTruthy();
+    expect(module.tier, `${module.id} must declare an evidence tier`).toBeTruthy();
+    expect(module.updated, `${module.id} must declare a last-update timestamp`).toBeTruthy();
+    expect(module.rows, `${module.id} is visible with no rows - an empty module must collapse`).toBeGreaterThan(0);
+    expect(module.hasWidget, `${module.id} must render a widget, not just a heading`).toBe(true);
+  }
+  } finally { await close(); }
+});
+
+test('B1: weather is absent, because no real source exists for it', async () => {
+  const { page, close } = await liveScene();
+  try {
+  await waitForLive(page);
+  // The charter is explicit: weather only if a real source exists, and otherwise NOT DELIVERED - not a
+  // placeholder, not an invented forecast. This asserts the absence rather than trusting it, because a
+  // weather module added later with a hardcoded value would otherwise look like a delivery.
+  const weather = await page.evaluate(() => {
+    const named = Array.from(document.querySelectorAll('.module')).filter((module) => /weather|forecast|temp/i.test(module.id + ' ' + module.textContent));
+    return { count: named.length, ids: named.map((module) => module.id) };
+  });
+  expect(weather.count, `no weather module may exist without a real source; found: ${weather.ids.join(', ')}`).toBe(0);
+  } finally { await close(); }
+});
+
+test('B2: a short sample history draws a short line and says so, rather than filling', async () => {
+  const { page, close } = await liveScene();
+  try {
+  await waitForLive(page);
+  // The ring buffer is the only source. Fewer than two samples is no line at all, and the module says
+  // "collecting" rather than drawing a flat line through one point - which would be an invented trend.
+  const result = await page.evaluate(() => {
+    const sparks = Array.from(document.querySelectorAll('.hud-spark'));
+    return sparks.map((svg) => ({
+      points: svg.querySelector('polyline')?.getAttribute('points')?.trim().split(/\s+/).length ?? 0,
+      label: svg.parentElement?.textContent?.slice(0, 60) ?? '',
+    }));
+  });
+  for (const spark of result) {
+    // One point is not a line. Zero points is not a widget. A drawn sparkline has at least two samples.
+    expect(spark.points, `a drawn sparkline must plot at least two real samples, got ${spark.points}`).toBeGreaterThanOrEqual(2);
+  }
   } finally { await close(); }
 });

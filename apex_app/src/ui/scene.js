@@ -545,6 +545,14 @@ const SCENE_PAGE_BASE = `<!doctype html>
       <h2>Disk</h2>
       <ul id="scene-disk" class="module-body"></ul>
     </section>
+    <section class="module" id="module-network" data-source-endpoint="/proc/net/dev (resources.network)" data-evidence-tier="measured">
+      <h2>Network</h2>
+      <ul id="scene-network" class="module-body"></ul>
+    </section>
+    <section class="module" id="module-battery" data-source-endpoint="/sys/class/power_supply (resources.battery)" data-evidence-tier="measured">
+      <h2>Battery</h2>
+      <ul id="scene-battery" class="module-body"></ul>
+    </section>
     <section class="module" id="module-processes" data-source-endpoint="/api/system/telemetry topProcesses" data-evidence-tier="measured">
       <h2>Processes</h2>
       <ul id="scene-processes" class="module-body"></ul>
@@ -1457,22 +1465,34 @@ export const SCENE_CLIENT = `'use strict';
     return Math.floor(delta / 3600) + 'h ago';
   }
 
-  /** Stamp a module with the provenance it must declare: source, tier, and reading time. */
+  /**
+   * Stamp a module with the provenance it must declare: source, tier, and reading time.
+   *
+   * THE TIME IS NEVER ABSENT. B1 asks every module to declare a last-update timestamp, and this used to set the
+   * attribute only when the reading carried one - so an executive module rendered from the boot read, which
+   * has no frame time, was visible and declaring two of the three things. A module that cannot say WHEN its
+   * number is from is not a live module; it is a number with a heading, and the reader has no way to tell
+   * whether it is a second or an hour old.
+   *
+   * When the reading carries no time of its own, the moment the client last read it IS that time, and it is
+   * honest: it says when this page obtained the value, which is the question a stale reading raises.
+   */
   function declare(id, source, tier, at) {
     var el = moduleEl(id);
     if (!el) return;
     el.setAttribute('data-source-endpoint', source);
     el.setAttribute('data-evidence-tier', tierWord(tier));
-    if (at) el.setAttribute('data-updated-at', at);
+    var stampAt = at || new Date().toISOString();
+    el.setAttribute('data-updated-at', stampAt);
     var stamp = el.querySelector('.module-stamp');
     if (stamp) {
       var age = stamp.querySelector('.module-age');
-      if (age) age.textContent = ageWords(at, Date.now());
+      if (age) age.textContent = ageWords(stampAt, Date.now());
       // The tier is a generated-content word in CSS (see .module-stamp::before) reading this attribute,
       // which keeps it out of the heading's own text: a screen reader announcing "measured" before every
       // module name would be noise, and the tooltip carries it in full.
       stamp.setAttribute('data-tier', tierWord(tier));
-      stamp.setAttribute('title', (source || '') + ' · ' + tierWord(tier) + (at ? ' · ' + at : ''));
+      stamp.setAttribute('title', (source || '') + ' · ' + tierWord(tier) + ' · ' + stampAt);
     }
   }
 
@@ -1678,6 +1698,20 @@ export const SCENE_CLIENT = `'use strict';
   }
 
   /** A module is only mountable if the FIRST reading has something real in it. */
+  /**
+   * A bytes-per-second rate, in the unit a person reads.
+   *
+   * Three significant figures at most, because "1,234,567 B/s" is a number a reader has to decode before it
+   * means anything. The unit is chosen so the number stays between 1 and 1000, and null - the first sample,
+   * where no rate exists yet - says so as a word rather than as 0, which would be a claim of silence.
+   */
+  function formatRate(bytesPerSecond) {
+    if (!Number.isFinite(bytesPerSecond)) return 'no rate yet';
+    if (bytesPerSecond < 1024) return Math.round(bytesPerSecond) + ' B/s';
+    if (bytesPerSecond < 1024 * 1024) return (bytesPerSecond / 1024).toFixed(1) + ' KB/s';
+    return (bytesPerSecond / (1024 * 1024)).toFixed(1) + ' MB/s';
+  }
+
   function resourcesOf(reading) {
     var r = reading && reading.resources;
     return r && typeof r === 'object' ? r : null;
@@ -1932,6 +1966,75 @@ export const SCENE_CLIENT = `'use strict';
         e.alerts === 0 ? 'no alerts' : e.alerts + ' alert(s)');
       // The first advisory by name, because a count is not a watchpoint - the owner needs to know WHAT.
       set(view.first, e.firstAdvisory || 'no advisory', e.firstAdvisorySeverity || '');
+    },
+  });
+
+  // --- 7b. NETWORK (B1) -------------------------------------------------------------------------
+  // A rate, not a total. /proc/net/dev is two running byte counters; plotting one as a graph draws a line
+  // that only rises, a shape that says "traffic" while measuring "uptime". The fabric subtracts two samples
+  // and this module plots the difference, and on the FIRST sample it says so instead of drawing.
+  defineModule({
+    id: 'network', listId: 'scene-network', source: '/proc/net/dev (resources.network)', tier: 'measured',
+    has: function (reading) {
+      var r = resourcesOf(reading);
+      return !!(r && r.network && r.network.available === true && r.network.rateAvailable === true);
+    },
+    mount: function (reading, list) {
+      var graphRow = document.createElement('li');
+      var rx = hudRow('', '');
+      var tx = hudRow('', '');
+      list.appendChild(graphRow); list.appendChild(rx); list.appendChild(tx);
+      return {
+        graphRow: graphRow, rx: rx, tx: tx,
+        rxMain: rx.querySelector('.hud-row-main'), rxMeta: rx.querySelector('.hud-row-meta'),
+        txMain: tx.querySelector('.hud-row-main'), txMeta: tx.querySelector('.hud-row-meta'),
+      };
+    },
+    update: function (view, reading) {
+      var net = resourcesOf(reading).network;
+      // Bytes per second, in the unit a person reads. The graph gets KB/s so the line is legible even on a
+      // quiet link, and the rows get the same number in the same unit - two different scales for one value
+      // would be a second reading pretending to be the same one.
+      var rxKb = net.rxPerSecond / 1024;
+      var txKb = net.txPerSecond / 1024;
+      clear(view.graphRow);
+      view.graphRow.appendChild(graphCell('net-rx', rxKb, 'rx KB/s', 150));
+      view.rxMain.textContent = formatRate(net.rxPerSecond);
+      view.rxMeta.textContent = 'in';
+      view.txMain.textContent = formatRate(net.txPerSecond);
+      view.txMeta.textContent = 'out';
+    },
+  });
+
+  // --- 7c. BATTERY (B1) -------------------------------------------------------------------------
+  // A desktop has no battery and that is a FACT, not a failure. B1's rule is that the module collapses on
+  // a machine that has none; showing 0% would be a reading of a battery that is not there. This machine has
+  // none, so on CI this module is correctly absent - which is why the gate asserts the ABSENCE explicitly
+  // rather than counting modules and assuming nine.
+  defineModule({
+    id: 'battery', listId: 'scene-battery', source: '/sys/class/power_supply (resources.battery)', tier: 'measured',
+    has: function (reading) {
+      var r = resourcesOf(reading);
+      return !!(r && r.battery && r.battery.available === true);
+    },
+    mount: function (reading, list) {
+      var chargeRow = bar('Charge', 0, '');
+      var stateRow = hudRow('', '');
+      list.appendChild(chargeRow); list.appendChild(stateRow);
+      return {
+        chargeRow: chargeRow, stateRow: stateRow,
+        fill: chargeRow.querySelector('.hud-bar-fill'), value: chargeRow.querySelector('.hud-bar-value'),
+        stateMain: stateRow.querySelector('.hud-row-main'), stateMeta: stateRow.querySelector('.hud-row-meta'),
+      };
+    },
+    update: function (view, reading) {
+      var battery = resourcesOf(reading).battery;
+      var fraction = battery.capacity / 100;
+      var step = Math.round(Math.max(0, Math.min(1, fraction)) * 200) / 2;
+      view.fill.className = 'hud-bar-fill fill-' + String(step).replace('.', '-');
+      view.value.textContent = battery.capacity + '%';
+      view.stateMain.textContent = battery.charging ? 'charging' : 'discharging';
+      view.stateMeta.textContent = battery.state || '';
     },
   });
 

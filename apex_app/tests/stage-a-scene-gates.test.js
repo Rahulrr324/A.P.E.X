@@ -1373,7 +1373,9 @@ test('B1: every module is wired to a widget, a source and a tier', () => {
   // the machine modules - renderModule rebuilds its subtree, and B3 requires zero node replacements - so
   // the assertion moves to the new contract rather than being deleted.
   assert.doesNotMatch(SCENE_CLIENT, /function fillList/, 'the dump renderer is gone');
-  const ids = ['clock', 'cpu', 'memory', 'disk', 'processes', 'git', 'approvals', 'watchpoints', 'latch'];
+  // B1's eleven. Network and battery are new in Stage B: both read a real kernel source, and the battery
+  // collapses on a machine that has none rather than reporting 0% of a battery that is not there.
+  const ids = ['clock', 'cpu', 'memory', 'disk', 'network', 'battery', 'processes', 'git', 'approvals', 'watchpoints', 'latch'];
   for (const id of ids) {
     // Each module has markup with a source and a tier declared ON THE ELEMENT...
     assert.match(SCENE_PAGE, new RegExp(`id="module-${id}" data-source-endpoint="[^"]+" data-evidence-tier="(measured|derived|local)"`),
@@ -1391,8 +1393,9 @@ test('B1: every module is wired to a widget, a source and a tier', () => {
     const inModule = SCENE_PAGE.split(`id="module-${id}"`)[1]?.split('<section')[0] ?? '';
     assert.ok(inModule.includes(`id="${listId}"`), `module ${id}: listId "${listId}" must be inside module-${id}`);
   }
-  // Nine modules on desktop is B1's floor of eight plus the clock.
-  assert.equal((SCENE_PAGE.match(/class="module"/g) ?? []).length, 9);
+  // Eleven modules: B1's floor of eight, plus the clock, plus network and battery. The floor is what
+  // matters - eleven declared modules that all mount is the target, and a machine with no battery shows ten.
+  assert.equal((SCENE_PAGE.match(/class="module"/g) ?? []).length, 11);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1546,9 +1549,11 @@ test('A-REV 2: no gate can pass by measuring an empty collection', () => {
 // STAGE B. The nine modules, the stream, and the rules that keep a live page honest.
 // =============================================================================================
 
-test('B1: nine modules, each declaring an endpoint and a tier, none reading a dead key', () => {
-  const ids = ['clock', 'cpu', 'memory', 'disk', 'processes', 'git', 'approvals', 'watchpoints', 'latch'];
-  assert.equal((SCENE_PAGE.match(/class="module"/g) ?? []).length, 9, 'nine modules ship');
+test('B1: eleven modules, each declaring an endpoint and a tier, none reading a dead key', () => {
+  // B1's eleven. Network and battery are new in Stage B: both read a real kernel source, and the battery
+  // collapses on a machine that has none rather than reporting 0% of a battery that is not there.
+  const ids = ['clock', 'cpu', 'memory', 'disk', 'network', 'battery', 'processes', 'git', 'approvals', 'watchpoints', 'latch'];
+  assert.equal((SCENE_PAGE.match(/class="module"/g) ?? []).length, 11, 'eleven modules ship');
   for (const id of ids) {
     const element = SCENE_PAGE.match(new RegExp(`<section class="module" id="module-${id}"[^>]*>`));
     assert.ok(element, `#module-${id} exists`);
@@ -1815,4 +1820,38 @@ test('B3 FLAKE-HUNT: five identical runs exist in CI, and the table is computed 
   // The summary distinguishes a flake from a deterministic failure, because they are different defects.
   assert.match(workflow, /flaky, always_failed, always_passed = \[\], \[\], \[\]/);
   assert.match(workflow, /the always-failing tests above are DEFECTS, not flakes/);
+});
+
+test('B1: every module declares a timestamp even when its reading carries none', () => {
+  // B1 asks every module for three declarations: source, tier, last-update. `declare()` set the third only
+  // when the reading carried a time - so an executive module rendered from the boot read was visible and
+  // declaring two of the three. A module that cannot say WHEN its number is from is a number with a
+  // heading; the reader cannot tell a second from an hour.
+  assert.match(SCENE_CLIENT, /var stampAt = at \|\| new Date\(\)\.toISOString\(\);/);
+  assert.match(SCENE_CLIENT, /el\.setAttribute\('data-updated-at', stampAt\)/);
+  assert.doesNotMatch(SCENE_CLIENT, /if \(at\) el\.setAttribute\('data-updated-at'/);
+  // And the human-readable age reads the same value, so the attribute and the words cannot disagree.
+  assert.match(SCENE_CLIENT, /ageWords\(stampAt, Date\.now\(\)\)/);
+});
+
+test('B1: weather is not delivered, and no module invents it', () => {
+  // The charter is explicit: weather only if a real source exists, otherwise NOT DELIVERED. Absence is
+  // asserted rather than trusted, because a hardcoded forecast added later would look like a delivery to
+  // every gate that only counts modules.
+  assert.doesNotMatch(SCENE_PAGE, /temperature|forecast|humidity|weather/i);
+  assert.doesNotMatch(SCENE_CLIENT, /weather|forecast/i);
+  const report = readFileSync(join(appRoot, 'reports', 'STAGE_B_REPORT.md'), 'utf8');
+  assert.match(report, /Weather[\s\S]{0,400}NOT DELIVERED/);
+});
+
+test('B1: the ledger records this stage, and names what each row cost', () => {
+  // A ledger row that only says what was added is a changelog. Every row here names the CI run or the
+  // measurement that FOUND the defect, because that is the part a reader cannot reconstruct from the diff.
+  const ledger = readFileSync(join(appRoot, 'reports', 'TEST_CHANGE_LEDGER.md'), 'utf8');
+  for (const id of ['L-89', 'L-90', 'L-91', 'L-92', 'L-93']) {
+    assert.match(ledger, new RegExp(`### ${id} - `), `${id} must exist`);
+  }
+  assert.match(ledger, /48096910887/, 'the duplicate-id run must be cited');
+  assert.match(ledger, /0px wider than the viewport/, 'the self-contradicting message must be quoted');
+  assert.match(ledger, /60 distinct test\(s\): 1 flaky, 5 always failing/, 'the flake table must be quoted');
 });
