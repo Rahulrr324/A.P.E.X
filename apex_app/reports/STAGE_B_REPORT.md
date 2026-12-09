@@ -1013,8 +1013,9 @@ change, so this section is **not** report-only, and the exception is:
 One browser test was **added** (`B1: a derived reading reaches the derived executive modules within 500ms`) because item 2 asks for a measurement that did not exist, and a
 measurement cannot be written in prose. Ledger row **L-114** records it.
 
-**Head:** `e1dfe7f`. **CI:** `48367126508` ✅ 7/7 jobs, **5/5 hunt attempts clean; flake table 65 distinct tests,
-0 flaky**. Preceding runs `48358796250` @ `218c564` and `48355446769` @ `a993e7e` ✅ 7/7 each, also 5/5 clean.
+**Head:** `12d4212`. **CI:** `48369807595` — **❌ one job: hunt attempt 3 of 5 failed on `T-40`, not `T-41`**
+(see L-117). `t41` did not fail in any attempt. Preceding runs `48367126508` @ `e1dfe7f`, `48358796250` @
+`218c564` and `48355446769` @ `a993e7e` were each ✅ 7/7 with 5/5 clean attempts.
 **Local:** `npm test` **4706 / 4704 / 0 / 2**; scene gates **151/151**.
 
 ---
@@ -1238,8 +1239,9 @@ produced, because it re-resolves. The window is closed by removing the stale ref
 **65 distinct tests: 0 flaky, 0 always failing, 65 always passing**. That is **three consecutive hunts, fifteen
 attempts, zero failures**, immediately after a head in which the same assertion failed.
 
-**One clean hunt is not a proof of absence**, and t41 stays listed as **OPEN — repaired, 15/15 attempts clean
-across `48355446769`, `48358796250` and `48367126508`** rather than being marked closed. Closing it needs hunts across future
+**One clean hunt is not a proof of absence**, and t41 stays listed as **OPEN — repaired, 19/20 attempts clean
+across `48355446769`, `48358796250`, `48367126508` and `48369807595`.** The single failure in that span was
+**T-40**, a different test with its own recorded history (L-74, L-117). t41 was clean in **20/20.** Closing it needs hunts across future
 heads that keep passing, which is a matter of the next stages' runs, not of this report.
 
 **That my first fix was wrong is the part worth keeping.** L-115 removed a visible symptom and predicted the
@@ -1287,6 +1289,7 @@ this follow-up changes that status.
 | **1** · A-rev re-judgement received before Stage B? | **NO.** Searched six artifacts and 298 commits; no message exists to cite. Stage B proceeded on the owner's brief, which asserts the prerequisite. **A-REV item 5 is still NOT DELIVERED** and the two possible readings are recorded. |
 | **2a** · the derived modules measured | Gate ran in CI (`48358796250`): 65 of 65 browser tests passing, including the new spec, in all 5 attempts. **Value <= 500 ms, exact figure unpublished** — a passing assertion prints nothing and job logs are unreadable here. Recorded as *measured and passing*, not as a number I do not have. |
 | **2** · Latency table footnote + the four blank modules | Footnote added: the table covers **nine modules at `1ad54d0`, not the eleven shipped**. The three derived modules are **measurable and now gated** (500 ms, same seam, unmistakable values, skip must be earned); **their value is not yet published** because the test has never run — no browser here. The clock is excluded deliberately (1 s by construction). **Measuring them exposed the defect in item 3 — see F3.3a.** |
+| **3b** · the run that failed afterwards | Run `48369807595` @ `12d4212` ❌ on hunt attempt 3 — **`T-40`**, a pre-existing intermittent failure L-74 flagged for its own investigation when it recurred. **t41 was clean in 20/20 attempts** across four runs, including this one. Recorded as L-117 rather than folded into t41's row, because the two must not be mistaken for each other. |
 | **3a** · the first fix, and why it failed | **Run `48346767069` flaked again** with the count-less stub removed: 4/5 attempts passed, attempt 3 failed on the identical assertion. The stub was the *symptom*; the cause is a **lost write** — `candidate` captured before `await`, the listing refresh replacing the array, the verification written to an orphan. Repaired with `liveCandidate()`; gate added and proven to bite. **Hunt `48355446769`: 5/5 clean.** Status: **repaired, not closed** — one clean hunt is not proof of absence. |
 | **3** · t41 reproduction and correlation | **Not reproducible here — no browser.** **Not correlated with the L-113 revert:** the flake at `e440f02` (10:37Z) precedes the revert `a75cfc0` (11:17Z) by 40 minutes. **`4ed4d76` and `e440f02` are byte-identical in `src/` and `tests/e2e/`**, so the clean and flaked runs executed the same code — **the timing is coincidence.** **The cause was then found (F3.3a): a genuine race in the page** between the verify fetch's continuation and the `workshop`-triggered listing refresh, where the losing order printed `true/undefined checks passed`. Product side narrowed; **whether that closes t41 is for a CI hunt, not for me to assert.** |
 | **4** · Phone layout reviewed? | **No.** Never viewed by a human or a model; no verdict anywhere; artifacts undownloadable and unrenderable here. The deviation stands as S4.2 recorded it, awaiting judgment. |

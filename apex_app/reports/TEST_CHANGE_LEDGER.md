@@ -1384,3 +1384,38 @@ correctly on the reverted code. A gate validated only against passing code is un
 passed with zero failed annotations, immediately after a run in which the same assertion failed on attempt 3. The
 race window is closed by removing the stale reference, not by widening a wait. **One clean hunt is not proof of
 absence:** t41 stays OPEN until hunts at later heads keep passing.
+
+### L-117 · T-40 recurred, as L-74 said it would, and t41 stayed clean
+
+**Run `48369807595` @ `12d4212`: ❌ one job — hunt attempt 3 of 5.**
+
+```
+attempt 3 FAILED: T-40: a two-file changeset is atomic, disk drift is measured and blocks the batch,
+and the command reference opens with a key => Error: expect(locator).toBeEnabled() failed
+```
+
+**This is not the t41 flake, and the distinction is the whole point of the row.** Four of five attempts passed,
+the failing test is T-40, and **T-41 did not fail in any attempt of this run or in the fifteen attempts before
+it.** The repair recorded in L-116 held through a run that did fail.
+
+**L-74 called this.** It recorded a single T-40 failure at run `47518064637`, said plainly that nothing in that
+change touched the changeset/drift/command paths, and closed with:
+
+> Recorded as an intermittent browser failure with no diagnosis rather than quietly re-run: if it recurs it needs
+> its own investigation, and if it does not, this row is the evidence that it happened once.
+
+**It has now recurred**, so by that row's own condition it needs its own investigation. Seen so far: `47518064637`
+(L-74), `48245999992` (L-106, 1/5), `b5c25dd`, and now `12d4212` (1/5).
+
+**What is known without a browser.** The failing step is `toBeEnabled()` on a locator inside the command-reference
+step of a long sequential walk. It is the same *shape* as the t41 failure: a control read before the render that
+enables it. That is a hypothesis, not a finding — and unlike t41 it has never been caught with the element named,
+which is why L-107's labels were added.
+
+**What was NOT done.** No change to T-40, no re-run to make it green, no assertion relaxed. Investigating it
+properly means reading the element it names when it next fails, and the run that just failed carries only
+`expect(locator).toBeEnabled()`, not the element. The label that would name it is in the assertion **message**,
+which this project's CI surfaces on failure — so the next occurrence should say which element. This row exists so
+that next occurrence is not mistaken for t41 and does not get absorbed into a fix for it.
+
+**Status: OPEN, pre-existing, unrelated to L-116.**
