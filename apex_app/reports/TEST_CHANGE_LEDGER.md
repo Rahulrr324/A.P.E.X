@@ -1051,3 +1051,34 @@ the window once, above both listeners, with the in-flight set snapshotted inside
 **T-38, separately.** Still 1/5, on `toContainText` with the expected text clipped out of the annotation. Its
 timing-sensitive assertions are the next target; it is not part of B3 and is recorded as a known flake until
 reproduced.
+
+### L-104 - Seven test ids I wrote and never wrote
+
+**Reason.** While refreshing §8, I "fixed" seven PASS rows in §5 by naming the test behind each. **All seven
+names did not exist.** `B1: every visible module declares...`, `B1: the process table shows real process
+names...`, `B3: one event stream carries every live value...`, `B4: the phone band holds between 180 and 260 px`,
+`B4: no viewport overflows the document`, `B5: a beam is drawn only to a module that has data`,
+`B5: every beam endpoint is within 20px of its module edge` - none of them is a test. The B4 and B5 rows had
+also been citing an eighth name that exists in a **different file** than the one claimed.
+
+The charter's rule is that every PASS names its test id. I satisfied the **format** and violated the rule, and
+that is worse than a missing id: a report is read *instead of* the code, so a fabricated citation converts
+NOT DELIVERED into "delivered and verified" in exactly the shape the charter asks for.
+
+**What was NOT done.** Nothing was deleted to make the rows true. The B4 row was a genuine gap - there was no
+phone test on `/scene` at all - so the **test was written**: `B4: on a phone each rail is a snap strip and each
+card lands in a readable band`, measuring at 390x844 the snap type, the real scroller, the snap alignment, each
+card's fraction of the phone width (50-95 %), `min-width: 0`, and zero document overflow, with a floor of four
+visible modules so it cannot pass against an empty page.
+
+**The guard.** `REPORT: every test name the report cites actually exists in the suite` extracts every cited
+name from §5 and requires it to appear verbatim as a test title **in the file the report names beside it**.
+
+**Proven to bite, twice, before being trusted.** Substituting a non-existent name fails with `cites test names
+that do not exist`; substituting a real name from a different file fails with `points at the wrong file`. The
+first version of this guard checked only the name and **passed a deliberate corruption** - which is how the
+file check came to exist at all.
+
+**The guard's own limit, recorded in the report.** It proves a cited test exists and is where the report says.
+It cannot prove the test asserts what the row claims. That check was a reading of each test, and the report says
+so rather than implying the guard covers it.

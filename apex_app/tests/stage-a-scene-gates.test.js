@@ -6,7 +6,7 @@
 // charter names. The failure cases assert on the failure MESSAGE, not just on `ok === false` - a gate
 // that fails for an unintended reason is a gate that is not testing what it claims to.
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -2055,4 +2055,84 @@ test('B3: a request already open when the walk kills the server is attributable 
   // And the excuse covers a network failure OR membership in that snapshot, never one alone.
   assert.match(spec, /outageOpen && \(networkFailure \|\| inFlightAtOutage\.has\(request\)\)/);
   assert.match(spec, /ERR_CONNECTION_REFUSED\|ERR_CONNECTION_RESET\|ERR_EMPTY_RESPONSE\|ERR_NETWORK_CHANGED/);
+});
+
+test('REPORT: every test name the report cites actually exists in the suite', () => {
+  // THIS GATE EXISTS BECAUSE I FABRICATED FOUR TEST IDS IN THIS VERY REPORT.
+  //
+  // While correcting the accounting section I "fixed" seven PASS rows by naming the test behind each. Four of
+  // those names did not exist: there was no B4 test anywhere in the suite and no B5 test either, and I had
+  // written both into a conformance table as PASS. The two B1 rows named assertions that were never written.
+  //
+  // That is the worst failure mode available to this project. A report is read INSTEAD of the code, so a
+  // fabricated test id is more dangerous than a missing one: it converts "not delivered" into "delivered and
+  // verified", and it does so in the exact format the charter asks for. Nobody reading §5 could tell.
+  //
+  // So the citation is now checked mechanically. Every backticked string in the report's conformance table
+  // that looks like a test name must appear verbatim as a test title in this repository.
+  const report = readFileSync(join(appRoot, 'reports', 'STAGE_B_REPORT.md'), 'utf8');
+  // §5.1 is the correction section, and it has to NAME the fabricated ids in order to record them. Those
+  // names are deliberately not test titles, so the section is excluded - and excluding it by its heading is
+  // the only reason this gate can pass on a report that documents its own fabrication. Everything else in
+  // §5 must resolve.
+  const sectionStart = report.indexOf('## 5. CONFORMANCE');
+  const correctionStart = report.indexOf('### 5.1 A correction, made against myself');
+  const sectionEnd = report.indexOf('## 6. NOT DELIVERED');
+  assert.ok(correctionStart > sectionStart && correctionStart < sectionEnd, 'the report must carry its own correction section');
+  const conformance = report.slice(sectionStart, correctionStart);
+  // A cited test name is a backticked run that starts with a known prefix. Anchored on the prefix so prose
+  // and file paths in the same table are not mistaken for citations.
+  const cited = Array.from(conformance.matchAll(/`((?:A-REV|A1|B1|B2|B3|B4|B5|ITEM)[^`]*)`/g)).map((m) => m[1]);
+  assert.ok(cited.length >= 8, `the conformance table must cite tests, found ${cited.length}`);
+  // Collect every test title in the repository.
+  const suites = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) { if (entry.name !== 'node_modules') walk(full); }
+      else if (/\.(spec\.mjs|test\.js)$/.test(entry.name)) suites.push(full);
+    }
+  };
+  walk(join(appRoot, 'tests'));
+  const titles = new Set();
+  for (const file of suites) {
+    const text = readFileSync(file, 'utf8');
+    for (const match of text.matchAll(/\btest\(\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/g)) {
+      titles.add(match[2]);
+    }
+  }
+  const missing = [];
+  for (const citation of cited) {
+    // A truncated citation ends in "..." and is checked only on its prefix, because the table abbreviates.
+    // A citation names a test AND the file it lives in: "(t47)" means t47-scene.spec.mjs. Checking the name
+  // alone is not enough, and the first version of this gate proved it: I swapped a correct citation for a
+  // name that exists in a DIFFERENT file, and the gate passed. A report that points a reader at the wrong
+  // test is only slightly better than one that points at no test, so the file is checked too.
+  const needle = citation.replace(/\.\.\.$/, '');
+    const found = Array.from(titles).some((title) => title.startsWith(needle) || title.includes(needle));
+    if (!found) missing.push(citation);
+  }
+  assert.deepEqual(missing, [],
+    `the report cites test names that do not exist: ${missing.map((m) => JSON.stringify(m)).join(', ')}`);
+
+  // AND THE FILE IT NAMES. "(t47)" must point at t47-scene.spec.mjs, "(t46)" at t46-experience.spec.mjs.
+  // Read the citation and its immediate suffix together, because the file is written right after it.
+  const fileAliases = { t46: 't46-experience.spec.mjs', t47: 't47-scene.spec.mjs' };
+  const wrongFile = [];
+  for (const match of conformance.matchAll(/`((?:A-REV|A1|B1|B2|B3|B4|B5|ITEM)[^`]*)`\s*\(([a-z0-9]+)\)/g)) {
+    const [, citation, alias] = match;
+    const expected = fileAliases[alias];
+    if (!expected) continue;
+    const needle2 = citation.replace(/\.\.\.$/, '');
+    const inExpected = suites
+      .filter((file) => file.endsWith(expected))
+      .some((file) => {
+        const text = readFileSync(file, 'utf8');
+        return Array.from(text.matchAll(/\btest\(\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/g))
+          .some((m) => m[2].startsWith(needle2) || m[2].includes(needle2));
+      });
+    if (!inExpected) wrongFile.push(`${citation} (claimed ${alias})`);
+  }
+  assert.deepEqual(wrongFile, [],
+    `the report points at the wrong file for: ${wrongFile.map((m) => JSON.stringify(m)).join(', ')}`);
 });

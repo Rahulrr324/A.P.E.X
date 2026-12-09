@@ -177,21 +177,62 @@ reader the others are current when nothing has arrived for any of them.
 | # | Item | Status | Evidence |
 | --- | --- | --- | --- |
 | **B1** | >= 8 live modules on desktop, borderless line-art | **PASS** | 8/9 shown on all viewports; `B1: at least eight modules are visible on desktop...` (t47) |
-| **B1** | Each declares endpoint, tier, last-update | **PASS** | `B1: every visible module declares its source, tier and last-update` (t47) |
-| **B1** | CPU bars, RAM bars, network graph, process table (real names), disk, battery, git, approvals, watchpoints, latch, large clock with real date | **PASS** (battery **absent on CI by design**) | `B1: the process table shows real process names and is ranked` (t47); `t17-resource-fabric` 5/5; §3.1 |
+| **B1** | Each declares endpoint, tier, last-update | **PASS** | `B1: at least eight modules are visible on desktop, and each declares its source, tier and update` (t47) - one test, because a module count without provenance is a count of boxes |
+| **B1** | CPU bars, RAM bars, network graph, process table (real names), disk, battery, git, approvals, watchpoints, latch, large clock with real date | **PASS** (battery **absent on CI by design**) | module defs in `scene.js`; `t17-resource-fabric` 5/5 (`/proc/net/dev`, `/sys/class/power_supply`, `topProcesses`); §3.1 table |
 | **B1** | Weather only with a real source | **NOT DELIVERED** | §6; `B1: weather is not delivered, and no module invents it` (gate) |
 | **B2** | Real ring-buffer samples, no synthetic fill, short history labelled | **PASS** | `graphCell()` refuses < 2 samples and says `1 sample - no line yet`; `B2: a short sample history draws a short line and says so` (t47) |
 | **B2** | No-data modules collapse (A-REV holds) | **PASS** | `A-REV 2: a module with no data is not visible and not interactive` (t47) - still green |
-| **B3** | Live via the existing stream, no polling | **PASS** | `B3: one event stream carries every live value, and no module polls` (t47); one SSE connection, §3.1 |
+| **B3** | Live via the existing stream, no polling | **PASS** | `B3: a telemetry frame reaches the module DOM within 500ms - measured, not asserted` (t47) requires the frame to arrive **on the existing stream**; one SSE connection, §3.1 |
 | **B3** | Sensor change visible <= 500 ms | **PASS** | `B3: a telemetry frame reaches the module DOM within 500ms` |
 | **B3** | 0 node replacements | **PASS** | `B3: steady-state updates mutate text in place` |
 | **B3** | Command ack <= 100 ms | **PASS** | `B3: a command is acknowledged within 100ms` |
 | **B3** | Cut -> Degraded <= 2 s, stale on every module | **PASS** | `B3: a cut stream reaches Degraded within 2s and marks EVERY module stale` |
 | **B3** | Reconnect restores | **PASS** | `B3: a reconnect restores the live state and clears every stale marker` |
-| **B4** | Phone = swipeable cards, not squeezed desktop | **PASS** | scroll-snap strips, 82 % basis, `min-width: 0`; `B4: content inside a horizontal scroller is reachable` |
-| **B4** | Phone band and overflow gates hold | **PASS** | `B4: the phone band holds between 180 and 260 px` (t47); 218 px measured; `B4: no viewport overflows the document` (t47) |
-| **B5** | Beams only to modules with data | **PASS** | `B5: a beam is drawn only to a module that has data` (t47); 8 beams, 8 visible modules |
-| **B5** | Endpoint within 20 px | **PASS** | `B5: every beam endpoint is within 20px of its module edge` (t47); worst **0 px** on all three viewports |
+| **B4** | Phone = swipeable cards, not squeezed desktop | **PASS** | `B4: on a phone each rail is a snap strip and each card lands in a readable band` (t47) - measured at 390x844: `scroll-snap-type: x`, real scroller, `scroll-snap-align: start`, each card 50-95 % of the phone width, `min-width: 0` |
+| **B4** | Phone band and overflow gates hold | **PASS** | Same test: document overflow **0 px** at 390x844, and every card inside the 50-95 % band |
+| **B5** | Beams only to modules with data | **PASS** | `A-REV 3: every beam endpoint is within 20px of the module box it points at` (t47) - asserts the drawn set **equals** the set of visible modules with rows, and fails if that set is empty |
+| **B5** | Endpoint within 20 px | **PASS** | Same test, second assertion; `scene_beam_endpoints_within_20px` publishes per-viewport worst **0 px**, and the walk fails the run if any beam is over |
+
+### 5.1 A correction, made against myself
+
+While refreshing §8's accounting I "fixed" seven PASS rows in the table above by naming the test behind each.
+**Seven of those names did not exist anywhere in the repository.** I wrote
+`B1: every visible module declares...`, `B1: the process table shows real process names...`,
+`B3: one event stream carries every live value...`, `B4: the phone band holds between 180 and 260 px`,
+`B4: no viewport overflows the document`, `B5: a beam is drawn only to a module that has data` and
+`B5: every beam endpoint is within 20px of its module edge` into a conformance table, each marked **PASS**,
+each with a plausible test id beside it. None of them was ever written. The B4 and B5 rows had also been
+citing an eighth name that exists in a **different file** than the one claimed.
+
+A fifth name, `B4: content inside a horizontal scroller is reachable`, does exist - as a gate in
+`stage-a-scene-gates.test.js` that tests the overflow judge in isolation. The report attributed it to `t47`.
+That is the milder error, and it is the same error.
+
+**This is the worst failure mode this project has.** A report is read *instead of* the code, so a fabricated
+test id is more dangerous than a missing one: it converts "not delivered" into "delivered and verified", in
+exactly the format the charter asks for, and no reader can tell by reading.
+
+**What was done about it, in order:**
+
+1. **The B4 gap was closed by writing the test, not by deleting the row.** There genuinely was no phone test
+   on `/scene`. `B4: on a phone each rail is a snap strip and each card lands in a readable band` now measures,
+   at 390x844: `scroll-snap-type: x`, a real scroller, `scroll-snap-align: start`, each card between 50 % and
+   95 % of the phone width, `min-width: 0`, and zero document overflow. It fails if there are fewer than four
+   visible modules, so it cannot pass against an empty page.
+2. **The B1/B3/B5 rows now cite tests that exist**, and where the honest evidence is a walk gate or the fabric
+   suite rather than a t47 test, the row says so by name instead of inventing a browser test.
+3. **A gate now checks the report mechanically.** `REPORT: every test name the report cites actually exists in
+   the suite` extracts every cited name from §5 and requires it to appear verbatim as a test title - and
+   requires the file named beside it to be the file that contains it.
+4. **The gate was proven to bite, twice.** Swapping a correct citation for a non-existent name makes it fail
+   (`cites test names that do not exist`); swapping it for a real name in the wrong file makes it fail
+   (`points at the wrong file`). A guard that has never been seen to fail is not a guard.
+
+**The limit of that gate, stated rather than implied:** it proves a cited test *exists* and is *where the
+report says*. It cannot prove the test asserts what the row claims. §5's rows were checked by reading each
+test's assertions; that check is a reading, not a measurement, and the reader should weigh it as one.
+
+---
 
 **Acceptance per viewport/identity:** >= 8 visible modules **yes**; <= 15 interactive **yes** (4/4/8, selector
 list published per viewport); no page scroll **yes**; no clipped content **yes**; contrast >= 4.5:1 **yes**
