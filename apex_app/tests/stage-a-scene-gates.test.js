@@ -2136,3 +2136,21 @@ test('REPORT: every test name the report cites actually exists in the suite', ()
   assert.deepEqual(wrongFile, [],
     `the report points at the wrong file for: ${wrongFile.map((m) => JSON.stringify(m)).join(', ')}`);
 });
+
+test('REPORT: every browser assertion that can fail on timing NAMES ITSELF', () => {
+  // The flake-hunt's annotations are truncated by GitHub, and Playwright's own failure output is ANSI
+  // coloured, so the assertion text is usually the part that is lost. `expect(locator, message)` prints the
+  // message BEFORE the coloured block, which means a labelled assertion survives truncation and an
+  // unlabelled one does not.
+  //
+  // T-38 and T-40 each flaked with an unreadable annotation - T-38 twice, never explained. This gate makes
+  // that impossible to repeat: every toContainText in those two files must carry a message naming the test
+  // and the element.
+  for (const [file, label] of [['t38-values-workspace-trace.spec.mjs', 'T-38'], ['t40-changeset-drift-command-help.spec.mjs', 'T-40']]) {
+    const spec = readFileSync(join(appRoot, 'tests', 'e2e', file), 'utf8');
+    const lines = spec.split('\n').filter((line) => /\.toContainText\(/.test(line));
+    assert.ok(lines.length > 0, `${file} must contain assertions`);
+    const unlabelled = lines.filter((line) => !new RegExp(`${label} [#a-zA-Z0-9-]+`).test(line));
+    assert.deepEqual(unlabelled, [], `${file} has assertions that cannot name themselves when they fail`);
+  }
+});

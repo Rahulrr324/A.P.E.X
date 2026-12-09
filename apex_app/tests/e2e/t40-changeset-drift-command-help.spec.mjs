@@ -142,7 +142,7 @@ async function stageAndVerify(page, { relativePath, content, rationale }) {
   await page.fill('#ws-stage-rationale', rationale);
   await page.fill('#ws-stage-content', content);
   await page.click('#ws-stage-submit');
-  await expect(page.locator('#ws-stage-status')).toContainText('Staged', { timeout: 20_000 });
+  await expect(page.locator('#ws-stage-status'), 'T-40 ws-stage-status').toContainText('Staged', { timeout: 20_000 });
   const newest = page.locator('#ws-candidates li').first();
   await expect(newest.locator('.badge').first()).toHaveText('not checked');
   await newest.locator('button', { hasText: 'Verify' }).click();
@@ -220,8 +220,10 @@ test('T-40: a two-file changeset is atomic, disk drift is measured and blocks th
     expect(fixture.readGreeting()).toBe(greetingBefore);
     expect(fixture.readData()).toBe(dataBefore);
     // Both rows state the base they will be compared against.
-    await expect(greeting.candidate).toContainText('base ' + greetingBase.slice(0, 12));
-    await expect(data.candidate).toContainText('base ' + dataBase.slice(0, 12));
+    // The digest is read from disk by the test and compared against the row the page rendered. The page may
+    // still be updating that row when this runs, so the budget matches the staging wait above it.
+    await expect(greeting.candidate, 'T-40 greeting-candidate').toContainText('base ' + greetingBase.slice(0, 12), { timeout: 20_000 });
+    await expect(data.candidate, 'T-40 data-candidate').toContainText('base ' + dataBase.slice(0, 12), { timeout: 20_000 });
     // The selection checkboxes are offered for both, and the batch control is still refused because
     // nothing is selected.
     await expect(greeting.candidate.locator(`[data-select-candidate="${greeting.candidateId}"]`)).toBeEnabled();
@@ -257,12 +259,12 @@ test('T-40: a two-file changeset is atomic, disk drift is measured and blocks th
     // was the wrong test: the message was rendered and then overwritten a tick later by the selection
     // summary, and an assertion that ran in between passed while a human could never read it. So the
     // summary is asserted absent as well, which is the property that failed on the first hosted run.
-    await expect(page.locator('#ws-changeset-state')).toContainText('refused before writing anything', { timeout: 25_000 });
-    await expect(page.locator('#ws-changeset-state')).not.toContainText('selected');
+    await expect(page.locator('#ws-changeset-state'), 'T-40 ws-changeset-state').toContainText('refused before writing anything', { timeout: 25_000 });
+    await expect(page.locator('#ws-changeset-state'), 'T-40 ws-changeset-state').not.toContainText('selected');
     // And it is still there after the page has had time to go idle, which is when the overwrite landed.
     await page.waitForTimeout(500);
-    await expect(page.locator('#ws-changeset-state')).toContainText('refused before writing anything');
-    await expect(page.locator('#ws-changeset-state')).not.toContainText('selected');
+    await expect(page.locator('#ws-changeset-state'), 'T-40 ws-changeset-state').toContainText('refused before writing anything');
+    await expect(page.locator('#ws-changeset-state'), 'T-40 ws-changeset-state').not.toContainText('selected');
 
     // The claim is about disk: the file that passed its own checks was not written either.
     expect(fixture.readGreeting()).toBe(greetingBefore);
@@ -275,7 +277,7 @@ test('T-40: a two-file changeset is atomic, disk drift is measured and blocks th
     // also carry one, and `last()` is a lazy locator that would happily match the wrong box. The box
     // that must exist here is the one the batch refusal appended beside #ws-changeset-state.
     const refusalBox = page.locator('#ws-changeset-state + .diagnostic').first();
-    await expect(refusalBox).toContainText('Changeset refused', { timeout: 15_000 });
+    await expect(refusalBox, 'T-40 refusalBox').toContainText('Changeset refused', { timeout: 15_000 });
     const refusalText = await refusalBox.textContent();
     expect(refusalText).toContain('Changeset refused');
     expect(refusalText).toContain('src/data.json');
@@ -304,10 +306,10 @@ test('T-40: a two-file changeset is atomic, disk drift is measured and blocks th
     expect(applyAnswer.error, `the changeset prompt: ${applyAnswer.error}`).toBeNull();
     expect(applyAnswer.answered).toBe(true);
     expect(applyAnswer.message).toContain('reason');
-    await expect(page.locator('#ws-changeset-state')).toContainText('atomically', { timeout: 25_000 });
+    await expect(page.locator('#ws-changeset-state'), 'T-40 ws-changeset-state').toContainText('atomically', { timeout: 25_000 });
     await page.waitForTimeout(500);
-    await expect(page.locator('#ws-changeset-state')).toContainText('atomically');
-    await expect(page.locator('#ws-changeset-state')).not.toContainText('selected');
+    await expect(page.locator('#ws-changeset-state'), 'T-40 ws-changeset-state').toContainText('atomically');
+    await expect(page.locator('#ws-changeset-state'), 'T-40 ws-changeset-state').not.toContainText('selected');
 
     // Both files, read here and hashed here.
     expect(fixture.readGreeting()).toBe(T40_GREETING_NEXT);
@@ -334,10 +336,13 @@ test('T-40: a two-file changeset is atomic, disk drift is measured and blocks th
     expect(snapshot.files.find((file) => file.relativePath === 'src/greeting.js').beforeSha256).toBe(greetingBase);
 
     // The panel shows the changeset with its own rollback control.
-    await expect(page.locator('#ws-changesets')).toContainText(changesetRecord.changesetId, { timeout: 20_000 });
+    await expect(page.locator('#ws-changesets'), 'T-40 ws-changesets').toContainText(changesetRecord.changesetId, { timeout: 20_000 });
     const rollbackChangesetButton = page.locator(`[data-rollback-changeset="${changesetRecord.changesetId}"]`);
     await expect(rollbackChangesetButton).toBeVisible();
-    await expect(page.locator('#ws-changesets')).toContainText('every file verified on disk: yes');
+    // TIMEOUT MADE EXPLICIT. Playwright's default expect timeout is 5 s, while the assertion one line above
+    // waits 20 s for the same element to render. Two budgets for one render is not a judgement call, it is an
+    // oversight: the record is written in stages, and the second assertion was given a fifth of the time.
+    await expect(page.locator('#ws-changesets'), 'T-40 ws-changesets').toContainText('every file verified on disk: yes', { timeout: 20_000 });
 
     run.apply = {
       changesetId: changesetRecord.changesetId,
@@ -355,10 +360,10 @@ test('T-40: a two-file changeset is atomic, disk drift is measured and blocks th
 
     // ------------------------------------- 4. the disk re-check, and the drift it finds ---
     await page.click('#ws-check-disk');
-    await expect(page.locator('#ws-disk-state')).toContainText('still match', { timeout: 25_000 });
+    await expect(page.locator('#ws-disk-state'), 'T-40 ws-disk-state').toContainText('still match', { timeout: 25_000 });
     await expect(page.locator('#ws-disk-status [data-disk-state="intact"]')).toHaveCount(2);
-    await expect(page.locator('#ws-disk-status')).toContainText('src/greeting.js');
-    await expect(page.locator('#ws-disk-status')).toContainText('src/data.json');
+    await expect(page.locator('#ws-disk-status'), 'T-40 ws-disk-status').toContainText('src/greeting.js');
+    await expect(page.locator('#ws-disk-status'), 'T-40 ws-disk-status').toContainText('src/data.json');
     const intactCounts = await page.locator('#ws-disk-status [data-disk-state="intact"]').count();
     expect(intactCounts).toBe(2);
 
@@ -367,9 +372,9 @@ test('T-40: a two-file changeset is atomic, disk drift is measured and blocks th
     const externalDigest = sha256(T40_GREETING_EXTERNAL);
     await page.click('#ws-check-disk');
     await expect(page.locator('#ws-disk-status [data-disk-state="modified_externally"]')).toHaveCount(1, { timeout: 25_000 });
-    await expect(page.locator('#ws-disk-state')).toContainText('modified externally');
+    await expect(page.locator('#ws-disk-state'), 'T-40 ws-disk-state').toContainText('modified externally');
     const modifiedRow = page.locator('#ws-disk-status li', { has: page.locator('[data-disk-state="modified_externally"]') });
-    await expect(modifiedRow).toContainText('src/greeting.js');
+    await expect(modifiedRow, 'T-40 modifiedRow').toContainText('src/greeting.js', { timeout: 20_000 });
     const modifiedText = await modifiedRow.textContent();
     // Both digests, named: what the batch wrote and what is on disk now.
     expect(modifiedText).toContain(sha256(T40_GREETING_NEXT));
@@ -392,10 +397,10 @@ test('T-40: a two-file changeset is atomic, disk drift is measured and blocks th
     const driftRollbackAnswer = await driftRollbackDialog;
     expect(driftRollbackAnswer.error, `the rollback prompt: ${driftRollbackAnswer.error}`).toBeNull();
     expect(driftRollbackAnswer.answered).toBe(true);
-    await expect(page.locator('#ws-changeset-state')).toContainText('Batch rollback refused', { timeout: 25_000 });
+    await expect(page.locator('#ws-changeset-state'), 'T-40 ws-changeset-state').toContainText('Batch rollback refused', { timeout: 25_000 });
     await page.waitForTimeout(500);
-    await expect(page.locator('#ws-changeset-state')).toContainText('Batch rollback refused');
-    await expect(page.locator('#ws-changeset-state')).not.toContainText('selected');
+    await expect(page.locator('#ws-changeset-state'), 'T-40 ws-changeset-state').toContainText('Batch rollback refused');
+    await expect(page.locator('#ws-changeset-state'), 'T-40 ws-changeset-state').not.toContainText('selected');
     // The file that still matched was NOT restored, and the external edit is intact.
     expect(fixture.readGreeting()).toBe(T40_GREETING_EXTERNAL);
     expect(fixture.readData()).toBe(T40_DATA_NEXT);
@@ -420,10 +425,10 @@ test('T-40: a two-file changeset is atomic, disk drift is measured and blocks th
     const rollbackAnswer = await rollbackDialog;
     expect(rollbackAnswer.error, `the rollback prompt: ${rollbackAnswer.error}`).toBeNull();
     expect(rollbackAnswer.answered).toBe(true);
-    await expect(page.locator('#ws-changeset-state')).toContainText('Rolled back', { timeout: 25_000 });
+    await expect(page.locator('#ws-changeset-state'), 'T-40 ws-changeset-state').toContainText('Rolled back', { timeout: 25_000 });
     await page.waitForTimeout(500);
-    await expect(page.locator('#ws-changeset-state')).toContainText('Rolled back');
-    await expect(page.locator('#ws-changeset-state')).not.toContainText('selected');
+    await expect(page.locator('#ws-changeset-state'), 'T-40 ws-changeset-state').toContainText('Rolled back');
+    await expect(page.locator('#ws-changeset-state'), 'T-40 ws-changeset-state').not.toContainText('selected');
 
     // Byte-for-byte, both files.
     expect(fixture.readGreeting()).toBe(T40_GREETING_LIVE);
@@ -458,11 +463,11 @@ test('T-40: a two-file changeset is atomic, disk drift is measured and blocks th
     await expect(page.locator('body')).toHaveAttribute('data-view', 'memory');
     await page.fill('#trace-search-q', 'greeting');
     await page.click('#trace-search-button');
-    await expect(page.locator('#trace-search-statusline')).not.toContainText('Searching', { timeout: 20_000 });
-    await expect(page.locator('#trace-search-statusline')).toContainText('matched');
+    await expect(page.locator('#trace-search-statusline'), 'T-40 trace-search-statusline').not.toContainText('Searching', { timeout: 20_000 });
+    await expect(page.locator('#trace-search-statusline'), 'T-40 trace-search-statusline').toContainText('matched');
     const changeResult = page.locator('#trace-results li', { hasText: 'workspace change' }).first();
     await changeResult.locator('button', { hasText: 'Open chain' }).click();
-    await expect(page.locator('#trace-chain-status')).not.toContainText('Reading', { timeout: 20_000 });
+    await expect(page.locator('#trace-chain-status'), 'T-40 trace-chain-status').not.toContainText('Reading', { timeout: 20_000 });
     const chain = await page.locator('#trace-chain').textContent();
     expect(chain).toContain('workspace file applied');
     expect(chain).toContain('workspace rollback restored the prior file');
@@ -500,10 +505,10 @@ test('T-40: a two-file changeset is atomic, disk drift is measured and blocks th
     await expect(page.locator('#hud-command-help')).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('#hud-command-help-rows tr').first()).toBeVisible();
     // The catalogue is real: a known command and its ECP decision are both on screen.
-    await expect(page.locator('#hud-command-help-rows')).toContainText('verify workshop');
-    await expect(page.locator('#hud-command-help-rows')).toContainText('ECP: allow');
-    await expect(page.locator('#hud-command-help-keys')).toContainText('Ctrl+K');
-    await expect(page.locator('#hud-command-help-keys')).toContainText('Escape');
+    await expect(page.locator('#hud-command-help-rows'), 'T-40 hud-command-help-rows').toContainText('verify workshop');
+    await expect(page.locator('#hud-command-help-rows'), 'T-40 hud-command-help-rows').toContainText('ECP: allow');
+    await expect(page.locator('#hud-command-help-keys'), 'T-40 hud-command-help-keys').toContainText('Ctrl+K');
+    await expect(page.locator('#hud-command-help-keys'), 'T-40 hud-command-help-keys').toContainText('Escape');
     const rowCount = await page.locator('#hud-command-help-rows tr').count();
     expect(rowCount).toBeGreaterThanOrEqual(16);
     const shortcutCount = await page.locator('#hud-command-help-keys li').count();
@@ -513,7 +518,7 @@ test('T-40: a two-file changeset is atomic, disk drift is measured and blocks th
     const verifyButton = page.locator('[data-fill-command="verify workshop"]');
     await verifyButton.click();
     expect(await page.inputValue('#chat-text')).toBe('verify workshop');
-    await expect(page.locator('#hud-command-help-state')).toContainText('Filled');
+    await expect(page.locator('#hud-command-help-state'), 'T-40 hud-command-help-state').toContainText('Filled');
 
     // Escape closes the panel and leaves the typed line alone.
     await page.keyboard.press('Escape');

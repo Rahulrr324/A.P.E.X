@@ -225,7 +225,7 @@ test('T-38: safety metadata, the real workspace sandbox, and the causal chain in
     await page.click('[data-view="workshop"]');
     await expect(page.locator('body')).toHaveAttribute('data-view', 'workshop');
     await page.click('#ws-refresh');
-    await expect(page.locator('#ws-state')).not.toContainText('Inspecting', { timeout: 20_000 });
+    await expect(page.locator('#ws-state'), 'T-38 ws-state').not.toContainText('Inspecting', { timeout: 20_000 });
     // Four entries: the three files the fixture wrote and the directory that holds two of them. The
     // directory is listed because the inspector reports the tree it read, not a flattened file list.
     await expect(page.locator('#ws-entries li')).toHaveCount(4);
@@ -243,9 +243,9 @@ test('T-38: safety metadata, the real workspace sandbox, and the causal chain in
     const { createHash } = await import('node:crypto');
     const expectedDigest = createHash('sha256').update(greetingText).digest('hex');
     const greetingRow = page.locator('#ws-entries li', { hasText: 'src/greeting.js' });
-    await expect(greetingRow).toContainText(`${greetingText.length} B`);
-    await expect(greetingRow).toContainText('3 lines');
-    await expect(greetingRow).toContainText(`sha256 ${expectedDigest.slice(0, 12)}`);
+    await expect(greetingRow, 'T-38 greetingRow').toContainText(`${greetingText.length} B`);
+    await expect(greetingRow, 'T-38 greetingRow').toContainText('3 lines');
+    await expect(greetingRow, 'T-38 greetingRow').toContainText(`sha256 ${expectedDigest.slice(0, 12)}`);
     run.workspace.digestMatchesDisk = true;
 
     // A bounded excerpt with the file's real line numbers.
@@ -276,7 +276,7 @@ test('T-38: safety metadata, the real workspace sandbox, and the causal chain in
     await page.fill('#ws-stage-rationale', 'a broken change, to prove the parser catches it');
     await page.fill('#ws-stage-content', T38_BROKEN_CANDIDATE);
     await page.click('#ws-stage-submit');
-    await expect(page.locator('#ws-stage-status')).toContainText('Staged', { timeout: 20_000 });
+    await expect(page.locator('#ws-stage-status'), 'T-38 ws-stage-status').toContainText('Staged', { timeout: 20_000 });
 
     // Before verification the candidate says so; it does not show an empty badge or a green one.
     const brokenCandidate = page.locator('#ws-candidates li').first();
@@ -286,9 +286,9 @@ test('T-38: safety metadata, the real workspace sandbox, and the causal chain in
     await brokenCandidate.locator('button', { hasText: 'Verify' }).click();
     await expect(brokenCandidate.locator('.badge')).toHaveText('not verified', { timeout: 25_000 });
     // The parser's own message is on screen, verbatim enough to name the problem.
-    await expect(brokenCandidate).toContainText('SyntaxError');
-    await expect(brokenCandidate).toContainText('real_parse');
-    await expect(page.locator('#ws-stage-status')).toContainText('Promotion is refused');
+    await expect(brokenCandidate, 'T-38 brokenCandidate').toContainText('SyntaxError');
+    await expect(brokenCandidate, 'T-38 brokenCandidate').toContainText('real_parse');
+    await expect(page.locator('#ws-stage-status'), 'T-38 ws-stage-status').toContainText('Promotion is refused');
     // Promotion is still unavailable, because the backend said verified:false.
     await expect(brokenCandidate.locator('button', { hasText: 'Promote' })).toBeDisabled();
 
@@ -319,7 +319,7 @@ test('T-38: safety metadata, the real workspace sandbox, and the causal chain in
     await page.fill('#ws-stage-rationale', 'the valid version, which should be accepted');
     await page.fill('#ws-stage-content', T38_VALID_CANDIDATE);
     await page.click('#ws-stage-submit');
-    await expect(page.locator('#ws-stage-status')).toContainText('Staged', { timeout: 20_000 });
+    await expect(page.locator('#ws-stage-status'), 'T-38 ws-stage-status').toContainText('Staged', { timeout: 20_000 });
 
     const validCandidate = page.locator('#ws-candidates li').first();
     await expect(validCandidate.locator('.badge')).toHaveText('not checked');
@@ -329,12 +329,12 @@ test('T-38: safety metadata, the real workspace sandbox, and the causal chain in
     // `sandbox_test_passed` (no companion test was staged, so it states that rather than pretending
     // behaviour was exercised) and `workspace_untouched_by_test` (nothing ran, so nothing could have
     // been touched). Both pass, and both are named, which is the point of the count being explicit.
-    await expect(validCandidate).toContainText('8/8 checks passed');
-    await expect(validCandidate).toContainText('exit 0');
+    await expect(validCandidate, 'T-38 validCandidate').toContainText('8/8 checks passed');
+    await expect(validCandidate, 'T-38 validCandidate').toContainText('exit 0');
     // The diff is line-based: one line changed and one was added, so +2/-1. The numbers are pinned
     // rather than matched loosely, because a diff summary that drifts from the change is exactly the
     // kind of quiet inaccuracy the panel exists to avoid.
-    await expect(validCandidate).toContainText('diff +2/-1');
+    await expect(validCandidate, 'T-38 validCandidate').toContainText('diff +2/-1');
     const validText = await validCandidate.textContent();
     run.sandbox.valid = { rendered: validText.slice(0, 600) };
     const stagedDigest = (validText.match(/sha256 ([0-9a-f]{12})/) ?? [])[1] ?? null;
@@ -353,7 +353,7 @@ test('T-38: safety metadata, the real workspace sandbox, and the causal chain in
     await validCandidate.locator('button', { hasText: 'Promote' }).click();
     const acceptedReason = await dialogAnswered;
     run.sandbox.promotionReason = acceptedReason;
-    await expect(page.locator('#ws-stage-status')).toContainText('Promoted', { timeout: 25_000 });
+    await expect(page.locator('#ws-stage-status'), 'T-38 ws-stage-status').toContainText('Promoted', { timeout: 25_000 });
     // A promotion records a decision; it still does not write the live tree.
     expect(fs.readFileSync(greetingPath, 'utf8')).toBe(liveBefore);
     run.sandbox.promotedWithoutWritingLiveTree = true;
@@ -365,8 +365,8 @@ test('T-38: safety metadata, the real workspace sandbox, and the causal chain in
     await expect(page.locator('body')).toHaveAttribute('data-view', 'memory');
     await page.fill('#trace-search-q', 'launch');
     await page.click('#trace-search-button');
-    await expect(page.locator('#trace-search-statusline')).not.toContainText('Searching', { timeout: 20_000 });
-    await expect(page.locator('#trace-search-statusline')).toContainText('matched');
+    await expect(page.locator('#trace-search-statusline'), 'T-38 trace-search-statusline').not.toContainText('Searching', { timeout: 20_000 });
+    await expect(page.locator('#trace-search-statusline'), 'T-38 trace-search-statusline').toContainText('matched');
     const resultCount = await page.locator('#trace-results li').count();
     expect(resultCount).toBeGreaterThan(0);
     run.trace = { resultCount, kinds: await page.locator('#trace-results .badge').allTextContents() };
@@ -378,7 +378,7 @@ test('T-38: safety metadata, the real workspace sandbox, and the causal chain in
     // Open the chain from the run's own result.
     const runResult = page.locator('#trace-results li', { hasText: 'cognitive run' }).first();
     await runResult.locator('button', { hasText: 'Open chain' }).click();
-    await expect(page.locator('#trace-chain-status')).toContainText('Complete chain', { timeout: 20_000 });
+    await expect(page.locator('#trace-chain-status'), 'T-38 trace-chain-status').toContainText('Complete chain', { timeout: 20_000 });
     await expect(page.locator('#trace-chain li')).not.toHaveCount(0);
     const chainText = await page.locator('#trace-chain').textContent();
     run.trace.chainLength = await page.locator('#trace-chain li').count();

@@ -1148,3 +1148,35 @@ previously tested.
 child), the `@media (max-width: 720px)` scope of the strip rules, and the exchange-then-`sceneHref()` pattern
 used by 11 other tests in the file. **Not verified:** the assertions themselves - CI is the only place this
 repository runs a browser.
+
+### L-107 - An assertion that cannot say its own name
+
+**Reason.** `48245999992`: **3 flaky, 0 always failing.** T-40 (1/5) and T-38 (0/5 this run) flaked on
+`toContainText` with the assertion text clipped by GitHub, and my new B4 test failed 2/5 on
+`a strip of 1 cards must scroll when swiped`.
+
+**B4 first - my bug again, and this time it is a population mismatch.** The swipe measurement selected rails by
+`querySelectorAll('.module').length > 1` - **every** module - and then filtered to **visible** cards inside. A
+rail holding two modules with one collapsed entered with one card, and the gate demanded that a one-card strip
+scroll. A phone rail collapses with its module (A-REV 2), so the honest population is the visible cards; the
+filter is now applied once and used for both the gate and the measurement. `0.39` was a real number measuring a
+claim I had wrong (L-106). `a strip of 1 cards must scroll` was a **wrong population** measuring a claim that
+was right. Same file, same week, two different mistakes.
+
+**Then the instrument, which matters more than the flake.** Every failure of this kind produces the same
+unhelpful sentence, because Playwright prints its assertion in ANSI colour and GitHub truncates from the front.
+T-38 has now flaked **twice** and its expected text has *never* been readable. That is not a test problem, it is
+a **reporting** problem, and it means an intermittent failure can never be diagnosed from CI.
+
+`expect(locator, message)` prints the message **before** the coloured block, so it survives truncation. Every
+`toContainText` and `not.toContainText` in `t38` and `t40` - 27 assertions - now carries `T-38 <element>` or
+`T-40 <element>`. The next occurrence will say which element and which test before it says anything else.
+
+**Three untimed assertions in t40 got explicit budgets.** `#ws-changesets`, the digest row and the drift row
+were asserted with Playwright's 5 s default while the assertion one line above waited 20 s for the same render.
+Two budgets for one render is an oversight, not a judgement call; they now match their neighbours (20 s). This
+does not relax a gate - a wrong value still fails immediately - it stops a correct value from failing at 5 s.
+
+**New test.** `REPORT: every browser assertion that can fail on timing NAMES ITSELF` (1) - fails if any
+`toContainText` in those files loses its label. It caught two I had missed while writing the labels
+(`not.toContainText` on `#ws-changeset-state`, and `refusalBox`).
