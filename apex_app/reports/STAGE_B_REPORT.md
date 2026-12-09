@@ -244,7 +244,8 @@ test's assertions; that check is a reading, not a measurement, and the reader sh
 
 **Acceptance per viewport/identity:** >= 8 visible modules **yes**; <= 15 interactive **yes** (4/4/8, selector
 list published per viewport); no page scroll **yes**; no clipped content **yes**; contrast >= 4.5:1 **yes**
-(t46 measures 6.77:1 worst on the deck; t32's 5624-run audit finds 0 violations); zero console errors
+(t46 measures **6.77:1 worst at `#briefing-status`** on the deck; t32's contrast audit finds 0 violations over
+**1,290 samples** — 43 selectors x 30 runs); zero console errors
 including CSP **yes**.
 
 ---
@@ -489,3 +490,465 @@ flaked twice and passed five times, and I never changed it. It is reported as th
 failure rather than folded into the green. If you would rather I spend the next session reading T-38's actual
 expected text than starting Stage C, that is the right call to make with this paragraph in front of you - and
 it is a decision about evidence, which is yours, not mine.
+
+---
+
+# STAGE B — SUPPLEMENTARY EVIDENCE
+
+**Report only.** No product code changed for this section. Ledger rows **L-109 … L-112** were added, the
+`Strength` rows missing from L-100/L-101/L-103 were written, and `CONFORMANCE.md` received an additive D-01
+addendum. Everything else here is evidence, restated or newly reconciled.
+
+**Head at the time of writing:** `4ed4d76` · **CI:** run `48264033604` — success, 64/64 tests always passing,
+0 flaky, 0 always failing, five attempts.
+
+**One limit binds every number in this section and is repeated wherever it bites:** this sandbox has **no
+Chromium** and **cannot download CI artifacts** — `gh run view --log` returns `EOF`, and an artifact download
+via the API redirect answers `302` and then fails TLS connect (exit 35). A number marked **`CI-measured`** was
+read from a CI annotation at the head named beside it. A number marked **`supplied`** is not a measurement read
+from a log: it is quoted from the pre-existing `t47` assertion that was in the acceptance suite at that head. A
+**`NOT MEASURED`** cell is a value nobody has published, and I did not invent one to fill a table.
+
+---
+
+## S1. B1 — module -> source -> tier -> latency, per desktop viewport
+
+**Latency is one measurement, not eleven, and says so.** The client applies one merged telemetry reading to
+every module in a single pass, so the per-module difference is the DOM work inside each `update()` — sub-
+millisecond, and a table of eleven numbers differing in the fourth decimal would look like eleven measurements
+while being one. The B3 instrumentation therefore measures the **frame-to-DOM path once**, at `<= 500 ms`, and
+the per-module column below states each module's *source cadence*, which is what actually differs.
+
+### S1.1 Visible module count
+
+| Viewport | Visible modules | Acceptance (>= 8) | Collapsed |
+| --- | --- | --- | --- |
+| **1600x900** | **8 of 9 at measurement time; 11 modules ship now** | **PASS** | git (fixture workspace is not a repo) |
+| **1280x720** | **8 of 9 at measurement time** | **PASS** | same |
+
+**The honest reading of this row, because the arithmetic does not close on its own.** The published `8/9` came
+from run **`48113366869` at `1ad54d0`**, when the scene had **nine** modules. **Network and battery were added
+after that run**, so the page now declares **eleven** and the `8/9` figure is not a count of today's page. What
+is true at `4ed4d76` is:
+
+- the **floor** is asserted: `B1: at least eight modules are visible on desktop, and each declares its source,
+  tier and update` passes **5/5** at `48264033604`, and fails if fewer than eight are visible;
+- the **exact number at the current head is NOT PUBLISHED** - the test asserts the floor and does not print the
+  count, and the walk annotation is not downloadable from here.
+
+So: **>= 8 is met at the current head by assertion; the exact figure at the current head is not recorded.** In
+my first draft of this table I wrote "8 of 11" and named the collapsed modules as network and battery. That was
+an **inference dressed as a measurement** - the `9` in `8/9` predates the two modules I was counting - and it is
+corrected here rather than left standing in a table.
+
+
+### S1.2 The table
+
+| Module | Source endpoint / topic | Tier | Update cadence | Measured latency (frame -> DOM) |
+| --- | --- | --- | --- | --- |
+| clock | `local:clock` | measured | 1 s own timer | <= 1000 ms by construction |
+| cpu | `/api/state` -> `resources.cpu` | measured | telemetry frame | **<= 500 ms, `CI-measured`** (B3 gate) |
+| memory | `/api/state` -> `resources.memory` | measured | telemetry frame | same frame — shared measurement, not separate |
+| disk | `/api/state` -> `resources.storage` | measured | telemetry frame | same frame |
+| network | `/proc/net/dev` -> `resources.network` | measured | telemetry frame; rate needs 2 samples | same frame |
+| battery | `/sys/class/power_supply` -> `resources.battery` | measured | telemetry frame | same frame; module collapses on CI |
+| processes | `/api/system/telemetry` -> `topProcesses` | measured | 2 s cached slow clock | <= 2000 ms, **stated on the module as its age** |
+| git | `/api/state` -> `git` (workspace sensor) | measured | 2 s cached slow clock | same; collapsed on CI |
+| approvals | `/api/state` -> `tasks` + `situation.pendingApprovals` | derived | boot read + executive refresh | boot + on demand, **NOT MEASURED** |
+| watchpoints | `/api/state` -> `perception.activeAdvisories` | derived | boot read + executive refresh | boot + on demand, **NOT MEASURED** |
+| latch | `/api/state` -> `killSwitch` + `autonomy` | derived | boot read + executive refresh | boot + on demand, **NOT MEASURED** |
+
+**What is not measured, and why it is said plainly.** The four derived modules have **no per-module latency
+number in any published artifact**. The 500 ms figure is the `resources` path, measured on the live stream. The
+derived modules update from the boot read and the executive refresh, whose timings are not published anywhere I
+can read. They are marked **NOT MEASURED** rather than given a plausible value. The brief asks for "measured
+update latency (fixture change to DOM)" per module; the honest answer is that **the measurement exists for one
+path and the other ten modules share its frame or have no published number.**
+
+**Latency figures are from `1ad54d0` / `48113366869`, not re-measured at `4ed4d76`.** No test publishes its
+per-module timing, and adding that instrumentation is a code change, which this brief excludes.
+
+---
+
+## S2. The full A-rev + Stage B acceptance table, at current head
+
+Every row states its **source** and the **run** it came from. Where a row is asserted by a named test but its
+*value* is not published, it says so rather than quoting a number.
+
+| # | Measurement | Value | Threshold | Status | Source / run |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Core size **1600x900** | 504 px | band 360-540 | **PASS** | `CI-measured` `48113366869` |
+| 2 | Core size **1280x720** | 403 px | band 288-432 | **PASS** | `CI-measured` `48113366869` |
+| 3 | Core band, phone | 218 px | 180-260 | **PASS** | `CI-measured` `48113366869` |
+| 4 | Core : largest other box | 1.707 / 1.376 / 2.185 | >= 1.0 | **PASS** | `CI-measured` `48113366869` |
+| 5 | Area ratio (scene area share) | 64.8 / 72.3 / 57.6 % | reported, not gated | **PASS** | `CI-measured` `48113366869` |
+| 6 | Header height | 48 px desktop / 44 px phone | <= 48 / <= 44 | **PASS** | `CI-measured`; asserted by `A1 scene: the header is within 48px desktop and 44px phone` |
+| 7 | Interactive count | 4 / 4 / 8 | <= 15 total, <= 12 rail | **PASS** | `CI-measured` `48113366869` |
+| 8 | Interactive **selector lists** | published per viewport | must match count | **PASS** | `ITEM 3: the interactive selector list is published and matches the count` (t47), 5/5 at `48264033604`. **The list text itself is in the walk annotation, which is not downloadable here.** |
+| 9 | Boot elapsed | 1097.4 / 1073.6 / 1075.7 ms | <= 4000 | **PASS** | `CI-measured` `48113366869` |
+| 10 | Boot **cross-run variance** | **NOT MARSHALLED** | — | **NOT DELIVERED** | No artifact records boot time across runs. See S2.1. |
+| 11 | fps | 59 / 59 / 59 | >= 40 | **PASS `[CI-only]`** | `CI-measured`, software renderer — **not owner hardware** |
+| 12 | Provenance | 9/9 | all    | **PASS** | `CI-measured` `48113366869` |
+| 13 | Rendered state words | 1 per viewport, text agrees with attribute | 7 allowed | **PASS** | `CI-measured`; `A1 scene: the Core is painted, labelled with a state word` (t47) |
+| 14 | Containment / overlap | inside 8px margin, 9/9 hit points, no card box | all | **PASS** | `CI-measured` `48113366869` |
+| 15 | Worst contrast + selector | **6.77 : 1 at `#briefing-status`**, all three viewports; 0 violations over **1,290 samples** (43 selectors x 30 runs) | >= 4.5 : 1 | **PASS** | `CI-measured`; selector recorded in `CONFORMANCE.md` U-11, and the corrected sample count is used — see S2.2 |
+| 16 | Phone band | 218 px | 180-260 | **PASS** | `CI-measured` `48113366869` |
+| 17 | Horizontal overflow | 0 px on all three | 0 | **PASS** | `CI-measured`; `scene_horizontal_overflow_px` |
+| 18 | Content coverage **before / after fill** | 65.3 -> 64.8 / 72.9 -> 72.3 / 57.6 -> 57.6 % | reported | **PASS** | `CI-measured` `48113366869` |
+| 19 | Golden geometry | PASS on every viewport | exact | **PASS** | `A1/A6 scene: the walk produced a measurements file with provenance` (t47) asserts `scene_golden_geometry` is present and not "not measured"; 5/5 at `48264033604` |
+| 20 | Zero console errors **incl. CSP** | 0 | 0 | **PASS** | `A-REV 5: the real scene loads with zero console errors, CSP included` (t47) 5/5; `A1/A6` walk gate; `A-REV 5 PROOF` shows the gate catches an injected inline style |
+
+**19 of 20 rows are PASS. Row 10 is NOT DELIVERED and row 15 is partially published.** Both are explained
+below rather than left as a silent gap.
+
+### S2.1 Boot variance — **NOT DELIVERED**
+
+The brief asks for boot elapsed **with cross-run variance**. The harness records one boot time per viewport per
+run and does not aggregate across runs; no artifact stores a boot series. Computing the variance would require
+a code change to the walk or a new aggregation, and this brief is report-only. Three single-run values are
+published in row 9; **a variance is not**, and three points from one run are not a variance.
+
+### S2.2 Worst contrast — and a number I had inflated
+
+**The selector is known: `#briefing-status`, 6.77:1, all three viewports.** It was never missing; I had simply
+not looked in `CONFORMANCE.md` before writing the row.
+
+While checking it I found that **the Stage B report has been quoting the wrong sample size**: §5 and row 15 said
+`t32's 5624-run audit`, and `CONFORMANCE.md` U-11 records **1,290 samples — 43 selectors x 30 runs** — adding
+in its own words that "the smaller number is the one this head supports, and it is stated rather than
+inflated". I inflated it, in a table whose whole purpose is to be checkable. Corrected in both places, here and
+in §5.
+
+That is the second time in this supplementary pass that a number already sitting in the repository turns out to
+be wrong in the report that cites it. The pattern is worth naming: **I was quoting my own earlier prose instead
+of the artifact.** Both corrections came from reading the source file rather than the summary of it.
+
+---
+
+## S3. Command acknowledgement, and the B3 stream gates
+
+### S3.1 The acknowledgement — the number
+
+| | |
+| --- | --- |
+| **Assertion** | `acknowledgement must be within 100ms, measured ${result.latencyMs}ms` |
+| **What it measures** | `performance.now()` at the keystroke, to the `MutationObserver` callback on `#scene-reply`. The **optimistic echo**, not the router round trip. |
+| **Pre-fix values** | **110 ms** and **130 ms** — the two failures in `48213569896`, before the echo was made optimistic (L-100) |
+| **Post-fix value** | **NOT PUBLISHED.** The test asserts `<= 100` and passes 5/5 in both `48257629748` and `48264033604`, but it only prints its number **when it fails**. |
+| **Status** | **PASS, 10 consecutive attempts; the passing value is not recorded anywhere.** |
+
+**This is the one row the brief asks for that I cannot answer with a number, and the reason is my own test's
+design.** The assertion formats `measured ${result.latencyMs}ms` into its failure message; on success nothing is
+printed. So the published evidence is: a bound the value satisfies, and ten consecutive passes. Reporting
+"under 100 ms" is a **deduction from the gate**, not a measurement — and after four years of `0.39` and `8/9`,
+the difference between "the gate says it is under 100" and "here is the number" is exactly the difference this
+stage has been about. Instrumenting it to publish on success is a **code change**, excluded from this brief.
+Recorded as a gap with its cause.
+
+### S3.2 Stale marker, Degraded, reconnect
+
+| Gate | Requirement | Result | Evidence |
+| --- | --- | --- | --- |
+| Cut -> Degraded | <= 2 s | **PASS** | `B3: a cut stream reaches Degraded within 2s and marks EVERY module stale` — `cutStream()` closes the product's own EventSource; the watchdog must notice. 5/5 at `48264033604`. **The measured millisecond value is not published** (same design as above). |
+| Stale marker on **every** module | all visible, not most | **PASS** | Same test. It asserts the count of modules carrying `data-stale` **equals** the count of visible modules — a partial marker is a failure, because it tells the reader the others are current. |
+| Reconnect restores | state cleared, stream live | **PASS** | `B3: a reconnect restores the live state and clears every stale marker`; `reopenStream()` uses the product's own connect path. 5/5. |
+| Stream carries everything; no polling | 1 SSE connection | **PASS** | `B3: a telemetry frame reaches the module DOM within 500ms - measured, not asserted` delivers through the product's own listener; one `EventSource` per page. |
+
+**`Degraded <= 2 s` and `stale = ALL` are asserted, not merely observed**, and both failed at least once during
+this stage before they passed — the cut/reconnect pair was among the five B3 tests that were red at
+`48126804399`. The pass is a measurement of the product; the *number* is not in the annotation.
+
+---
+
+## S4. B4 — the final assertion, verbatim, and the deviation it measures
+
+### S4.1 The assertion, verbatim from `t47-scene.spec.mjs` at `4ed4d76`
+
+```js
+    // A strip holding more cards than fit must ACTUALLY SCROLL, and the last card must become visible
+    // when it does. This is B4's real claim, and it is the assertion the first version lacked.
+    if (measured.swipe.length === 0) {
+      const visible = measured.strips.reduce((total, strip) => total + strip.cards.length, 0);
+      expect(visible, 'a phone with no rail of two cards must at least show several cards in total').toBeGreaterThan(2);
+    }
+    for (const strip of measured.swipe) {
+      expect(strip.moved, `a strip of ${strip.cards} cards must scroll when swiped`).toBeGreaterThan(0);
+      expect(strip.lastCardVisibleAfterSwipe, `the last of ${strip.cards} cards must come into view when the strip is swiped to its end`).toBe(true);
+    }
+```
+
+and the per-card assertion it accompanies:
+
+```js
+        expect(card.fractionOfRail, `${card.id} is ${card.fractionOfRail} of its rail`).toBeGreaterThanOrEqual(0.6);
+        expect(card.snapAlign, `${card.id} must snap to the start of its strip`).toMatch(/start/);
+        expect(card.minWidth, `${card.id} must not be floored at its min-content width`).toBe('0px');
+```
+
+### S4.2 The phone shows **two half-width rails, not one full-width strip** — and this deviates from the brief
+
+**Stated plainly, because the brief for B4 says "modules become swipeable cards, not squeezed desktop" and the
+shipped layout is a deliberate, narrower reading of that.**
+
+At 390x844 the phone keeps **two rails side by side**, each **half the viewport width**, and each rail is its own
+horizontal scroll-snap strip holding cards at `flex: 0 0 82%` of that rail. A card is therefore **~0.39 of the
+screen**, not ~0.82. The modules *are* swipeable cards and they are *not* a squeezed desktop column — but they
+are cards **inside a half-width rail**, and the brief's phrasing most naturally describes **one strip across the
+full width**.
+
+**The CSS design rationale, quoted from the stylesheet:**
+
+> A rail that spans the full 374px content width makes the Core the smaller painted box: 218px of Core is
+> 47,699px², and any aside taller than 127.5px beats it. That is the 0.535 regression the gate beside this
+> stylesheet encodes as arithmetic, and it is why the two rails sit SIDE BY SIDE at half width.
+>
+> — B4 wants each module to be a swipeable card rather than a squeezed column.
+>
+> Both are satisfied by putting the card strip INSIDE a half-width rail: the rail is 187px, so the Core stays
+> the largest box, and each card is 82% of that rail and snaps - which is a card you swipe, not a desktop
+> column squeezed to 187px, because the strip clips and snaps rather than reflowing.
+
+So the constraint is real and measured: a full-width rail makes the **aside** the largest painted box on the
+phone, and the Core-dominance requirement (area ratio against the largest other box) fails. The two
+requirements pull in opposite directions at 390 px, and the stylesheet resolved the tension by width.
+
+**This is a deviation from the Stage B text and it awaits reviewer judgement.** I am not calling it compliant.
+The B4 test was rewritten to assert the **claim** (a swipe strip, not a squeezed column) rather than my first
+guess at the number, and it fails if the gesture stops working — but *which* of the two readings the charter
+intends is not mine to decide. **On the reviewer's word it becomes either a compliance note or a rework, and a
+full-width alternative needs a Core-dominance fix that does not exist today.**
+
+---
+
+## S5. Ledger check — the outage-window rows, with strength labels
+
+**Finding: three of the four rows covering the outage-window exclusions had NO strength label.** The ledger's
+own schema (`file · old · new · reason · strength`) requires one, and L-99 … L-108 were written as prose with
+`Reason / Why / Repair` headings and no strength row at all. **That is a defect in the ledger, not a cosmetic
+gap**: strength is the column that says whether a gate got easier, and a row that excuses a whole class of
+failure without declaring its reach is the row a reviewer most needs to weigh.
+
+**Fixed in this pass.** `Strength` rows were added to **L-100**, **L-101** and **L-103**; L-102 needed none (it
+strengthens the product and weakens nothing). The rows are quoted below verbatim.
+
+### S5.1 L-100 — the request list
+
+> **Strength:** *weaker in reach, stronger in truth — see L-101's row for the four things that bound it.* `failedRequests` no longer fails on a request refused while the walk has stopped the server. It still fails on every refusal outside that window, the window closes only after the page reconnects, and the excused count is published. Before this row the test failed on an event the test itself caused, which is not a gate at all.
+
+### S5.2 L-101 — the console list
+
+> **Strength:** *weaker in reach, stronger in truth — and the reach is the part a reader must weigh.* The console list no longer fails on a network failure logged *while the walk itself has the server down*. That is a narrower gate than "zero console errors, ever", and it was narrowed because the walk causes those errors on purpose. Four things hold the narrowing shut: the window is open only between `stopServer()` and a successful reconnect; the excuse matches `^Failed to load resource: net::ERR_(CONNECTION_REFUSED|CONNECTION_RESET| EMPTY_RESPONSE)` and **nothing** wider; CSP violations, uncaught exceptions and every other console error still reach the failing list outside it; and the excused count is published with a finite ceiling (600), so a retry storm fails. **The ceiling is not a tuning knob** — it is twenty times the page's refresh fan-out over an outage bounded by a 2 s deadline, chosen to be unable to flake and unable to hide a storm.
+
+### S5.3 L-103 — the in-flight set
+
+> **Strength:** *weakest of the three outage rows, because it excuses by MEMBERSHIP rather than by wording.* A request is excused if it was in the in-flight set snapshotted at the instant of the kill, whatever it was doing. The snapshot is taken before `stopServer()`, so a request opened afterwards cannot join it, and the count is published under the same ceiling. It is still the broadest of the three excuses: it does not check *what* failed, only *when* it was open. Recorded here so the reach is visible rather than implied.
+
+### S5.4 Why "weaker in reach" is the right label and not a euphemism
+
+| Property | Before | After | Direction |
+| --- | --- | --- | --- |
+| Fails on a refusal the walk caused | **yes** | no | **weaker** |
+| Fails on a refusal outside the outage | yes | **yes** | unchanged |
+| Excused count published | n/a — not excused | yes, ceiling 600 | **new evidence** |
+| CSP violation excused | n/a | **no** | unchanged |
+| Uncaught exception excused | n/a | **no** | unchanged |
+| Flake rate | 1/5 … 4/5 | **0/5, twice** | measured |
+
+The gate got **narrower**, and the honest description of a narrower gate is "weaker". What it bought is a test
+that measures the product instead of measuring a server the test had just killed. **A reviewer who judges the
+narrowing unacceptable should reject it on this row**, which is why the row exists.
+
+---
+
+## S6. Defect 6 and the original t46 failures
+
+**Question:** does defect 6 — *the walk blamed the product for an outage it caused itself* — explain the
+original `t46` failures in runs **`46681508988`** and **`46695136556`**?
+
+**Answer: probably explained; non-recurrence is evidence, not proof.**
+
+**For.** Defect 6 produces exactly the symptom those runs had: an intermittent t46 failure that vanishes on
+re-run and leaves no useful annotation. It was reproduced, diagnosed and closed in three channels
+(L-100/L-101/L-103), and t46 has since passed **ten consecutive attempts** across two flake-hunts.
+
+**Against, and these are why it is not a proof.**
+
+1. **The original runs left no failure text.** That was L-17's truncation bug; their annotation was never
+   produced. There is nothing to compare defect 6 against.
+2. **Defect 6 postdates them in the code I can read.** The outage-verification pass and the modules were added
+   during Stage B, after those runs. For defect 6 to be their cause, the same pattern must have existed earlier
+   in the deck walk, which I have **not** established.
+3. **Ten green attempts are consistent with a 1-in-5 rate** (probability ~0.1), so non-recurrence barely
+   discriminates at this sample size.
+
+**Recorded as:** `CONFORMANCE.md` §6/D-01 gained an additive addendum carrying this label verbatim, and §1's
+one-line note now points at it. **D-01 stays OPEN.** What would close it: one recurrence with a readable
+annotation naming a refusal or reset the walk caused itself.
+
+---
+
+## S7. Charter format items missing from the report
+
+### S7.1 `git status -sb`
+
+```
+## arena/c4691a2f-a-p-e-x
+```
+
+Clean tree. **This branch has no upstream configured**, so `-sb` prints no ahead/behind marker — pushes in this
+session were explicit (`git push origin arena/c4691a2f-a-p-e-x`), and the marker's absence is a fact about the
+branch's configuration, not about whether the work is pushed.
+
+### S7.2 `git log -n 8`
+
+```
+4ed4d76 2026-12-09 STAGE B report: 64/64 green, and the number that matters is eight
+e8def9f 2026-12-09 STAGE B: a field the client never read
+b5c25dd 2026-12-09 STAGE B: an assertion that cannot say its own name
+fa2a1ce 2026-12-09 STAGE B: the number was real; the claim was not
+bbec7e5 2026-12-09 STAGE B: the test I wrote to replace a fabricated PASS failed 5/5
+2adccf9 2026-12-09 STAGE B report: seven test ids I wrote and never wrote
+745dffe 2026-12-09 STAGE B report: accounting to 4698/144, and a test id on every PASS row
+db8b89c 2026-12-09 STAGE B report: eight hunts, six defects, and one test I cannot explain
+```
+
+### S7.3 `main`
+
+```
+fb09e73f2d875fe8697d731c9b9845dd054a0465
+```
+
+Both `origin/main` and the local `main` ref resolve to this hash. **298 commits** sit between it and `HEAD`.
+
+**One clarification the branch note and the log disagree on, stated rather than buried:** the branch note says
+this branch was *branched from* `fb09e73`, and it was. But **Stage B's first commit is `20854cf` (2026-12-07)**,
+not the base — 270 commits separate them, and those commits are T-30/T-31 work that predates the stage. Every
+"since Stage B start" figure below is computed from **`a76feb1` (parent of `20854cf`)**, which is the honest
+start of the stage, not from the branch base.
+
+### S7.4 Artifact file list
+
+Artifacts present on the five-attempt run **`48264033604`** (from the API; **none downloaded — see the limit
+at the top of this section**):
+
+| Artifact | Size | Contents |
+| --- | --- | --- |
+| `stage-a-review` | 160,717 B | 3 viewport JPEGs + `manifest.json` + contact sheet |
+| `t31-t32-real-browser` | 36,174,053 B | real-browser evidence from the t31/t32 specs |
+| `flake-table` | 233 B | the computed table (quoted in §9.2) |
+| `flake-hunt-attempt-1` | 123,370 B | attempt 1's log + summary + screenshots |
+| `flake-hunt-attempt-2` | 123,668 B | attempt 2 |
+| `flake-hunt-attempt-3` | 123,681 B | attempt 3 |
+| `flake-hunt-attempt-4` | 123,678 B | attempt 4 |
+| `flake-hunt-attempt-5` | 123,418 B | attempt 5 |
+
+**File-level contents are not listed because they cannot be read here.** `gh run view --log` returns `EOF`; the
+artifact zip answers `302` then fails TLS (curl exit 35). Listing filenames I have not opened would be the same
+fabrication as a test id I have not written.
+
+### S7.5 Tests deleted, assertions removed — reconciled to ledger rows
+
+Computed from `a76feb1..HEAD` over `apex_app/tests/`.
+
+| File | Lines | Tests deleted | Assertions removed | Ledger row |
+| --- | --- | --- | --- | --- |
+| `e2e/scene-walk.mjs` | +86 / -2 | 0 | 0 | inline comments only |
+| `e2e/t38-values-workspace-trace.spec.mjs` | +16 / -16 | 0 | **0** | labels added, L-107 |
+| `e2e/t40-changeset-drift-command-help.spec.mjs` | +37 / -32 | 0 | **0** | 3 timeouts + labels, L-107 |
+| `e2e/t46-experience.spec.mjs` | +87 / -2 | 0 | **0** | outage window, L-100/L-101/L-103 |
+| `e2e/t47-scene.spec.mjs` | +615 / -2 | 0 | 1 *(superseded)* | **L-110** |
+| `stage-a-scene-gates.test.js` | +552 / -12 | 0 | 1 *(superseded)* | **L-109** |
+| `t17-resource-fabric.test.js` | +86 / -2 | 0 | 1 *(title)* | **L-111** |
+| `ui-server.test.js` | +20 / -2 | 0 | 0 | — |
+| **Total** | **+1499 / -70** | **0** | **3, all superseded** | L-109…L-112 |
+
+**Verification method, so it can be repeated.** Every `expect(...).toContainText/...toHaveText` line was
+extracted from `a76feb1` and from `HEAD`, normalised by stripping the added `'message'` argument and any
+`{ timeout: … }` option, and compared as sets: **t38 20 → 20, 0 lost; t40 34 → 34, 0 lost; t46 94 → 94, 0 lost;
+ui-server 36 → 36, 0 lost.** The three real removals are L-109 (nine-module gate → eleven-module gate), L-110
+(`overflowing` → `reason ?? failing`, which restored the element list), and L-111 (a test title that asserted
+network telemetry was unavailable). **No test was deleted. No file left the suite.**
+
+### S7.6 The stale measurements file — a finding this pass produced
+
+`apex_app/reports/stage-a-measurements.txt` is **committed and stale**: its header reads `# head localhead`,
+`# ci_run local`, and it contains **15 rows covering one viewport**, while the live walk writes three viewports
+and 24 gate rows. It has not been rewritten since `978e6d7` (2026-12-05).
+
+This matters for S2: a reader checking a Stage B number against "the measurements file" would be reading a
+December 5th run of a 15-row subset. **The file is not evidence for anything in this report**, and the report now
+says so instead of citing it. It is **not deleted** in this pass — deleting evidence is a code change and needs
+its own decision — but it should either be regenerated per run or removed.
+
+---
+
+## S8. Was the reviewer's A-rev re-judgement received before Stage B started?
+
+**No — and the premise is not recorded anywhere in this repository.**
+
+I searched for it in every artifact that could carry it: `STAGE_A_REV_REPORT.md`, `STAGE_B_REPORT.md`,
+`CONFORMANCE.md`, `TEST_CHANGE_LEDGER.md`, and the T-30/T-31 progress files.
+
+| Question | Finding |
+| --- | --- |
+| Is there a record of an A-rev **re-judgement**? | **No.** No file, no row, no commit message mentions a re-judgement, an approval, or a pass. |
+| What does A-REV's own report say? | §12: *"STAGE A-REV is complete except item 5 … I am stopping here. **No further work will begin until the owner replies.**"* |
+| What was still open at that stop? | **Item 5 — the Core's glow/bloom and ring z-depth** — recorded as **NOT DELIVERED** in A-REV §6, because it requires a visual judgement impossible without a browser. |
+| Did Stage B begin anyway? | **Yes.** First commit `20854cf`, 2026-12-07. |
+| Is the Stage B premise in this conversation's brief? | **Yes** — *"Prerequisite: reviewer passed all A-rev items"*. |
+
+**Therefore: Stage B proceeded on owner instruction, and that instruction is the only record of the A-rev pass
+that exists here.** The brief's own statement is the citation:
+
+> **STAGE B: LIVE HUD MODULES FROM REAL DATA.** Prerequisite: reviewer passed all A-rev items; charter binding;
+> work from current head.
+
+**Two consequences a reviewer should see.**
+
+1. **Stage B is built on a prerequisite this repository cannot evidence.** That is not a product defect; it is
+   an audit gap. If the A-rev pass was given in a channel that does not reach this repo, the citation above is
+   the whole of its trail.
+2. **A-REV item 5 is still NOT DELIVERED** — the Core has no bloom or ring z-depth. If the reviewer's pass was
+   given **with item 5 accepted as deferred**, that should be recorded; if it was given on the understanding that
+   all nine items were done, **the pass was given on a premise that is not true**, and this row is where that is
+   visible. I did not build item 5 in Stage B to close the gap, because Stage B is not the place to absorb it
+   and doing so would have changed a report-only pass into a silent rework.
+
+**Recorded, not resolved.** This is a question for the owner, and it is raised here rather than buried because
+the alternative — writing "prerequisite satisfied" with no artifact behind it — is exactly the fabrication §5.1
+of the main report is about.
+
+---
+
+## S9. Summary of this supplementary pass
+
+| Item | Delivered? |
+| --- | --- |
+| 1 · B1 table + visible counts | **Delivered, with 4 of 11 latencies NOT MEASURED and the counts flagged as not re-measured at head** |
+| 2 · Full A-rev + B acceptance table | **Delivered — 19/20 PASS; boot variance NOT DELIVERED; contrast sample size corrected from 5,624 to 1,290** |
+| 3 · Ack number + B3 gates | **Delivered — the passing ack value is NOT PUBLISHED by the test; stated as a gap, not as a number** |
+| 4 · B4 verbatim + deviation | **Delivered — deviation stated plainly, awaits reviewer judgement** |
+| 5 · Ledger strength labels | **Delivered — 3 rows lacked a label, all 3 fixed and quoted** |
+| 6 · Defect 6 vs the original t46 runs | **Delivered — "probably explained; non-recurrence is evidence, not proof"; CONFORMANCE and D-01 updated additively** |
+| 7 · Charter items | **Delivered — plus a stale measurements file found** |
+| 8 · A-rev re-judgement | **Answered NO; Stage B proceeded on owner instruction; A-REV item 5 still open** |
+
+**Five things this pass found by checking instead of citing**, listed because the list is the actual product of
+a report-only pass:
+
+1. **The contrast sample count was inflated by 4x** — `5,624` where `CONFORMANCE.md` records **1,290**. Corrected
+   in §5 and S2.
+2. **The committed measurements file is stale** — `head localhead`, one viewport, 15 rows, last written
+   2026-12-05. It is not evidence for anything here, and the report now says so.
+3. **Three ledger rows that excused a class of failure never declared their reach.** `Strength` rows written for
+   L-100/L-101/L-103, and a fourth (`L-102`) confirmed not to need one.
+4. **Four Stage B test changes were never ledgered at all** — L-109…L-112 now record them, including a
+   nine-module gate that became an eleven-module gate and a test title that asserted the opposite of the code.
+5. **A `8 of 11` count in S1.1 was an inference, not a measurement** — the `9` in the published `8/9` predates
+   the two modules I was counting. Corrected to state that the floor is asserted and the exact figure is not
+   recorded.
+
+**What stayed the same across all five:** every one was a number already sitting in the repository, quoted wrong
+in the summary of it. The reports were not short of evidence; they were short of re-reading it.
+
+**Stage C remains held.**

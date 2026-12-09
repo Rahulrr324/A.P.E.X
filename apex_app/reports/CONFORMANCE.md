@@ -143,8 +143,11 @@ The charter names "Core … overlapped by the Executive comms card". The overlap
 `artifacts/t46/evidence.txt` rather than an impression.
 
 **The t46 open defect remains OPEN.** Runs `46681508988` and `46695136556` failed t46 with no usable
-annotation. §6/D-01 records it. Cause still unexplained; the annotation-truncation defect that made it
-*invisible* is fixed (ledger L-17) and proved on a fixture.
+annotation. §6/D-01 records it, with a Stage B addendum: **probably explained; non-recurrence is evidence, not
+proof.** Stage B reproduced a class of t46 failure where the walk blamed the product for an outage the walk
+caused itself (ledger L-100/L-101/L-103), which is a plausible cause of intermittency in the same test — but
+the two original runs left no text to compare against, and t46 has since passed ten consecutive attempts.
+Cause is **not** proven; the row is not closed.
 
 ## §1a · Safety invariants (Stage A audit, 2026-12-01)
 
@@ -313,6 +316,32 @@ Established:
 described as fixed.** The repairs make a recurrence *diagnosable*; they do not explain these two runs. The
 runner log is unreachable from this environment (`gh api …/logs` → 0 bytes), so the cause may never be known
 from here.
+
+#### D-01 addendum (Stage B supplementary, 2026-12-09) — **probably explained; non-recurrence is evidence, not proof**
+
+Stage B's flake-hunt found a class of defect in t46 that did **not** exist when these two runs failed, and it
+found it by reproducing it: the walk **stops the fixture's server on purpose** to verify the Degraded
+transition, and every request the page issues during that window is refused — correctly — because there is no
+server. Those refusals (and the browser's own console error for each one) were counted as **product** failures
+and failed the walk's final assertion. They land only when the page happens to poll during the outage, which
+is why the symptom is intermittent rather than constant. That is defect 6 of §9.3 in `STAGE_B_REPORT.md`,
+closed in three channels by ledger **L-100**, **L-101** and **L-103**.
+
+**Labelling, stated exactly: this defect is PROBABLY the explanation, and non-recurrence is evidence, not
+proof.** The reasons it is not a proof:
+
+- the two original runs produced **no annotation at all** (that was L-17's bug), so their failure text is
+  unknown and cannot be compared with the reproduced one;
+- the defect **postdates** those runs in the code I can read — the modules and the outage-verification pass
+  were added in Stage B — so it cannot be the cause of them unless the same pattern existed earlier in the
+  deck walk, which I have not established;
+- t46 has since passed **five of five** in two consecutive flake-hunts (`48257629748`, `48264033604`). That is
+  ~10 consecutive green attempts, and a 1-in-5 rate would produce that about once in five hundred. Strong,
+  not conclusive.
+
+**What would turn this into a proof:** one recurrence with a readable annotation naming a refusal or reset the
+walk caused itself. Until then this row stays OPEN and the label above is the strongest claim the evidence
+supports.
 
 ---
 

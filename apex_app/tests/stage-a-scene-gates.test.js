@@ -2178,3 +2178,43 @@ test('T-40: the client reads the base digest in the shape the server actually se
   // The render must still distinguish absent from a digest - the honest branch is not the bug.
   assert.match(client, /'absent \(the file does not exist yet\)'/);
 });
+
+test('REPORT: every test name cited in the SUPPLEMENTARY section also exists', () => {
+  // The §5.1 gate covers the conformance table. The supplementary section (S1-S9) cites tests too, and it was
+  // written in one pass - exactly the conditions that produced seven fabricated ids the first time. The same
+  // mechanical check now runs over it, so the section cannot quietly acquire a citation to a test nobody wrote.
+  const report = readFileSync(join(appRoot, 'reports', 'STAGE_B_REPORT.md'), 'utf8');
+  const supp = report.slice(report.indexOf('# STAGE B - SUPPLEMENTARY EVIDENCE') >= 0
+    ? report.indexOf('# STAGE B - SUPPLEMENTARY EVIDENCE')
+    : report.indexOf('# STAGE B — SUPPLEMENTARY EVIDENCE'));
+  assert.ok(supp.length > 0, 'the supplementary section must exist');
+  // A citation that WRAPS across lines cannot be matched against a one-line test title, and the first run of
+  // this gate found one: a name broken after "visible". That is a real defect in the report - a reader
+  // copy-pasting it gets a broken query - so whitespace is normalised on BOTH sides rather than the wrap being
+  // tolerated on one.
+  const cited = Array.from(supp.matchAll(/`((?:A-REV|A1|B1|B2|B3|B4|B5|ITEM)[^`]*)`/g))
+    .map((m) => m[1].replace(/\s+/g, ' ').trim());
+  assert.ok(cited.length >= 6, `the supplementary section must cite tests, found ${cited.length}`);
+  const suites = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) { if (entry.name !== 'node_modules') walk(full); }
+      else if (/\.(spec\.mjs|test\.js)$/.test(entry.name)) suites.push(full);
+    }
+  };
+  walk(join(appRoot, 'tests'));
+  const titles = new Set();
+  for (const file of suites) {
+    for (const m of readFileSync(file, 'utf8').matchAll(/\btest\(\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/g)) {
+      titles.add(m[2].replace(/\s+/g, ' ').trim());
+    }
+  }
+  const missing = [];
+  for (const citation of cited) {
+    const needle = citation.replace(/\.\.\.$/, '');
+    if (!Array.from(titles).some((title) => title.includes(needle))) missing.push(citation);
+  }
+  assert.deepEqual(missing, [],
+    `the supplementary section cites test names that do not exist: ${missing.map((m) => JSON.stringify(m)).join(', ')}`);
+});

@@ -984,6 +984,8 @@ counted separately, and the count is **published with a finite ceiling** (600) s
 **Why the ceiling is not tuned to pass.** 600 is roughly twenty times the page's refresh fan-out over an outage
 bounded by a 2 s deadline. It is generous so it cannot flake, and finite so it cannot hide a storm.
 
+| **Strength** | **weaker in reach, stronger in truth — see L-101's row for the four things that bound it.** `failedRequests` no longer fails on a request refused while the walk has stopped the server. It still fails on every refusal outside that window, the window closes only after the page reconnects, and the excused count is published. Before this row the test failed on an event the test itself caused, which is not a gate at all. |
+
 **New tests.** `stage-a-scene-gates.test.js` (2): the ack is written before the request; the outage window opens
 before the stop and closes after the reconnect, and its count is published rather than filtered.
 
@@ -1005,6 +1007,8 @@ wording, `^Failed to load resource: net::ERR_(CONNECTION_REFUSED|CONNECTION_RESE
 uncaught exceptions, and the acceptance criterion "zero console errors INCLUDING CSP" is unchanged outside the
 outage. The excused count is published with the same finite ceiling, so a page that logged hundreds of failures
 during a 6 s outage would still fail.
+
+| **Strength** | **weaker in reach, stronger in truth — and the reach is the part a reader must weigh.** The console list no longer fails on a network failure logged *while the walk itself has the server down*. That is a narrower gate than "zero console errors, ever", and it was narrowed because the walk causes those errors on purpose. Four things hold the narrowing shut: the window is open only between `stopServer()` and a successful reconnect; the excuse matches `^Failed to load resource: net::ERR_(CONNECTION_REFUSED|CONNECTION_RESET|EMPTY_RESPONSE)` and **nothing** wider; CSP violations, uncaught exceptions and every other console error still reach the failing list outside it; and the excused count is published with a finite ceiling (600), so a retry storm fails. **The ceiling is not a tuning knob** — it is twenty times the page's refresh fan-out over an outage bounded by a 2 s deadline, chosen to be unable to flake and unable to hide a storm. |
 
 **Pattern worth naming.** Both L-100 and L-101 were the same defect observed through different instrument
 channels. Fixing the channel that failed is not fixing the defect; the second channel only appeared once the
@@ -1051,6 +1055,8 @@ the window once, above both listeners, with the in-flight set snapshotted inside
 **T-38, separately.** Still 1/5, on `toContainText` with the expected text clipped out of the annotation. Its
 timing-sensitive assertions are the next target; it is not part of B3 and is recorded as a known flake until
 reproduced.
+
+| **Strength** | **weakest of the three outage rows, because it excuses by MEMBERSHIP rather than by wording.** A request is excused if it was in the in-flight set snapshotted at the instant of the kill, whatever it was doing. The snapshot is taken before `stopServer()`, so a request opened afterwards cannot join it, and the count is published under the same ceiling. It is still the broadest of the three excuses: it does not check *what* failed, only *when* it was open. Recorded here so the reach is visible rather than implied. |
 
 ### L-104 - Seven test ids I wrote and never wrote
 
@@ -1216,3 +1222,42 @@ was never read.
 **both files** and compares the shape - a field name present on one side and absent on the other is precisely
 what a static check can catch. Proven against the real old code: reverting both assignments to the flat read
 fails it with `both baseDigest assignments must read the nested shape`.
+
+### L-109 - The nine-module gate became an eleven-module gate
+
+| | |
+| --- | --- |
+| **File** | `apex_app/tests/stage-a-scene-gates.test.js` |
+| **Old** | `test('B1: nine modules, each declaring an endpoint and a tier, none reading a dead key')`, asserting `class="module"` appears **9** times over a list of nine ids. |
+| **New** | `test('B1: eleven modules, each declaring an endpoint and a tier, none reading a dead key')`, asserting **11** sections over `clock, cpu, memory, disk, network, battery, processes, git, approvals, watchpoints, latch`, each with `data-source-endpoint` and `data-evidence-tier`. |
+| **Reason** | Stage B adds the network and battery modules. The gate had to grow with the page or it would have gone on passing while the two new modules were unchecked. |
+| **Strength** | **stronger.** Two more modules are asserted and the count is pinned to the id list rather than to a number, so a module that ships without its endpoint fails. **This change was made inside Stage B and was NOT ledgered at the time** — found by the Stage B supplementary reconciliation (item 7) and recorded here rather than silently backfilled. |
+
+### L-110 - The horizontal-overflow assertion regained the element list it had lost
+
+| | |
+| --- | --- |
+| **File** | `apex_app/tests/e2e/t47-scene.spec.mjs` |
+| **Old** | ```expect(horizontal.ok, `${row.viewport.name}: ${JSON.stringify(horizontal.overflowing ?? [])}`).toBe(true);``` |
+| **New** | ```expect(horizontal.ok, `${row.viewport.name}: ${horizontal.reason ?? JSON.stringify(horizontal.failing ?? [])}`).toBe(true);``` |
+| **Reason** | `overflowing` is the *input* list — every element whose rect passes the edge, including the six swipeable cards that are not defects. On a real failure it printed culprits that were innocent. `reason` is built by `evaluateHorizontalOverflow` and now names tag, id, class and right edge for the **unreachable** elements only, plus the widest scroll box when the document grew without any element escaping. |
+| **Strength** | **stronger, and this is why it is a repair rather than a cosmetic edit.** The old message could not distinguish "six cards in a scroller" from "six elements nothing can reach", which is exactly the confusion that cost runs `47840629094` and `47858276626`. The failure now carries the cause the gate actually judged. |
+
+### L-111 - The fabric's first test grew a third resource
+
+| | |
+| --- | --- |
+| **File** | `apex_app/tests/t17-resource-fabric.test.js` |
+| **Old** | `test('Resource Fabric reports real OS CPU and memory values and names unavailable GPU/network telemetry')` |
+| **New** | `test('Resource Fabric reports real OS CPU, memory and network values, and names unavailable GPU telemetry')` |
+| **Reason** | Stage B reads `/proc/net/dev`, so network is no longer "unavailable telemetry" — the old title asserted the opposite of what the code now does. The test body was rewritten to accept a real reading **or** an honest absence, per L-96's rule. |
+| **Strength** | **stronger in truth, equal in reach.** The title now describes the code. The body asserts a real counter where the old one asserted absence, and still refuses a number that means nothing when the counters cannot be read. |
+
+### L-112 - The stage-B test files changed, and no assertion was lost
+
+| | |
+| --- | --- |
+| **Files** | eight, all under `apex_app/tests/` — `e2e/scene-walk.mjs`, `e2e/t38`, `e2e/t40`, `e2e/t46`, `e2e/t47`, `stage-a-scene-gates.test.js`, `t17-resource-fabric.test.js`, `ui-server.test.js` |
+| **Old → New** | **+1499 / -70 lines**, no test file added to or removed from the suite's file list. |
+| **Reason** | Recorded because item 7 of the supplementary brief asks for the tests deleted and assertions removed to be reconciled to ledger rows, and a line count is not a reconciliation. |
+| **Strength** | **no assertion removed.** Verified mechanically: every `expect(...toContainText/...toHaveText)` line in `t38` and `t40` was extracted from the pre-Stage-B tree and from `HEAD`, normalised for the added message and `timeout` arguments, and compared as sets — **0 lost in both files** (20 → 20, 34 → 34). The same extraction over `t46` and `ui-server` found **0 lost** (94 → 94, 36 → 36). The four removals it *did* find are L-109, L-110 and L-111, each a superseded assertion replaced by a stricter one, plus the `t17` title. The accounting is reproducible from `git diff` and the extraction is described here so a reader can repeat it. |
