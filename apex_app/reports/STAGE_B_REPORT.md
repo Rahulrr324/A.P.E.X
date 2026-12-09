@@ -292,7 +292,7 @@ Uploaded by CI as **`stage-a-review`** from run `48113366869`:
 | Modules live on CI | **8** (git collapsed, battery absent) |
 | Flake-hunt runs, total | **15** |
 | Final hunt | **0 flaky / 0 always failing / 64 always passing** |
-| Test-change ledger | through **L-108** |
+| Test-change ledger | through **L-113** |
 
 ---
 
@@ -495,12 +495,19 @@ it is a decision about evidence, which is yours, not mine.
 
 # STAGE B — SUPPLEMENTARY EVIDENCE
 
-**Report only.** No product code changed for this section. Ledger rows **L-109 … L-112** were added, the
-`Strength` rows missing from L-100/L-101/L-103 were written, and `CONFORMANCE.md` received an additive D-01
-addendum. Everything else here is evidence, restated or newly reconciled.
+**Started as report only. It stopped being report only, and the report says where.**
 
-**Head at the time of writing:** `4ed4d76` · **CI:** run `48264033604` — success, 64/64 tests always passing,
-0 flaky, 0 always failing, five attempts.
+No product code changed while drafting S1–S8: those sections add ledger rows **L-109 … L-112**, the `Strength`
+rows missing from L-100/L-101/103, and an additive D-01 addendum to `CONFORMANCE.md`.
+
+**S9.1 records one exception.** Checking the evidence surfaced a defect I had introduced in L-108 — a merge that
+synthesised a verification from a listing boolean — and **reverting it required a product change** (`assets.js`,
+commit `a75cfc0`, ledger **L-113**). Leaving a known regression in place because the brief said "report only"
+would have been the wrong reading of the brief. It is named here rather than buried in a ledger row.
+
+**Head at the time of writing:** `a75cfc0` · **CI:** run `48289883879` — success, **64/64 tests always
+passing, 0 flaky, 0 always failing**, five attempts. The section was drafted at `4ed4d76` / `48264033604`, which
+was also green at 64/64; every figure that changed between them is refreshed below.
 
 **One limit binds every number in this section and is repeated wherever it bites:** this sandbox has **no
 Chromium** and **cannot download CI artifacts** — `gh run view --log` returns `EOF`, and an artifact download
@@ -932,6 +939,8 @@ of the main report is about.
 | 6 · Defect 6 vs the original t46 runs | **Delivered — "probably explained; non-recurrence is evidence, not proof"; CONFORMANCE and D-01 updated additively** |
 | 7 · Charter items | **Delivered — plus a stale measurements file found** |
 | 8 · A-rev re-judgement | **Answered NO; Stage B proceeded on owner instruction; A-REV item 5 still open** |
+| — · ledger | **L-109 … L-113** added; `Strength` rows written for L-100/L-101/L-103 |
+| — · open flakes | **two, not one** — T-38 (unexplained) and T-41 (newly observed, now readable) |
 
 **Five things this pass found by checking instead of citing**, listed because the list is the actual product of
 a report-only pass:
@@ -950,5 +959,34 @@ a report-only pass:
 
 **What stayed the same across all five:** every one was a number already sitting in the repository, quoted wrong
 in the summary of it. The reports were not short of evidence; they were short of re-reading it.
+
+### S9.1 One new defect this pass introduced, and the flake it is *not*
+
+While fixing L-108 (a field bug: the client read `record.baseDigest` where the listing sends `base.digest`) I
+**widened the change to copy every field across**, including replacing the page's real verification with a stub
+synthesised from the listing's `verified: true` boolean. That stub satisfies the "verified" badge while leaving
+the row with no `N passed, M failed` line — a row claiming a verification it cannot show, which is the failure
+t41 reports. **Reverted** in `a75cfc0`, with the L-108 repair intact; ledger **L-113**.
+
+**And the t41 flake itself is NOT explained by it.** Run `48283037706` flaked t41 at 1/5, one commit after
+L-108, which is why I looked there first. But the same stub exists in the new-record branch below the merge, it
+predates Stage B (`c62b099`, T-42 Step 4b), and the suite was green at `db142db` with it in the tree. I reverted
+the widening because it was **unjustified on its own terms** — L-108 asked for one field and I copied every
+field — not because it was shown to be the cause.
+
+**So the open-flake list is now two, not one:**
+
+| Test | Rate | Assertion text | Status |
+| --- | --- | --- | --- |
+| **T-38** values / workspace / trace | 2 in 9 | never readable before L-107; now labelled | **OPEN, unexplained** |
+| **T-41** governance boundary / sandbox test | **1 observed failure in the 5 attempts of `48283037706`**; it passed 5/5 in the two hunts before and in `48289883879` after | `the row must state the runner's counts: src/greeting.js` | **OPEN, newly observed, now readable** |
+
+Both are recorded rather than closed, and the run at `a75cfc0` passing 5/5 does not close either: a 1-in-5 rate
+produces five greens roughly once in three.
+
+**T-41's rate is deliberately NOT stated as "1 in N".** I observed it fail once, in one five-attempt hunt, and
+pass in the hunts immediately before and after. A rate needs a denominator I actually counted; "1 in 25" would
+be a number I constructed by multiplying attempts by hunts I did not check. The observed fact is one failure
+with its assertion text, and that is what is recorded.
 
 **Stage C remains held.**
