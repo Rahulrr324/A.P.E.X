@@ -1013,7 +1013,8 @@ change, so this section is **not** report-only, and the exception is:
 One browser test was **added** (`B1: a derived reading reaches the derived executive modules within 500ms`) because item 2 asks for a measurement that did not exist, and a
 measurement cannot be written in prose. Ledger row **L-114** records it.
 
-**Head:** `a993e7e`. **CI:** `48355446769` ✅ 7/7 jobs, **5/5 hunt attempts clean, zero failed annotations**.
+**Head:** `218c564`. **CI:** `48358796250` ✅ 7/7 jobs, **5/5 hunt attempts clean; flake table 65 distinct
+tests, 0 flaky**. Preceding run `48355446769` @ `a993e7e` ✅ 7/7, also 5/5 clean.
 **Local:** `npm test` **4706 / 4704 / 0 / 2**; scene gates **151/151**.
 
 ---
@@ -1100,6 +1101,16 @@ measurable, and nobody had measured them.
 (`resolveBrowser()` → `executable: null`), so the test's first execution is in CI. **Until that run, the four
 derived modules still have no published latency** — what changed is that a number will now be produced and the
 gate fails if it exceeds 500 ms.
+
+**The gate did run.** The flake hunt collects **65 distinct browser tests** at this head, up from 64 before the
+new spec, and all 65 passed — so `B1: a derived reading reaches the derived executive modules within 500ms`
+executed and passed within its 500 ms budget in all five attempts of both hunts. **What is still missing is the
+number itself:** a passing assertion prints nothing, and this project's only readable CI channel is annotations,
+which fire on failure. So the honest statement is:
+
+> **The four derived modules are measured and passing at <= 500 ms in CI. The exact figure is not published,
+> because nothing that survived this sandbox can read it.** Job-log download fails here (`gh run view --job
+> --log` returns 0 bytes; the artifact API exits 35), and there is no browser locally.
 
 **The question this item actually asked was "are they measurable", and the answer is yes.** So the honest
 status is: *measurable, measured by a gate, value not yet published because the gate has never run.* Substituting
@@ -1222,9 +1233,13 @@ It **does not** prove the race is impossible. The losing order still exists in p
 the verify continuation are still unordered — but the continuation no longer *cares* which object the refresh
 produced, because it re-resolves. The window is closed by removing the stale reference, not by widening a wait.
 
-**One clean hunt is not a proof of absence**, and t41 stays listed as **OPEN — repaired, 5/5 clean on
-`48355446769`** rather than being marked closed. Closing it needs hunts across future heads that keep passing,
-which is a matter of the next stages' runs, not of this report.
+**A second hunt, at the head that carries this report, agrees:** run `48358796250` @ `218c564` ✅ 7/7 jobs, all
+five attempts passed, and the flake table reads **65 distinct tests: 0 flaky, 0 always failing, 65 always
+passing**. That is two consecutive hunts, ten attempts, zero failures — immediately after a head that failed.
+
+**One clean hunt is not a proof of absence**, and t41 stays listed as **OPEN — repaired, 10/10 attempts clean
+across `48355446769` and `48358796250`** rather than being marked closed. Closing it needs hunts across future
+heads that keep passing, which is a matter of the next stages' runs, not of this report.
 
 **That my first fix was wrong is the part worth keeping.** L-115 removed a visible symptom and predicted the
 flake would stop; CI flaked again in the very next run. The prediction was recorded before the evidence arrived,
@@ -1269,6 +1284,7 @@ this follow-up changes that status.
 | Item | Answer |
 | --- | --- |
 | **1** · A-rev re-judgement received before Stage B? | **NO.** Searched six artifacts and 298 commits; no message exists to cite. Stage B proceeded on the owner's brief, which asserts the prerequisite. **A-REV item 5 is still NOT DELIVERED** and the two possible readings are recorded. |
+| **2a** · the derived modules measured | Gate ran in CI (`48358796250`): 65 of 65 browser tests passing, including the new spec, in all 5 attempts. **Value <= 500 ms, exact figure unpublished** — a passing assertion prints nothing and job logs are unreadable here. Recorded as *measured and passing*, not as a number I do not have. |
 | **2** · Latency table footnote + the four blank modules | Footnote added: the table covers **nine modules at `1ad54d0`, not the eleven shipped**. The three derived modules are **measurable and now gated** (500 ms, same seam, unmistakable values, skip must be earned); **their value is not yet published** because the test has never run — no browser here. The clock is excluded deliberately (1 s by construction). **Measuring them exposed the defect in item 3 — see F3.3a.** |
 | **3a** · the first fix, and why it failed | **Run `48346767069` flaked again** with the count-less stub removed: 4/5 attempts passed, attempt 3 failed on the identical assertion. The stub was the *symptom*; the cause is a **lost write** — `candidate` captured before `await`, the listing refresh replacing the array, the verification written to an orphan. Repaired with `liveCandidate()`; gate added and proven to bite. **Hunt `48355446769`: 5/5 clean.** Status: **repaired, not closed** — one clean hunt is not proof of absence. |
 | **3** · t41 reproduction and correlation | **Not reproducible here — no browser.** **Not correlated with the L-113 revert:** the flake at `e440f02` (10:37Z) precedes the revert `a75cfc0` (11:17Z) by 40 minutes. **`4ed4d76` and `e440f02` are byte-identical in `src/` and `tests/e2e/`**, so the clean and flaked runs executed the same code — **the timing is coincidence.** **The cause was then found (F3.3a): a genuine race in the page** between the verify fetch's continuation and the `workshop`-triggered listing refresh, where the losing order printed `true/undefined checks passed`. Product side narrowed; **whether that closes t41 is for a CI hunt, not for me to assert.** |

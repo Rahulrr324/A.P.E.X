@@ -1561,7 +1561,13 @@ test('B1: a derived reading reaches the derived executive modules within 500ms',
         `an unexpected skip reason is a failure, not a skip: ${result.skipped}`).toContain(result.skipped);
       return;
     }
-    expect(result.observedModules, 'at least one derived module must be visible').toBeGreaterThan(0);
+    // The measured value goes into the ASSERTION MESSAGE, which is the one channel this project has that
+    // carries a number out of a CI run: annotations are readable, job logs are not (download fails here).
+    // On success nothing prints, which is why the report still says the value is unpublished - but a failure
+    // now states the number instead of only the fact that a threshold was crossed.
+    expect(result.observedModules,
+      `at least one derived module must be visible (measured ${result.latencyMs}ms across `
+      + `${result.observedModules} module(s))`).toBeGreaterThan(0);
     expect(result.after, `a derived reading must change the DOM (before ${JSON.stringify(result.before)})`)
       .not.toEqual(result.before);
     expect(result.latencyMs, `a derived reading must reach the DOM within 500ms, measured ${result.latencyMs}ms`)
