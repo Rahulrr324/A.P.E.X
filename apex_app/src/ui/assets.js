@@ -6123,10 +6123,47 @@ function hydrateCandidates(listing) {
   const merged = listing.map((record) => {
     const existing = known.get(record.candidateId) ?? null;
     if (existing) {
-      // The listing is authoritative about what the record says; the page is authoritative about
-      // what the page was told. Neither overwrites the other's field.
-      if (!existing.sourceProposalId && record.sourceProposalId) existing.sourceProposalId = record.sourceProposalId;
-      if (existing.hasSandboxTest !== true && record.hasSandboxTest === true) existing.hasSandboxTest = true;
+      // THE LISTING IS AUTHORITATIVE ABOUT WHAT THE RECORD SAYS. The page is authoritative only about
+      // what the page was told by an operation it performed in THIS session - the verification it ran,
+      // the apply it requested, the drift it measured.
+      //
+      // The first version returned existing untouched, which inverted that: a page-staged candidate
+      // carried baseDigest: null because the stage response does not return one, and the listing's real
+      // baseDigest was DISCARDED on every refresh. The row then rendered "base absent (the file does not
+      // exist yet)" for a file that existed, permanently, and no retry could clear it because retrying only
+      // re-fetched the record that was being thrown away.
+      //
+      // T-40 caught it as a flake at first - 1 in 5 - because it only bites when the listing refresh loses
+      // the race with the assertions that follow it. It is a product defect, and it was reported as an
+      // assertion that could not name itself (L-107) before it could be seen at all.
+      const mergedFields = {
+        // Record fields: the ledger is the source of truth, so the record's value wins whenever it has one.
+        relativePath: record.relativePath ?? existing.relativePath,
+        digest: record.digest ?? existing.digest,
+        bytes: record.bytes ?? existing.bytes,
+        lines: record.lines ?? existing.lines,
+        diff: record.diff ?? existing.diff ?? null,
+        // THE LISTING NESTS THIS FIELD AND THE CODE READ IT FLAT.
+        //
+        // A listing row carries base: { exists, digest } (sandbox.js, listCandidates). This function
+        // looked for record.baseDigest, which a listing row does not have, so EVERY candidate hydrated
+        // from the ledger got null - and the row rendered "base absent (the file does not exist yet)"
+        // for a file that was sitting on disk. The stage response uses the same nested shape, so the field
+        // was nested on both paths and read flat on both.
+        //
+        // That is the T-40 defect: not a slow render, not a test race, a field that was never read. It
+        // surfaced as a 1-in-5 flake because it only bites when the listing refresh lands before the
+        // assertion reads the row, and as an assertion that could not name itself until L-107.
+        baseDigest: record.base?.digest ?? record.baseDigest ?? existing.baseDigest ?? null,
+        hasSandboxTest: record.hasSandboxTest === true || existing.hasSandboxTest === true,
+        sourceProposalId: record.sourceProposalId ?? existing.sourceProposalId ?? null,
+        // Session facts: the page knows them only if it performed the operation. The record's version is
+        // used when the page has none, and never the other way round.
+        verification: existing.verification ?? (record.verified === true ? { verified: true, passed: true, fromListing: true } : null),
+        applied: existing.applied ?? null,
+        drift: existing.drift ?? null,
+      };
+      Object.assign(existing, mergedFields);
       return existing;
     }
     return {
@@ -6138,7 +6175,9 @@ function hydrateCandidates(listing) {
       diff: record.diff ?? null,
       hasSandboxTest: record.hasSandboxTest === true,
       sourceProposalId: typeof record.sourceProposalId === 'string' ? record.sourceProposalId : null,
-      baseDigest: record.baseDigest ?? null,
+      // Same nested shape as the merge path above. If these two ever disagree again, one of them is
+      // reading a field the server does not send.
+      baseDigest: record.base?.digest ?? record.baseDigest ?? null,
       // A listing row carries a "verified" flag, which this object must carry too. It used to be
       // written as { passed: true, fromListing: true } - and the badge reads verification.verified, so
       // a VERIFIED candidate was rendered as "not checked" the moment the listing refreshed. That is a

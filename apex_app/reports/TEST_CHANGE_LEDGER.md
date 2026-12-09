@@ -1180,3 +1180,39 @@ does not relax a gate - a wrong value still fails immediately - it stops a corre
 **New test.** `REPORT: every browser assertion that can fail on timing NAMES ITSELF` (1) - fails if any
 `toContainText` in those files loses its label. It caught two I had missed while writing the labels
 (`not.toContainText` on `#ws-changeset-state`, and `refusalBox`).
+
+### L-108 - A field the client never read
+
+**Reason.** `48251621873`: **1 flaky, 0 always failing**, and the flake was readable for the first time:
+`Error: T-40 greeting-candidate` on attempt 1 and `T-40 data-candidate` on attempt 2. The labels added in L-107
+did their job: an intermittent failure that had been undiagnosable for four runs named its own element, and the
+two attempts named **different** elements, which is the signature of a race rather than a bad value.
+
+**The defect, and it is the product's.** The row renders `base <digest>` from `candidate.baseDigest`.
+- `sandbox.js` `listCandidates()` sends `base: { exists, digest }` - **nested**.
+- `sandbox.js` `verifyFile()` sends the flat `baseDigest` - but the client renders the candidate object, not
+  the verification, so that field never reached the row.
+- `assets.js` `hydrateCandidates()` read **`record.baseDigest`** - a field a listing row does not have.
+
+So **every candidate hydrated from the ledger got `null`** and the row rendered `base absent (the file does not
+exist yet)` for a file sitting on disk. Nothing could clear it: a retry re-fetched the record that was being
+read wrong.
+
+**Why it looked like a 1-in-5 flake.** The stage path sets a correct `baseDigest` from the stage response, so the
+row is right until the listing refresh lands - and when it lands, the merge kept the page's `null` and discarded
+the ledger's digest. So the failure depended entirely on which arrived first: a race, pointing at a field that
+was never read.
+
+**Two repairs, both needed.**
+1. **Read the shape the server sends**: `record.base?.digest ?? record.baseDigest ?? existing.baseDigest ?? null`
+   on both paths, with the flat read kept only as a fallback.
+2. **Stop discarding the ledger's fields.** The merge returned `existing` untouched, on the stated principle that
+   "the listing is authoritative about what the record says". It was the opposite: the page's `null` won over
+   the record's digest every time. Record fields (path, digest, bytes, lines, diff, base digest, provenance) now
+   take the record's value; session facts (verification, apply, drift) stay the page's, because only the page
+   knows what the page did.
+
+**New test.** `T-40: the client reads the base digest in the shape the server actually sends it` (1). It reads
+**both files** and compares the shape - a field name present on one side and absent on the other is precisely
+what a static check can catch. Proven against the real old code: reverting both assignments to the flat read
+fails it with `both baseDigest assignments must read the nested shape`.

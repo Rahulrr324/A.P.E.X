@@ -2154,3 +2154,27 @@ test('REPORT: every browser assertion that can fail on timing NAMES ITSELF', () 
     assert.deepEqual(unlabelled, [], `${file} has assertions that cannot name themselves when they fail`);
   }
 });
+
+test('T-40: the client reads the base digest in the shape the server actually sends it', () => {
+  // THE DEFECT: listing rows carry `base: { exists, digest }`; the client read a flat `record.baseDigest`,
+  // which does not exist on a listing row. Every candidate hydrated from the ledger got null and rendered
+  // "base absent (the file does not exist yet)" for a file on disk. It looked like a 1-in-5 flake because it
+  // only bit when the listing refresh beat the assertion - and like an unreadable flake until the assertions
+  // were labelled.
+  //
+  // A field name that appears in one file and not the other is exactly what a gate can catch, so this one
+  // reads both sides and compares.
+  const server = readFileSync(join(appRoot, 'src', 'workshop', 'sandbox.js'), 'utf8');
+  const client = readFileSync(join(appRoot, 'src', 'ui', 'assets.js'), 'utf8');
+  // The server's listing shape.
+  assert.match(server, /base: record\.base\?\.exists === true \? \{ exists: true, digest: record\.base\.digest \?\? null \}/,
+    'the listing must send a nested base object');
+  // The client must read that nested shape, on BOTH the hydrate path and the new-record path.
+  const reads = client.match(/baseDigest: record\.base\?\.digest/g) ?? [];
+  assert.equal(reads.length, 2, 'both baseDigest assignments must read the nested shape');
+  // And the flat read must survive only as a fallback, never as the first choice.
+  assert.ok(!/baseDigest: record\.baseDigest\.\?\?/.test(client.replace(/\s/g, '')),
+    'a flat baseDigest must not be the primary read');
+  // The render must still distinguish absent from a digest - the honest branch is not the bug.
+  assert.match(client, /'absent \(the file does not exist yet\)'/);
+});
