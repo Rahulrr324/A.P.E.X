@@ -986,3 +986,26 @@ bounded by a 2 s deadline. It is generous so it cannot flake, and finite so it c
 
 **New tests.** `stage-a-scene-gates.test.js` (2): the ack is written before the request; the outage window opens
 before the stop and closes after the reconnect, and its count is published rather than filtered.
+
+### L-101 - The same outage, the second door
+
+**Reason.** `48218863965`: **0 always failing, 1 flaky (T-46)** — and the acknowledgement was gone, which is the
+first run in this stage where every B3 timing gate passed every attempt. But T-46 failed **4 of 5**, on console
+errors rather than failed requests.
+
+**Why.** A refused request surfaces **twice**: once on `requestfailed`, and once as a browser-generated console
+error, `Failed to load resource: net::ERR_CONNECTION_REFUSED`. L-100 closed the first door and left the second
+open. The same deliberate outage that was already excused in one list was failing the walk from the other.
+
+**Repair.** The window is now declared **above both listeners** — the console handler was reading a null `let`
+and would have captured nothing even had it known the window — and the excuse is anchored to the network-failure
+wording, `^Failed to load resource: net::ERR_(CONNECTION_REFUSED|CONNECTION_RESET|EMPTY_RESPONSE)`.
+
+**What is NOT excused.** Any other console error still reaches the failing list, including CSP violations and
+uncaught exceptions, and the acceptance criterion "zero console errors INCLUDING CSP" is unchanged outside the
+outage. The excused count is published with the same finite ceiling, so a page that logged hundreds of failures
+during a 6 s outage would still fail.
+
+**Pattern worth naming.** Both L-100 and L-101 were the same defect observed through different instrument
+channels. Fixing the channel that failed is not fixing the defect; the second channel only appeared once the
+first was quiet.

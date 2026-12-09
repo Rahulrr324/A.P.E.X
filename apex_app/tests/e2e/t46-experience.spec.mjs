@@ -833,8 +833,30 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
   const consoleErrors = [];
   const pageErrors = [];
   const failedRequests = [];
+  // THE OUTAGE WINDOW IS OPENED HERE BECAUSE IT HAS TO BE IN SCOPE FOR BOTH LISTENERS.
+  //
+  // A refused request surfaces twice: once on the requestfailed event, and once as a browser-generated CONSOLE
+  // error ("Failed to load resource: net::ERR_CONNECTION_REFUSED"). L-100 closed the first door and left the
+  // second open, so the next run failed 4/5 on console errors that were the walk's own outage. Same class of
+  // bug, second door - which is why the fix is named where it is rather than repeated.
+  let serverDownAt = null;
+  let serverUpAt = null;
+  const refusedDuringOutage = [];
+  const consoleErrorsDuringOutage = [];
   const abortedStreams = [];
-  page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    const text = message.text();
+    // During the deliberate outage the browser MUST log a resource failure; that is the outage being observed.
+    // Only resource-load failures are excused. A JS error, or a CSP violation, is never excused - the pattern is
+    // exactly the network-failure wording and nothing wider.
+    const isResourceFailure = /^Failed to load resource: net::ERR_(CONNECTION_REFUSED|CONNECTION_RESET|EMPTY_RESPONSE)/.test(text);
+    if (serverDownAt !== null && serverUpAt === null && isResourceFailure) {
+      consoleErrorsDuringOutage.push({ text, url: message.location()?.url ?? null });
+      return;
+    }
+    consoleErrors.push(text);
+  });
   page.on('pageerror', (error) => pageErrors.push(String(error?.message ?? error)));
   // THE WALK STOPS THE SERVER ON PURPOSE, SO REQUESTS REFUSED DURING THAT WINDOW ARE THE TEST'S DOING.
   //
@@ -847,9 +869,6 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
   // A request refused while the walk has deliberately taken the server down says nothing about the product.
   // A request refused at any other time says everything. The window is tracked explicitly and the two are
   // counted separately, the same way ERR_ABORTED already is.
-  let serverDownAt = null;
-  let serverUpAt = null;
-  const refusedDuringOutage = [];
   page.on('requestfailed', (request) => {
     const error = request.failure()?.errorText ?? null;
     const entry = { method: request.method(), url: request.url(), error };
@@ -2229,6 +2248,11 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     // fan-out is 1 stream + 24 reads. A ceiling of 600 is generous by an order of magnitude and still finite:
     // it catches a retry storm, which is the only thing this number can legitimately reveal.
     expect.soft(refusedDuringOutage.length, `requests refused during the deliberate outage: ${refusedDuringOutage.length}`)
+      .toBeLessThanOrEqual(600);
+    // Console errors from the same outage, counted and published the same way. Excused only while the window is
+    // open AND only for network-failure wording, so a CSP violation or an uncaught exception still fails here.
+    run.consoleErrorsDuringOutage = consoleErrorsDuringOutage.length;
+    expect.soft(consoleErrorsDuringOutage.length, `console errors logged during the deliberate outage: ${consoleErrorsDuringOutage.length}`)
       .toBeLessThanOrEqual(600);
     run.consoleErrors = consoleErrors;
     run.pageErrors = pageErrors;

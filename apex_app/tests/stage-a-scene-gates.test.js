@@ -2006,3 +2006,22 @@ test('B3: requests refused while the walk has taken the server down are not prod
   assert.match(spec, /refusedDuringOutage\.length/);
   assert.match(spec, /\.toBeLessThanOrEqual\(600\)/);
 });
+
+test('B3: console errors from the deliberate outage are excused by WORDING, never by blanket silence', () => {
+  // A refused request surfaces TWICE: on requestfailed, and as a browser-generated console error. L-100 closed
+  // the first door and left the second open, so the next run failed 4/5 on console errors that the walk caused
+  // itself. The fix is only correct if the excuse is narrow.
+  const spec = readFileSync(join(appRoot, 'tests', 'e2e', 't46-experience.spec.mjs'), 'utf8');
+  // The window must be declared before BOTH listeners, or the console handler captures a null.
+  const decl = spec.indexOf('let serverDownAt = null;');
+  const consoleHandler = spec.indexOf("page.on('console'");
+  const requestHandler = spec.indexOf("page.on('requestfailed'");
+  assert.ok(decl > 0 && decl < consoleHandler, 'the outage window must be declared before the console listener');
+  assert.ok(decl < requestHandler, 'the outage window must be declared before the request listener');
+  // The excuse is anchored to the network-failure wording and nothing else.
+  assert.match(spec, /\^Failed to load resource: net::ERR_\(CONNECTION_REFUSED\|CONNECTION_RESET\|EMPTY_RESPONSE\)/);
+  // Everything else still reaches the failing list: CSP violations and uncaught exceptions are not excused.
+  assert.match(spec, /consoleErrors\.push\(text\)/);
+  // And the excused count is published with a finite ceiling.
+  assert.match(spec, /consoleErrorsDuringOutage\.length/);
+});
