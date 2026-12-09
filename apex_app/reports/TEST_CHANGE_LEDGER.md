@@ -1380,4 +1380,7 @@ write** because the helper was still called in the `finally` block. Rewritten to
 `const current = liveCandidate(...)` within 120 characters of `current.verification = data` — and then it failed
 correctly on the reverted code. A gate validated only against passing code is untested.
 
-**Status: repaired, not proven.** A hunt with this repair in it is the evidence, and none has run.
+**Status: repaired, 5/5 clean — not closed.** CI run `48355446769` @ `a993e7e`: ✅ 7/7 jobs, all five hunt attempts
+passed with zero failed annotations, immediately after a run in which the same assertion failed on attempt 3. The
+race window is closed by removing the stale reference, not by widening a wait. **One clean hunt is not proof of
+absence:** t41 stays OPEN until hunts at later heads keep passing.
