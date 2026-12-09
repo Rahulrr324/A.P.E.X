@@ -1788,7 +1788,11 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       let status = '';
       while (Date.now() - started < 15000) {
         status = document.getElementById('workshop-status')?.textContent ?? '';
-        if (/stored:/.test(status) || /must be valid JSON/.test(status)) break;
+        // "/stored:/" alone breaks out on the compose receipt, and the handler then runs the simulation and
+        // overwrites the line - so the walk could return a status that no longer says which artifact exists.
+        // The page now keeps the id in the line, and the walk waits for the composite state it actually
+        // asserts on: a stored id AND the simulation outcome that follows it. A JSON error is terminal.
+        if ((/stored:\s*ws-/.test(status) && /simulated:|simulation failed:/.test(status)) || /must be valid JSON/.test(status)) break;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       return { status, stored: /stored:\s*(ws-[a-z0-9]+)/.exec(status)?.[1] ?? null };

@@ -5803,15 +5803,27 @@ function renderWorkshopReport(report) {
   els.workshopReport.append(el('p', 'meta', 'Arithmetic over the declared numbers. Nothing was executed and nothing was authorized.'));
 }
 
+// THE RECEIPT IS NOT REPLACED BY THE NEXT STEP'S PROGRESS LINE.
+//
+// Composing a sheet wrote "stored: ws-xxxx", then immediately simulated it and overwrote that line with
+// "simulated: success_verified". The artifact id - the one thing the owner needs in order to refer to what
+// was just created - lived only in a window between two awaits, and was gone from the screen afterwards.
+// T-46's walk read the status at the wrong instant and reported it, which is how this was found: the walk
+// was sampling a receipt the page had already thrown away.
+//
+// Both facts are kept, and the id is kept with them. "stored" is true in both call paths - from the form,
+// and from the simulate button on an already-listed artifact - so the prefix is accurate either way.
 async function simulateWorkshop(artifactId) {
-  if (els.workshopStatus) els.workshopStatus.textContent = 'simulating…';
+  if (els.workshopStatus) els.workshopStatus.textContent = 'simulating ' + artifactId + '…';
   try {
     const report = await api('/api/workshop/simulate', { method: 'POST', body: { artifactId } });
     state.workshopReport = report;
     renderWorkshopReport(report);
-    if (els.workshopStatus) els.workshopStatus.textContent = 'simulated: ' + report.status;
+    if (els.workshopStatus) {
+      els.workshopStatus.textContent = 'stored: ' + artifactId + ' · simulated: ' + report.status;
+    }
   } catch (error) {
-    if (els.workshopStatus) els.workshopStatus.textContent = error.message;
+    if (els.workshopStatus) els.workshopStatus.textContent = 'stored: ' + artifactId + ' · simulation failed: ' + error.message;
   }
 }
 
@@ -10264,6 +10276,7 @@ if (els.workshopForm) {
         ? 'stored: ' + result.artifactId
         : (result.display || result.error || result.status || 'composition did not verify');
       await refresh();
+      // The receipt above is already on screen; the simulation appends to it rather than replacing it.
       if (result.artifactId) await simulateWorkshop(result.artifactId);
     } catch (error) {
       if (els.workshopStatus) els.workshopStatus.textContent = error instanceof SyntaxError

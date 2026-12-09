@@ -2025,3 +2025,16 @@ test('B3: console errors from the deliberate outage are excused by WORDING, neve
   // And the excused count is published with a finite ceiling.
   assert.match(spec, /consoleErrorsDuringOutage\.length/);
 });
+
+test('B1: the workshop receipt keeps the artifact id after the simulation runs', () => {
+  // Composing a sheet wrote "stored: ws-xxxx", then immediately simulated it and overwrote that line with
+  // "simulated: success_verified". The artifact id - the one thing the owner needs to refer to what was just
+  // created - existed only in a window between two awaits. T-46's walk caught it by reading the status at the
+  // wrong instant; the flake was the page throwing away a receipt, not the walk sampling too early.
+  const src = readFileSync(join(appRoot, 'src', 'ui', 'assets.js'), 'utf8');
+  const fn = src.slice(src.indexOf('async function simulateWorkshop'), src.indexOf('async function simulateWorkshop') + 900);
+  assert.match(fn, /'stored: ' \+ artifactId/, 'the receipt must keep the artifact id');
+  assert.match(fn, /simulated: ' \+ report\.status/, 'and it must still report the simulation outcome');
+  // The failure path also keeps the id: a failed simulation does not make the artifact disappear.
+  assert.match(fn, /simulation failed: ' \+ error\.message/);
+});

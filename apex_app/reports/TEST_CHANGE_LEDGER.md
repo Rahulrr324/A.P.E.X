@@ -1009,3 +1009,22 @@ during a 6 s outage would still fail.
 **Pattern worth naming.** Both L-100 and L-101 were the same defect observed through different instrument
 channels. Fixing the channel that failed is not fixing the defect; the second channel only appeared once the
 first was quiet.
+
+### L-102 - A receipt that existed only between two awaits
+
+**Reason.** `48223597040`: **0 always failing, 1 flaky (T-46)** — the console-error door was closed and the walk
+got further. It then failed 2/5 on `the walk stores a sheet through the shipped form — simulated:
+success_verified`. The status it read was the **simulation** outcome; the walk wanted the **compose** receipt.
+
+**Defect - and it is the product's, not the test's.** Composing a sheet set `stored: ws-xxxx`, then immediately
+awaited a simulation that overwrote the same element with `simulated: success_verified`. The artifact id — the
+one thing the owner needs in order to refer to what was just created — existed only in the window between two
+awaits and was gone from the screen afterwards. The walk reading "the wrong instant" is what a person does when
+they look away and back; the page had thrown the receipt away.
+
+**Repair.** `simulateWorkshop()` appends to the receipt instead of replacing it: `stored: ws-xxxx · simulated:
+success_verified`. The id survives the next step, and it survives a **failed** simulation too
+(`stored: ws-xxxx · simulation failed: …`) — a failure to simulate does not un-create the artifact. The walk now
+waits for the composite state it asserts on, so it samples a settled screen rather than a race.
+
+**New tests.** `stage-a-scene-gates.test.js` (1): the receipt keeps the id in both the success and failure paths.
