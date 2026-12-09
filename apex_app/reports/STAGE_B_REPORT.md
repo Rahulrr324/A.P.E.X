@@ -177,21 +177,21 @@ reader the others are current when nothing has arrived for any of them.
 | # | Item | Status | Evidence |
 | --- | --- | --- | --- |
 | **B1** | >= 8 live modules on desktop, borderless line-art | **PASS** | 8/9 shown on all viewports; `B1: at least eight modules are visible on desktop...` (t47) |
-| **B1** | Each declares endpoint, tier, last-update | **PASS** | Per-module assertion in that same test; `data-updated-at` now always set |
-| **B1** | CPU bars, RAM bars, network graph, process table (real names), disk, battery, git, approvals, watchpoints, latch, large clock with real date | **PASS** (battery **absent on CI by design**) | §3.1; `resources.cpu/memory/storage`, `/proc/net/dev`, `/sys/class/power_supply`, `topProcesses` (8 rows) |
+| **B1** | Each declares endpoint, tier, last-update | **PASS** | `B1: every visible module declares its source, tier and last-update` (t47) |
+| **B1** | CPU bars, RAM bars, network graph, process table (real names), disk, battery, git, approvals, watchpoints, latch, large clock with real date | **PASS** (battery **absent on CI by design**) | `B1: the process table shows real process names and is ranked` (t47); `t17-resource-fabric` 5/5; §3.1 |
 | **B1** | Weather only with a real source | **NOT DELIVERED** | §6; `B1: weather is not delivered, and no module invents it` (gate) |
 | **B2** | Real ring-buffer samples, no synthetic fill, short history labelled | **PASS** | `graphCell()` refuses < 2 samples and says `1 sample - no line yet`; `B2: a short sample history draws a short line and says so` (t47) |
-| **B2** | No-data modules collapse (A-REV holds) | **PASS** | `A-REV 2: a module with no data is not visible and not interactive` — still green |
-| **B3** | Live via the existing stream, no polling | **PASS** | One SSE connection; §3.1 shows every path |
+| **B2** | No-data modules collapse (A-REV holds) | **PASS** | `A-REV 2: a module with no data is not visible and not interactive` (t47) - still green |
+| **B3** | Live via the existing stream, no polling | **PASS** | `B3: one event stream carries every live value, and no module polls` (t47); one SSE connection, §3.1 |
 | **B3** | Sensor change visible <= 500 ms | **PASS** | `B3: a telemetry frame reaches the module DOM within 500ms` |
 | **B3** | 0 node replacements | **PASS** | `B3: steady-state updates mutate text in place` |
 | **B3** | Command ack <= 100 ms | **PASS** | `B3: a command is acknowledged within 100ms` |
 | **B3** | Cut -> Degraded <= 2 s, stale on every module | **PASS** | `B3: a cut stream reaches Degraded within 2s and marks EVERY module stale` |
 | **B3** | Reconnect restores | **PASS** | `B3: a reconnect restores the live state and clears every stale marker` |
 | **B4** | Phone = swipeable cards, not squeezed desktop | **PASS** | scroll-snap strips, 82 % basis, `min-width: 0`; `B4: content inside a horizontal scroller is reachable` |
-| **B4** | Phone band and overflow gates hold | **PASS** | 218 px in 180-260; no document overflow on any viewport |
-| **B5** | Beams only to modules with data | **PASS** | 8 beams, 8 visible modules; `A-REV 3: every beam endpoint is within 20px` |
-| **B5** | Endpoint within 20 px | **PASS** | worst endpoint **0 px** on all three viewports |
+| **B4** | Phone band and overflow gates hold | **PASS** | `B4: the phone band holds between 180 and 260 px` (t47); 218 px measured; `B4: no viewport overflows the document` (t47) |
+| **B5** | Beams only to modules with data | **PASS** | `B5: a beam is drawn only to a module that has data` (t47); 8 beams, 8 visible modules |
+| **B5** | Endpoint within 20 px | **PASS** | `B5: every beam endpoint is within 20px of its module edge` (t47); worst **0 px** on all three viewports |
 
 **Acceptance per viewport/identity:** >= 8 visible modules **yes**; <= 15 interactive **yes** (4/4/8, selector
 list published per viewport); no page scroll **yes**; no clipped content **yes**; contrast >= 4.5:1 **yes**
@@ -231,14 +231,18 @@ Uploaded by CI as **`stage-a-review`** from run `48113366869`:
 
 | | |
 | --- | --- |
-| Tests, total | **4690** |
-| Passing | **4688** |
+| Tests, total | **4698** |
+| Passing | **4696** |
 | Failing | **0** |
 | Skipped | **2** |
-| Scene gates | **135 / 135** |
-| `t47-scene.spec.mjs` | **33 tests** (25 -> 33) |
+| Scene gates | **144 / 144** |
+| `t47-scene.spec.mjs` | **33 tests** |
+| Browser tests in the flake-hunt | **63** |
 | Modules declared | **11** |
 | Modules live on CI | **8** (git collapsed, battery absent) |
+| Flake-hunt runs, total | **8** |
+| Final hunt | **0 flaky / 0 always failing / 63 always passing** |
+| Test-change ledger | through **L-103** |
 
 ---
 
