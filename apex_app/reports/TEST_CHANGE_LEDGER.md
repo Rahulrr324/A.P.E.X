@@ -878,3 +878,34 @@ while `0` would push a fabricated zero into the history and draw it.
 **Both fixes are in the test harness or the mount path, not in the gate.** The gate was right both times.
 
 **New tests.** None — this row is a correction. The gate it vindicates already existed.
+
+### L-96 - The flicker gate was nearly weakened to accommodate the page
+
+**Reason.** After L-94 and L-95 the replacements fell from 17-22 to 5-13, but not to zero. The residue was
+the graph's **one-time** structural change: when the second sample arrives, `graphCell()` removed the "no
+line yet" note and inserted a polyline.
+
+**The wrong fix, and why it was tempting.** The obvious move was to attach the observer after that transition
+had happened — to warm up — and call the remainder "steady state". Every word of that is defensible and the
+result would have been a green gate. It would also have been the gate **weakening itself to accommodate the
+page**, which is the failure mode this project has spent Stage A and A-REV repeatedly paying for. A gate that
+excludes the interesting moment is not measuring the thing it names.
+
+**The fix that was taken.** `graphCell()` is now **structurally static**: the note, the SVG, the polyline and
+the caption are all created in the first call and never replaced. Afterwards only three things happen —
+`note.hidden`, `svg.hidden`, and `poly.textContent`/`poly.points` — none of which adds or removes a node. The
+obvious next question was whether hiding is cheating; it is not, because a hidden node is still in the DOM,
+still holds focus, and still keeps its scroll position. Nothing about the reader's experience changes when it
+appears, which is exactly the property flicker was destroying.
+
+**What was deleted.** `sparkline()` itself, 25 lines. It built a new `<svg>` on every call and every caller
+went through it; once the element is built once, a function whose whole job is to construct one has no
+callers. Its geometry survives as `sparkPoints()`, and its doc comment — "fewer than two samples is no line
+at all" — moved onto that.
+
+**What guards it now.** The mount builds the cell with a **null** sample rather than 0, because `ring()`
+ignores a non-finite value while 0 would push a fabricated zero into the history and draw it. Two gates
+assert this: `all three graph cells are built at mount with a null sample` and
+`a graph cell must never lose a node`. The spec also records the mounted set before and after its
+measurement, so if a module mounts inside the window the failure says `this run measured a MOUNT, not a
+steady state` instead of reporting it as flicker.

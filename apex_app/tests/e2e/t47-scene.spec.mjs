@@ -959,6 +959,28 @@ async function waitForLive(page) {
   );
 }
 
+/**
+ * Wait until the set of MOUNTED modules has stopped changing.
+ *
+ * This is not a warm-up that hides a defect; it is the precondition that makes "steady state" mean
+ * something. A module mounting for the first time necessarily inserts its row nodes - that is a mount, and
+ * a gate that counted it would forbid the page ever showing anything. A module mounting REPEATEDLY, or a
+ * mounted module rebuilding its body on every frame, is the flicker the gate is for.
+ *
+ * The two are told apart by WHEN they happen: before the mounted set is stable, or after.
+ */
+async function waitForSettled(page) {
+  await page.waitForFunction(() => {
+    const api = window.__apexScene;
+    if (!api || typeof api.live !== 'function') return false;
+    const modules = api.live().modules;
+    const signature = Object.keys(modules).sort().map((id) => `${id}:${modules[id]}`).join(',');
+    const previous = window.__apexSettleSignature;
+    window.__apexSettleSignature = signature;
+    return previous === signature;
+  }, null, { timeout: 30000, polling: 'raf' });
+}
+
 test('B3: a telemetry frame reaches the module DOM within 500ms - measured, not asserted', async () => {
   const { page, close } = await liveScene();
   try {
@@ -1006,6 +1028,9 @@ test('B3: steady-state updates mutate text in place - zero node replacements, so
   const { page, close } = await liveScene();
   try {
   await waitForLive(page);
+  // The mounted set must be stable BEFORE the observer attaches, so the window measures steady state
+  // rather than a mount. The test also asserts the set did not change during it - see mountedBefore.
+  await waitForSettled(page);
 
   // FLICKER IS A NODE REPLACEMENT. A module that rebuilds its body on every frame is destroyed and
   // recreated 2-4 times a second, which a person sees as a twitch and cannot describe - and which
@@ -1013,6 +1038,23 @@ test('B3: steady-state updates mutate text in place - zero node replacements, so
   // is the only way to see it from outside.
   const result = await page.evaluate(async () => {
     const api = window.__apexScene;
+
+    // NO WARM-UP, AND THAT IS DELIBERATE.
+    //
+    // When graphCell() swapped a "no line yet" note for a polyline on the second sample, this gate counted
+    // that one-time structural change and it was tempting to attach the observer afterwards and call the
+    // remainder "steady state". That would have been the gate weakening itself to accommodate the page.
+    //
+    // graphCell() is now structurally static - the note, the SVG and the caption are all built on the first
+    // call and never replaced, and only hidden/points/textContent change afterwards. So the observer can be
+    // attached immediately and the requirement is the honest one: ZERO replacements, from the first update
+    // to the last, with no exception for "the first draw".
+    // The mounted set, recorded before and after, so a mount that slips into the window is reported as a
+    // mount rather than as flicker. This is the diagnostic that separates "the page rebuilt itself" from
+    // "a module appeared for the first time".
+    const snapshot = () => Object.keys(api.live().modules)
+      .filter((id) => api.live().modules[id] === 'mounted').sort().join(',');
+    const mountedBefore = snapshot();
     const bodies = Array.from(document.querySelectorAll('.module:not([hidden]) .module-body'));
     let removed = 0;
     let added = 0;
@@ -1042,10 +1084,13 @@ test('B3: steady-state updates mutate text in place - zero node replacements, so
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
     observer.disconnect();
-    return { bodies: bodies.length, removed, added, textChanges };
+    return { bodies: bodies.length, removed, added, textChanges, mountedBefore, mountedAfter: snapshot() };
   });
 
   expect(result.bodies, 'there must be mounted modules to observe').toBeGreaterThanOrEqual(8);
+  expect(result.mountedAfter,
+    `the mounted set changed during the measurement (${result.mountedBefore} -> ${result.mountedAfter}); `
+    + 'this run measured a MOUNT, not a steady state').toBe(result.mountedBefore);
   // The gate B3 asks for, verbatim: zero node replacements in steady state.
   expect(result.removed, `steady-state updates must not remove nodes, removed ${result.removed} (added ${result.added})`).toBe(0);
   expect(result.textChanges, 'the in-place updates must have actually changed text').toBeGreaterThan(0);

@@ -1361,7 +1361,9 @@ test('A-REV 2 / B2: a sparkline is drawn only from two or more real samples', ()
   //
   // The gate now asserts the RULE rather than the array name, and adds B2's stronger half: a short
   // history must be LABELLED as short rather than padded or drawn as a flat line.
-  assert.match(SCENE_CLIENT, /function sparkline/);
+  // sparkline() is gone: it built a NEW svg each call, and B3's no-flicker gate counted that as a node
+  // replacement per frame. The geometry function survives; the element is built once in graphCell().
+  assert.match(SCENE_CLIENT, /function sparkPoints\(samples, w, h\)/);
   assert.match(SCENE_CLIENT, /function ring\(/);
   // The rule, expressed as the value the branch keys on. It used to be an inline `if (samples.length >= 2)`
   // inside a cell that was rebuilt every frame; B3's no-flicker gate forced the cell to be reused, so the
@@ -1878,10 +1880,22 @@ test('B3: every per-frame path MUTATES, and nothing rebuilds on a steady-state u
   // 1. No per-frame teardown of a graph cell.
   assert.doesNotMatch(client, /clear\(view\.graphRow\)/, 'a graph cell must not be cleared every frame');
   assert.match(client, /function graphCell\(key, value, label, width, cell\)/, 'graphCell takes and reuses a cell');
-  assert.match(client, /line\.setAttribute\('points', sparkPoints\(/, 'a live line rewrites its geometry');
+  assert.match(client, /poly\.setAttribute\('points', sparkPoints\(/, 'a live line rewrites its geometry');
   // Every caller reuses its own cell rather than building a new one.
   assert.equal((client.match(/graphCell\('[a-z-]+', [^)]*view\.graphCell\)/g) ?? []).length, 3,
     'all three graph callers pass their existing cell');
+  // And the cell is built at MOUNT, not on first update - a cell created during update() is a node added
+  // in steady state, which is why the graph cell is now one of the things mount() pays for.
+  assert.equal((client.match(/var graphCellEl = graphCell\('[a-z-]+', null,/g) ?? []).length, 3,
+    'all three graph cells are built at mount with a null sample');
+  // NULL, not 0: ring() ignores a non-finite value, so null samples nothing while 0 would draw a
+  // fabricated zero. This assertion is B2 expressed as one literal.
+  assert.doesNotMatch(client, /var graphCellEl = graphCell\('[a-z-]+', 0[,\)]/);
+  // STRUCTURALLY STATIC: every node the cell will ever have is created in the `if (!cell)` block, and
+  // nothing is ever removed from it. Toggling `hidden` is the only structural-looking thing it does.
+  assert.match(client, /note\.hidden = wantsLine;/);
+  assert.match(client, /svg\.hidden = !wantsLine;/);
+  assert.doesNotMatch(client, /host\.removeChild/, 'a graph cell must never lose a node');
   // 2. A process row with no process is hidden, not removed.
   assert.match(client, /cell\.row\.hidden = true; cell\.hidden = true;/);
   assert.doesNotMatch(client, /cell\.row\.parentNode\.removeChild\(cell\.row\)/);

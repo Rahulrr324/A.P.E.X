@@ -1379,12 +1379,13 @@ export const SCENE_CLIENT = `'use strict';
   }
 
   /**
-   * A sparkline from REAL samples.
+   * The point string for a sample series: real samples from a ring buffer, and nothing else.
    *
-   * The ring buffer is the only source. If there are fewer than two samples there is no line to draw and
-   * the caller must not draw one - a flat line through one point is an invented trend.
+   * The ring is the only source. If there are fewer than two samples there is no line to draw, and the
+   * caller must not draw one - a flat line through a single point is an invented trend. This function is
+   * the only place a graph's geometry is ever written; the element that holds it is built once and never
+   * replaced, which is what makes a live graph flicker-free.
    */
-  /** The point string for a sample series. Separated from sparkline() so a live graph can rewrite it. */
   function sparkPoints(samples, w, h) {
     var max = Math.max.apply(null, samples);
     var min = Math.min.apply(null, samples);
@@ -1396,31 +1397,7 @@ export const SCENE_CLIENT = `'use strict';
     }).join(' ');
   }
 
-  function sparkline(samples, width, height) {
-    var w = width || 120;
-    var h = height || 22;
-    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('class', 'hud-spark');
-    svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
-    svg.setAttribute('preserveAspectRatio', 'none');
-    svg.setAttribute('aria-hidden', 'true');
-    var max = Math.max.apply(null, samples);
-    var min = Math.min.apply(null, samples);
-    var span = max - min || 1;
-    var points = samples.map(function (value, index) {
-      var x = samples.length === 1 ? 0 : (index / (samples.length - 1)) * w;
-      var y = h - ((value - min) / span) * (h - 2) - 1;
-      return x.toFixed(2) + ',' + y.toFixed(2);
-    }).join(' ');
-    var poly = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-    poly.setAttribute('points', points);
-    poly.setAttribute('fill', 'none');
-    poly.setAttribute('stroke', 'currentColor');
-    poly.setAttribute('stroke-width', '1');
-    poly.setAttribute('vector-effect', 'non-scaling-stroke');
-    svg.appendChild(poly);
-    return svg;
-  }
+
 
   /** Real samples from a ring buffer, oldest first. */
   var buffers = { approvals: [], memory: [] };
@@ -1701,52 +1678,72 @@ export const SCENE_CLIENT = `'use strict';
    * The samples are still ring-buffer reads with real timestamps; nothing about the honesty of the graph
    * changed, only the cost of drawing it.
    */
+  /**
+   * A sparkline and its honesty label. STRUCTURALLY STATIC: every node it will ever have is built once.
+   *
+   * THE HISTORY OF THIS FUNCTION IS THE HISTORY OF THE FLICKER GATE.
+   *
+   * v1 built the whole cell on every frame - clear(graphRow) then appendChild - which B3's gate counted
+   * as 17-22 element replacements per steady-state update, on three modules.
+   *
+   * v2 reused the cell and created the polyline lazily, when the second sample arrived, removing the "no
+   * line yet" note to make room. That fixed the per-frame churn and left a ONE-TIME structural change: at
+   * the moment a graph becomes a graph it swaps a span for an SVG. The gate still counted it - 5 to 13
+   * replacements - and it was tempting to call that "not flicker, just the first draw" and add a warm-up so
+   * the measurement started after it.
+   *
+   * v3 is what this is. The note, the SVG and the caption are ALL created in the first call and never
+   * replaced; only hidden is toggled and only points/textContent are written. There is now no moment
+   * in a graph's lifetime where a node enters or leaves the DOM, so the gate needs no warm-up and no
+   * exception - and a reader can see why by reading the two lines that build the shape.
+   *
+   * The honesty rules are unchanged: fewer than two samples draws NO line, and the note says how short the
+   * history is rather than a flat line through one point that would read as "stable".
+   */
   function graphCell(key, value, label, width, cell) {
     var samples = ring(key, value);
+    var w = width || 140;
     var host = cell || document.createElement('div');
-    host.className = 'hud-graph';
-    var wantsLine = samples.length >= 2;
+    if (!cell) {
+      host.className = 'hud-graph';
+      // Built once, in this order, and never rebuilt: note, svg, caption.
+      var noteEl = document.createElement('span');
+      noteEl.className = 'hud-graph-short';
+      var svgEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svgEl.setAttribute('class', 'hud-spark');
+      svgEl.setAttribute('viewBox', '0 0 ' + w + ' 24');
+      svgEl.setAttribute('preserveAspectRatio', 'none');
+      svgEl.setAttribute('aria-hidden', 'true');
+      var polyEl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      polyEl.setAttribute('fill', 'none');
+      polyEl.setAttribute('stroke', 'currentColor');
+      polyEl.setAttribute('stroke-width', '1');
+      polyEl.setAttribute('vector-effect', 'non-scaling-stroke');
+      svgEl.appendChild(polyEl);
+      var capEl = document.createElement('span');
+      capEl.className = 'hud-graph-label';
+      host.appendChild(noteEl); host.appendChild(svgEl); host.appendChild(capEl);
+    }
 
-    var line = host.querySelector('polyline');
     var note = host.querySelector('.hud-graph-short');
+    var svg = host.querySelector('.hud-spark');
+    var poly = host.querySelector('polyline');
     var caption = host.querySelector('.hud-graph-label');
 
+    // B2: NO SYNTHETIC FILL. One sample is not a trend, so the note carries the count and the line is not
+    // shown at all. Two samples is the minimum for a line to mean anything.
+    var wantsLine = samples.length >= 2;
+    note.hidden = wantsLine;
+    svg.hidden = !wantsLine;
     if (wantsLine) {
-      if (!line) {
-        // Remove the "no line yet" note only when the line actually replaces it. This is the single
-        // structural change a graph makes in its lifetime.
-        if (note) host.removeChild(note);
-        var svg = sparkline(samples, width || 140, 24);
-        host.insertBefore(svg, caption || null);
-        line = host.querySelector('polyline');
-      } else {
-        // The path already exists: rewrite its geometry. No node is created or destroyed.
-        line.setAttribute('points', sparkPoints(samples, width || 140, 24));
-      }
-    } else if (!note) {
-      // B2: NO SYNTHETIC FILL. One sample is not a trend, so the cell says how short the history is
-      // rather than drawing a flat line that reads as "stable".
-      if (line) {
-        var svgEl = line.ownerSVGElement;
-        if (svgEl && svgEl.parentNode === host) host.removeChild(svgEl);
-      }
-      var short_ = document.createElement('span');
-      short_.className = 'hud-graph-short';
-      host.insertBefore(short_, caption || null);
-      note = short_;
-    }
-    if (note && !wantsLine) {
+      poly.setAttribute('points', sparkPoints(samples, w, 24));
+    } else {
       note.textContent = samples.length === 1 ? '1 sample - no line yet' : 'no samples yet';
-    }
-
-    if (!caption) {
-      caption = document.createElement('span');
-      caption.className = 'hud-graph-label';
-      host.appendChild(caption);
     }
     caption.textContent = label + ' (' + samples.length + ')';
     return host;
   }
+
 
 
   function num(v, digits) {
