@@ -1013,9 +1013,9 @@ change, so this section is **not** report-only, and the exception is:
 One browser test was **added** (`B1: a derived reading reaches the derived executive modules within 500ms`) because item 2 asks for a measurement that did not exist, and a
 measurement cannot be written in prose. Ledger row **L-114** records it.
 
-**Head:** `12d4212`. **CI:** `48369807595` — **❌ one job: hunt attempt 3 of 5 failed on `T-40`, not `T-41`**
-(see L-117). `t41` did not fail in any attempt. Preceding runs `48367126508` @ `e1dfe7f`, `48358796250` @
-`218c564` and `48355446769` @ `a993e7e` were each ✅ 7/7 with 5/5 clean attempts.
+**Head:** `d4d2a26`. **CI `48372462269`: ✅ 7/7 jobs, 5/5 hunt attempts, flake table 65 distinct tests — 0 flaky,
+0 always failing, 65 always passing.** Preceding run `48369807595` @ `12d4212` ❌ on hunt attempt 3, failing
+**`T-40`** (not t41 — see L-117).
 **Local:** `npm test` **4706 / 4704 / 0 / 2**; scene gates **151/151**.
 
 ---
@@ -1239,9 +1239,11 @@ produced, because it re-resolves. The window is closed by removing the stale ref
 **65 distinct tests: 0 flaky, 0 always failing, 65 always passing**. That is **three consecutive hunts, fifteen
 attempts, zero failures**, immediately after a head in which the same assertion failed.
 
-**One clean hunt is not a proof of absence**, and t41 stays listed as **OPEN — repaired, 19/20 attempts clean
-across `48355446769`, `48358796250`, `48367126508` and `48369807595`.** The single failure in that span was
-**T-40**, a different test with its own recorded history (L-74, L-117). t41 was clean in **20/20.** Closing it needs hunts across future
+**One clean hunt is not a proof of absence**, and t41 stays listed as **OPEN — repaired, 25 attempts across five runs
+(`48355446769`, `48358796250`, `48367126508`, `48369807595`, `48372462269`), of which 24 passed and the one
+failure was `T-40`, a different test with its own history (L-74, L-117). t41 has not failed in 25 attempts since
+the repair. Before it, t41 appeared exactly **once in 14 hunts** (`e440f02`) and once more at `48346767069`
+— the run that falsified the first fix.** Closing it needs hunts across future
 heads that keep passing, which is a matter of the next stages' runs, not of this report.
 
 **That my first fix was wrong is the part worth keeping.** L-115 removed a visible symptom and predicted the
