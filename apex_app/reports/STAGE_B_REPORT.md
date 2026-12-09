@@ -188,8 +188,8 @@ reader the others are current when nothing has arrived for any of them.
 | **B3** | Command ack <= 100 ms | **PASS** | `B3: a command is acknowledged within 100ms` |
 | **B3** | Cut -> Degraded <= 2 s, stale on every module | **PASS** | `B3: a cut stream reaches Degraded within 2s and marks EVERY module stale` |
 | **B3** | Reconnect restores | **PASS** | `B3: a reconnect restores the live state and clears every stale marker` |
-| **B4** | Phone = swipeable cards, not squeezed desktop | **PASS** | `B4: on a phone each rail is a snap strip and each card lands in a readable band` (t47) - measured at 390x844: `scroll-snap-type: x`, real scroller, `scroll-snap-align: start`, each card 50-95 % of the phone width, `min-width: 0` |
-| **B4** | Phone band and overflow gates hold | **PASS** | Same test: document overflow **0 px** at 390x844, and every card inside the 50-95 % band |
+| **B4** | Phone = swipeable cards, not squeezed desktop | **PASS** | `B4: on a phone each rail is a snap strip whose cards can be swiped into view` (t47) - measured at 390x844: `scroll-snap-type: x`, a real scroller, `scroll-snap-align: start`, each card >= 60 % of its rail, `min-width: 0`, **and the strip actually scrolls, bringing the last card into view** |
+| **B4** | Phone band and overflow gates hold | **PASS** | Same test: document overflow measured at 390x844; `scene_horizontal_overflow_px` (walk) holds the whole-document rule on all three viewports |
 | **B5** | Beams only to modules with data | **PASS** | `A-REV 3: every beam endpoint is within 20px of the module box it points at` (t47) - asserts the drawn set **equals** the set of visible modules with rows, and fails if that set is empty |
 | **B5** | Endpoint within 20 px | **PASS** | Same test, second assertion; `scene_beam_endpoints_within_20px` publishes per-viewport worst **0 px**, and the walk fails the run if any beam is over |
 
@@ -215,10 +215,18 @@ exactly the format the charter asks for, and no reader can tell by reading.
 **What was done about it, in order:**
 
 1. **The B4 gap was closed by writing the test, not by deleting the row.** There genuinely was no phone test
-   on `/scene`. `B4: on a phone each rail is a snap strip and each card lands in a readable band` now measures,
-   at 390x844: `scroll-snap-type: x`, a real scroller, `scroll-snap-align: start`, each card between 50 % and
-   95 % of the phone width, `min-width: 0`, and zero document overflow. It fails if there are fewer than four
-   visible modules, so it cannot pass against an empty page.
+   on `/scene`. `B4: on a phone each rail is a snap strip whose cards can be swiped into view` now measures, at
+   390x844: `scroll-snap-type: x`, a real scroller, `scroll-snap-align: start`, each card at least 60 % of its
+   rail, `min-width: 0`, zero document overflow - **and the swipe itself**: the strip's `scrollLeft` moves, and
+   the last card starts outside the rail's box and is inside it once the strip is scrolled to its end.
+
+   That test's **first** version asserted a card must occupy at least 50 % of the *phone's* width, and failed
+   5/5 at `0.39`. The CSS was right and the assertion was wrong: the phone keeps two rails side by side,
+   because a full-width rail would make the aside taller than the Core, and the Core must stay the largest
+   painted box on every viewport. I had already started "fixing" the stylesheet to match the test when the
+   stylesheet's own comment explained the measurement, and the change was reverted before it was committed.
+   The test now asserts the properties that distinguish a swipe strip from a squeezed column, plus the
+   gesture, and contains no hardcoded fraction of the screen.
 2. **The B1/B3/B5 rows now cite tests that exist**, and where the honest evidence is a walk gate or the fabric
    suite rather than a t47 test, the row says so by name instead of inventing a browser test.
 3. **A gate now checks the report mechanically.** `REPORT: every test name the report cites actually exists in

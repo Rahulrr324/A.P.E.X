@@ -1111,3 +1111,40 @@ file already use the exchange-then-`sceneHref()` pattern, so the navigation itse
 
 **Not verified:** the assertions themselves. They require a browser, and CI is the only place this repository
 runs one. The next run is their first real measurement.
+
+### L-106 - The number was real; the claim was not
+
+**Reason.** `48240772335`: my new B4 test failed **5/5** with `module-clock is 0.39 of the phone width`. I had
+asserted every phone card occupies at least 50 % of the **phone's** width. 0.39 looks like a squeeze, and I
+started "fixing" the stylesheet to match it - collapsing the phone grid to one column so each rail spans the
+full width.
+
+**That would have broken the deck, and the stylesheet said so.** Two hundred lines above the rule I was editing:
+
+> A rail that spans the full 374px content width makes the Core the smaller painted box: 218px of Core is
+> 47,699px², and any aside taller than 127.5px beats it. That is the 0.535 regression the gate beside this
+> stylesheet encodes as arithmetic, and it is why the two rails sit SIDE BY SIDE at half width.
+
+The phone keeps **two rails side by side**, each a half-width snap strip, and a card at 82 % of its half is
+**0.39 of the screen by design**. The arithmetic is exact: `0.82 x 187/390 = 0.39`. The CSS was right. My
+assertion was measuring a number and calling it a claim.
+
+**Reverted.** `git checkout src/ui/scene.js` - the only change that landed in the stylesheet. The Core-dominance
+gate would have caught the regression on the next run, which is worth knowing: the guard I was about to break
+was already there and would have stopped me one commit later.
+
+**The test was rewritten around B4's actual claim** - that the modules are swipeable cards and not a squeezed
+desktop column. Every property that distinguishes the two is measured, and the one the first version lacked is
+now the centre of it: **the strip must actually swipe**. `scrollLeft` moves, and the last card starts outside
+its rail's box and is inside it once scrolled to the end. A "strip" that declares a scroller and cannot move is
+a clip with extra steps, and the first version would have passed one.
+
+**What this cost and what it bought.** Two CI cycles and one wrong commit's worth of intent (reverted before it
+landed). What it bought is the knowledge that this repository's phone layout is a deliberate two-factor
+resolution rather than an oversight - and a B4 test that now fails if the gesture stops working, which nothing
+previously tested.
+
+**Checked without a browser:** selectors against shipped markup (`.scene-rail` twice, every `.module` a direct
+child), the `@media (max-width: 720px)` scope of the strip rules, and the exchange-then-`sceneHref()` pattern
+used by 11 other tests in the file. **Not verified:** the assertions themselves - CI is the only place this
+repository runs a browser.

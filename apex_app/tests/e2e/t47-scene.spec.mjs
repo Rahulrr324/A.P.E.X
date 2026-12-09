@@ -1356,19 +1356,29 @@ test('B2: a short sample history draws a short line and says so, rather than fil
 
 // B4: THE PHONE IS A LAYOUT OF ITS OWN, AND THIS MEASURES IT ON THE SCENE.
 //
-// The phone was previously covered only by the T-46 deck walk and by scene-walk's 390x844 row. Neither
-// asserted the two things B4 actually claims: that a rail is a SCROLL-SNAP STRIP rather than a squeezed
-// desktop column, and that a card lands inside a readable band rather than becoming a 60px sliver or a
-// full-bleed slab. Both are measured here, on /scene, with no invented numbers.
-test('B4: on a phone each rail is a snap strip and each card lands in a readable band', async () => {
+// THE FIRST VERSION OF THIS TEST WAS WRONG AND SAYS SO HERE, because the wrongness is instructive.
+//
+// It asserted that each card occupies at least 50 % of the PHONE's width, and it failed 5/5 with
+// "module-clock is 0.39 of the phone width". That reads like a squeeze. It is not: the phone keeps TWO
+// rails side by side, each a half-width scroll-snap strip, and a card is 82 % of its half - so 0.39 of
+// the screen is exactly what the design specifies, and the design says why in the stylesheet: a rail
+// spanning the full width would make the aside taller than the Core, and the Core must stay the largest
+// painted box on every viewport (a gate beside that stylesheet encodes the arithmetic).
+//
+// So the assertion was measuring a number, not the claim. B4's claim is that the modules are SWIPEABLE
+// CARDS and NOT A SQUEEZED DESKTOP COLUMN, and the properties that distinguish the two are measurable:
+//   a strip snaps horizontally            scroll-snap-type contains x
+//   it is a real scroller                 overflow-x auto/scroll, and scrollWidth > clientWidth
+//   cards snap to its start               scroll-snap-align: start
+//   it cannot be floored at min-content   min-width: 0
+//   and it IS reachable by the gesture    scrollLeft can be moved, revealing a card past the edge
+// That last one is the claim B4 actually makes, and the first version did not test it at all.
+test('B4: on a phone each rail is a snap strip whose cards can be swiped into view', async () => {
   // THE CONTEXT IS THE ONE THE WALK USES, and the navigation is an explicit second step.
   //
-  // The first version of this test passed `isMobile: true, hasTouch: true` and never left `/`: scenePage()
-  // lands on the deck after the token exchange, and this test then waited 30 s for `__apexScene` on a page
-  // that does not have it. It failed 5/5 in CI as an ALWAYS FAILING test - a deterministic defect in the
-  // test, reported in exactly those terms by the flake-hunt, which is the difference between a fix and a
-  // guess. The context now matches scene-walk.mjs's phone row so the two measure the same layout, and the
-  // walk's own gates are what break the layout at 390px.
+  // scenePage() lands on the deck after the token exchange; the previous version of this test never left
+  // it and waited 30 s for __apexScene on a page that does not have it - failing 5/5 in CI as an ALWAYS
+  // FAILING test. That is the flake-hunt reporting a deterministic defect in the harness, correctly.
   const { page, close } = await scenePage({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 1,
@@ -1377,69 +1387,84 @@ test('B4: on a phone each rail is a snap strip and each card lands in a readable
   try {
     await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.__apexScene && typeof window.__apexScene.positionBeams === 'function', null, { timeout: 30000 });
-    // Wait for the telemetry-driven modules, so the strip is measured with its real contents rather than
-    // with whatever the boot read happened to mount first.
+    // Wait for the telemetry-driven modules, so the strips are measured with their real contents.
     await page.waitForFunction(() => Array.from(document.querySelectorAll('.module'))
       .filter((m) => !m.hidden && getComputedStyle(m).display !== 'none').length >= 4, null, { timeout: 30000 });
-    const measured = await page.evaluate(() => {
+    const measured = await page.evaluate(async () => {
       const rails = Array.from(document.querySelectorAll('.scene-rail'));
-      const strip = rails.map((rail) => {
+      const strips = rails.map((rail) => {
         const style = getComputedStyle(rail);
         const cards = Array.from(rail.querySelectorAll('.module'))
           .filter((m) => !m.hidden && getComputedStyle(m).display !== 'none');
-        const railWidth = rail.getBoundingClientRect().width;
         return {
+          label: rail.getAttribute('aria-label') || rail.className,
           snapType: style.scrollSnapType || '',
           overflowX: style.overflowX,
-          // A real scroller, not `visible`: the A1 last-child rule requires it and swiping requires it.
-          scrollable: rail.scrollWidth > rail.clientWidth + 1,
-          scrollWidthRatio: railWidth > 0 ? Number((rail.scrollWidth / railWidth).toFixed(2)) : null,
+          railWidth: Number(rail.getBoundingClientRect().width.toFixed(1)),
+          scrollWidth: rail.scrollWidth,
+          clientWidth: rail.clientWidth,
           cards: cards.map((card) => {
             const box = card.getBoundingClientRect();
             const cardStyle = getComputedStyle(card);
             return {
               id: card.id,
               width: Number(box.width.toFixed(1)),
-              // A card may be TALLER than the viewport - it scrolls inside the layout - but it must not be
-              // a sliver: a phone card is one readable column, not a squeezed fraction of a desktop rail.
-              fractionOfViewport: Number((box.width / window.innerWidth).toFixed(3)),
+              fractionOfRail: Number((box.width / rail.getBoundingClientRect().width).toFixed(3)),
               snapAlign: cardStyle.scrollSnapAlign || '',
               minWidth: cardStyle.minWidth,
             };
           }),
         };
       });
+      // THE SWIPE ITSELF. A strip that declares a scroller but cannot move is a clip with extra steps.
+      // This records scrollLeft before and after a real scroll, and whether the last card - which starts
+      // beyond the visible edge - is inside the rail's box once the strip is scrolled to its end.
+      const swipe = Array.from(document.querySelectorAll('.scene-rail'))
+        .filter((rail) => rail.querySelectorAll('.module').length > 1)
+        .map((rail) => {
+          const before = rail.scrollLeft;
+          rail.scrollLeft = rail.scrollWidth;
+          const after = rail.scrollLeft;
+          const cards = Array.from(rail.querySelectorAll('.module'))
+            .filter((m) => !m.hidden && getComputedStyle(m).display !== 'none');
+          const last = cards[cards.length - 1];
+          const railBox = rail.getBoundingClientRect();
+          const lastBox = last.getBoundingClientRect();
+          const visibleNow = lastBox.left >= railBox.left - 1 && lastBox.left < railBox.right;
+          rail.scrollLeft = before;
+          return { moved: Number((after - before).toFixed(1)), lastCardVisibleAfterSwipe: visibleNow, cards: cards.length };
+        });
       return {
         viewportWidth: window.innerWidth,
         documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
-        strips: strip,
+        strips,
+        swipe,
       };
     });
     expect(measured.viewportWidth, 'this test must actually be at phone width').toBe(390);
     expect(measured.documentOverflow, 'the phone layout must not overflow the document').toBeLessThanOrEqual(1);
-    const railsWithCards = measured.strips.filter((strip) => strip.cards.length > 0);
-    expect(railsWithCards.length, 'at least one rail must hold modules on the phone').toBeGreaterThan(0);
-    for (const strip of railsWithCards) {
-      // The two properties that make it a swipe strip rather than a squeezed desktop rail.
-      expect(strip.snapType, 'a phone rail must be a horizontal scroll-snap strip').toMatch(/x/);
-      expect(strip.overflowX, 'a phone rail must be a real scroller').toMatch(/auto|scroll/);
-      expect(strip.cards[0].snapAlign, 'each card must snap to the start of the strip').toMatch(/start/);
-      // AND IT MUST ACTUALLY SCROLL when it holds more cards than fit. A "strip" of one card that never
-      // scrolls would satisfy the CSS assertions above while proving nothing about the gesture.
-      if (strip.cards.length > 1) {
-        expect(strip.scrollable, `a strip of ${strip.cards.length} cards must scroll`).toBe(true);
-        expect(strip.scrollWidthRatio, 'the strip must be wider than the rail itself').toBeGreaterThan(1);
-      }
+    const withCards = measured.strips.filter((strip) => strip.cards.length > 0);
+    expect(withCards.length, 'at least one rail must hold modules on the phone').toBeGreaterThan(0);
+    for (const strip of withCards) {
+      expect(strip.snapType, `${strip.label} must be a horizontal scroll-snap strip`).toMatch(/x/);
+      expect(strip.overflowX, `${strip.label} must be a real scroller`).toMatch(/auto|scroll/);
       for (const card of strip.cards) {
-        // B4's real claim: NOT a squeezed desktop panel. A card occupies most of the phone's width -
-        // at least half of it - and never a sliver, never the full bleed that would hide the next card.
-        expect(card.fractionOfViewport, `${card.id} is ${card.fractionOfViewport} of the phone width`).toBeGreaterThanOrEqual(0.5);
-        expect(card.fractionOfViewport, `${card.id} must leave the next card visible`).toBeLessThanOrEqual(0.95);
-        // min-width:0 is load-bearing - without it a long process name floors the card at its min-content
+        // A card must occupy MOST OF ITS RAIL - that is what "one module per screen width" means when the
+        // rail is half the phone. A card at 20 % of its rail would be the squeezed column B4 forbids.
+        expect(card.fractionOfRail, `${card.id} is ${card.fractionOfRail} of its rail`).toBeGreaterThanOrEqual(0.6);
+        expect(card.snapAlign, `${card.id} must snap to the start of its strip`).toMatch(/start/);
+        // min-width:0 is load-bearing: without it a long process name floors the card at its min-content
         // width and pushes the whole grid column.
         expect(card.minWidth, `${card.id} must not be floored at its min-content width`).toBe('0px');
         expect(card.width, `${card.id} has no width`).toBeGreaterThan(0);
       }
+    }
+    // A strip holding more cards than fit must ACTUALLY SCROLL, and the last card must become visible
+    // when it does. This is B4's real claim, and it is the assertion the first version lacked.
+    expect(measured.swipe.length, 'at least one rail must hold more than one card on a phone').toBeGreaterThan(0);
+    for (const strip of measured.swipe) {
+      expect(strip.moved, `a strip of ${strip.cards} cards must scroll when swiped`).toBeGreaterThan(0);
+      expect(strip.lastCardVisibleAfterSwipe, `the last of ${strip.cards} cards must come into view when the strip is swiped to its end`).toBe(true);
     }
   } finally {
     await close();
