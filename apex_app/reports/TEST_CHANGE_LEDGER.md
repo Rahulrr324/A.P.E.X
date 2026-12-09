@@ -1261,3 +1261,30 @@ fails it with `both baseDigest assignments must read the nested shape`.
 | **Old → New** | **+1499 / -70 lines**, no test file added to or removed from the suite's file list. |
 | **Reason** | Recorded because item 7 of the supplementary brief asks for the tests deleted and assertions removed to be reconciled to ledger rows, and a line count is not a reconciliation. |
 | **Strength** | **no assertion removed.** Verified mechanically: every `expect(...toContainText/...toHaveText)` line in `t38` and `t40` was extracted from the pre-Stage-B tree and from `HEAD`, normalised for the added message and `timeout` arguments, and compared as sets — **0 lost in both files** (20 → 20, 34 → 34). The same extraction over `t46` and `ui-server` found **0 lost** (94 → 94, 36 → 36). The four removals it *did* find are L-109, L-110 and L-111, each a superseded assertion replaced by a stricter one, plus the `t17` title. The accounting is reproducible from `git diff` and the extraction is described here so a reader can repeat it. |
+
+### L-113 - I widened a one-field fix into a product regression
+
+| | |
+| --- | --- |
+| **File** | `apex_app/src/ui/assets.js` — `hydrateCandidates()`, the merge branch |
+| **Old (before Stage B)** | The merge returned `existing` untouched, so the page's `verification` survived untouched — and the listing's `baseDigest` was discarded, which was L-108's defect. |
+| **New (L-108, as shipped)** | Every record field copied across, **including** the page's `verification` being substituted with `existing.verification ?? (record.verified === true ? { verified: true, passed: true, fromListing: true } : null)`. |
+| **Now** | Record fields still copied (the L-108 repair stands); `verification: existing.verification ?? null` — the merge keeps the page's verification and **creates none**. |
+| **Reason** | A listing row says `verified: true` and carries **no parser output, no passed/total counts and no sandbox runner result**. Synthesising a verification object from that boolean satisfies the badge ("verified") while leaving the row with no `N passed, M failed` line, so the row claims a verification it cannot show — the failure t41 reports as *"the row must state the runner's counts"*. |
+| **Strength** | **restored to pre-Stage-B strength.** The L-108 repair it was widened over is untouched: `baseDigest: record.base?.digest ?? …` still reads the nested shape, which is the only field L-108 needed. A new gate pins that both properties hold at once. |
+
+**What the record should say about the cause, because my first two attempts at it were wrong.**
+
+Run `48283037706` flaked **t41 at 1/5** on `the row must state the runner's counts`. I had shipped L-108 one
+commit earlier, so I checked whether the widened merge was responsible — and **it is not proven to be.** The
+same stub exists in the **new-record** branch below the merge, it predates Stage B (`c62b099`, T-42 Step 4b),
+and the suite was green at `db142db` with it in the tree. I reverted the widening because it was **unjustified
+on its own terms** — L-108 asked for one field and I copied every field — not because it was shown to be the
+flake's cause. **The t41 flake is therefore still unexplained and is recorded as open**, with its assertion text
+now readable (`the row must state the runner's counts: src/greeting.js`).
+
+**Two gate bugs found while writing the gate, both left in as comments because they are the same mistake:**
+the first slice used a fixed `+2600` character window and cut the function before the line under test; the
+second anchored on an indented `\n  }` and landed on the closing brace of the merged object literal. Both made
+the gate assert about text it had not read. It now anchors on a brace at **column 0**, which only a function end
+can be, and the test asserts that the anchor was found.

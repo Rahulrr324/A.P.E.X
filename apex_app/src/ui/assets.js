@@ -6157,9 +6157,24 @@ function hydrateCandidates(listing) {
         baseDigest: record.base?.digest ?? record.baseDigest ?? existing.baseDigest ?? null,
         hasSandboxTest: record.hasSandboxTest === true || existing.hasSandboxTest === true,
         sourceProposalId: record.sourceProposalId ?? existing.sourceProposalId ?? null,
-        // Session facts: the page knows them only if it performed the operation. The record's version is
-        // used when the page has none, and never the other way round.
-        verification: existing.verification ?? (record.verified === true ? { verified: true, passed: true, fromListing: true } : null),
+        // THE LISTING NEVER WRITES a verification. It only keeps what the page already has.
+        //
+        // A listing row says verified: true and carries no parser output, no passed/total counts and no
+        // sandbox runner result. Synthesising a verification object from that boolean satisfies the badge
+        // ("verified") while leaving the row with no "N passed, M failed" line, so the row claims a
+        // verification it cannot show - the failure t41 reports as "the row must state the runner's
+        // counts".
+        //
+        // I widened the L-108 fix to write that stub here and it was wrong on its own terms. Reverted: the
+        // merge keeps the page's verification and creates none. The L-108 defect needed exactly ONE field
+        // fixed - baseDigest, which the listing does send - and copying every field across was scope the
+        // bug never asked for.
+        //
+        // NOTE, because the first version of this comment blamed the wrong thing: the t41 flake in run
+        // 48283037706 did NOT come from this change. The same stub exists in the new-record path below and
+        // predates Stage B (c62b099), and the suite was green at db142db with it in the tree. The revert
+        // stands because the widening was unjustified, not because it was proven to be the flake's cause.
+        verification: existing.verification ?? null,
         applied: existing.applied ?? null,
         drift: existing.drift ?? null,
       };

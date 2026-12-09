@@ -2218,3 +2218,37 @@ test('REPORT: every test name cited in the SUPPLEMENTARY section also exists', (
   assert.deepEqual(missing, [],
     `the supplementary section cites test names that do not exist: ${missing.map((m) => JSON.stringify(m)).join(', ')}`);
 });
+
+test('T-41: the candidate MERGE never manufactures a verification', () => {
+  // A listing row says `verified: true` and carries no parser output, no passed/total counts and no sandbox
+  // runner result. Synthesising a verification object from that boolean satisfies the badge ("verified")
+  // while leaving the row with no "N passed, M failed" line - a row claiming a verification it cannot show,
+  // reported by t41 as "the row must state the runner's counts".
+  //
+  // SCOPE, stated because the first version of this gate got it wrong twice: this checks the MERGE path
+  // inside hydrateCandidates - the branch that reconciles a listing row with a candidate the page already
+  // holds. The NEW-RECORD branch below it has carried the same stub since c62b099, before Stage B, and it is
+  // NOT asserted here because it is not a change this stage made. Widening the fix there would be scope the
+  // L-108 bug never asked for.
+  const client = readFileSync(join(appRoot, 'src', 'ui', 'assets.js'), 'utf8');
+  const from = client.indexOf('function hydrateCandidates');
+  // A top-level function closes with a brace at column 0. Two earlier anchors found an indented inner brace
+  // and cut the slice short of the line under test.
+  const endMatch = /\n\}\n/g;
+  endMatch.lastIndex = from;
+  const close = endMatch.exec(client);
+  assert.ok(from > 0 && close, 'hydrateCandidates must be found and must close at column 0');
+  const fn = client.slice(from, close.index + 3);
+  // The merge branch is everything up to the `return existing;` that ends it.
+  const mergeAt = fn.indexOf('const mergedFields = {');
+  const mergeEnd = fn.indexOf('};', fn.indexOf('drift:', mergeAt));
+  assert.ok(mergeAt > 0 && mergeEnd > mergeAt, 'the merge object literal must be found');
+  const merge = fn.slice(mergeAt, mergeEnd);
+  assert.ok(!/verification:\s*record\.verified === true/.test(merge),
+    'the merge must not synthesise a verification from the listing boolean');
+  assert.ok(!/fromListing: true/.test(merge), 'no listing-derived verification stub may exist in the merge');
+  // The page's own verification survives - that is what the merge exists to preserve.
+  assert.match(merge, /verification: existing\.verification/);
+  // And the L-108 repair it was widened over must still be here, or the cure has reintroduced the disease.
+  assert.match(merge, /baseDigest: record\.base\?\.digest/);
+});
