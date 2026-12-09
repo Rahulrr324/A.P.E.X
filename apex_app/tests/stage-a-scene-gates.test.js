@@ -1946,3 +1946,21 @@ test('B2: "drawn" means visible, and the gate distinguishes it from "present"', 
   assert.match(spec, /expect\(cell\.lineVisible !== cell\.noteVisible,/);
   assert.match(spec, /no synthetic fill: an undrawn line carries no points/);
 });
+
+test('B3: the flicker gate separates ELEMENT replacements from TEXT writes by node type', () => {
+  // The gate passed its first assertion for the first time and failed its second: "the in-place updates must
+  // have actually changed text". Both messages were about the same confusion.
+  //
+  // `el.textContent = "x"` does not mutate a text node in place - it removes the old text node and inserts a
+  // new one. So a page that updates every value correctly produces childList records carrying nodeType 3.
+  // Counting those as replacements makes the first assertion unpassable; counting only characterData as a
+  // text write makes the second unpassable. Separating them by node type is the only reading that is true
+  // of both a correct page and an incorrect one.
+  const spec = readFileSync(join(appRoot, 'tests', 'e2e', 't47-scene.spec.mjs'), 'utf8');
+  assert.match(spec, /filter\(\(n\) => n\.nodeType === 1\)/);
+  assert.match(spec, /some\(\(n\) => n\.nodeType === 3\)/);
+  assert.match(spec, /if \(textTouched\) textChanges \+= 1;/);
+  // And the gate still requires both: no element churn AND evidence that values actually moved.
+  assert.match(spec, /expect\(result\.removed,/);
+  assert.match(spec, /expect\(result\.textChanges,/);
+});

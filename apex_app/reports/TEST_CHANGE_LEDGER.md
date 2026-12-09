@@ -942,3 +942,21 @@ The rule B2 states has two halves and both are now asserted: a **visible** line 
 samples, and a cell with fewer shows a **note** saying how short its history is. Exactly one of the two is
 visible — never both, never neither — and an undrawn line carries **no points**, which is what "no synthetic
 fill" means in a single assertion.
+
+### L-99 - Element replacements and text writes are different questions
+
+**Reason.** With the page finally structurally static, the flicker gate passed its first assertion and failed
+its second: `the in-place updates must have actually changed text`. That guard exists so a page which simply
+does nothing cannot pass a no-flicker test — and it was wrong.
+
+**Why both could not pass.** `el.textContent = "x"` does not mutate a text node in place: it removes the old
+one and inserts a new one, producing a `childList` record carrying `nodeType: 3`. So a page that updates every
+value **correctly** emits childList records on every frame. Counting all childList additions as replacements
+makes the first assertion unpassable; counting only `characterData` as a text write makes the second
+unpassable. Neither reading is true of both a correct page and an incorrect one.
+
+**Repair.** The two questions are separated by node type, which is what they always were about:
+`nodeType 1` (element) is a **replacement** — flicker. `nodeType 3` (text) is a **value write** — what an
+update is supposed to be. Both assertions stay strict; neither is relaxed.
+
+**New tests.** `stage-a-scene-gates.test.js` (1), asserting the separation rather than either symptom.

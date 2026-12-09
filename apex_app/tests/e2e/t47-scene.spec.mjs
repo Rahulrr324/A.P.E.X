@@ -1067,11 +1067,22 @@ test('B3: steady-state updates mutate text in place - zero node replacements, so
     let textChanges = 0;
     const observer = new MutationObserver((records) => {
       for (const record of records) {
-        // Only removals of ELEMENT nodes count as replacements. A text update replaces a text node's data,
-        // which is `characterData`, and is exactly what an in-place update looks like.
-        removed += Array.from(record.removedNodes || []).filter((n) => n.nodeType === 1).length;
-        added += Array.from(record.addedNodes || []).filter((n) => n.nodeType === 1).length;
-        if (record.type === 'characterData') textChanges += 1;
+        // ONLY ELEMENT NODES COUNT AS REPLACEMENTS. That distinction is the whole gate.
+        //
+        // `el.textContent = "new"` does not mutate a text node in place - it removes the old text node and
+        // inserts a new one - so a page that updates every value correctly still produces childList records
+        // carrying nodeType 3. Counting those as "replacements" would make the gate unpassable, and counting
+        // only characterData as "a text write" would make the evidence assertion unpassable for the same
+        // reason. The two questions are separated by node type:
+        //   nodeType 1 (element) -> a REPLACEMENT, which is flicker
+        //   nodeType 3 (text)    -> a VALUE WRITE, which is what an update is supposed to be
+        const removedElements = Array.from(record.removedNodes || []).filter((n) => n.nodeType === 1);
+        const addedElements = Array.from(record.addedNodes || []).filter((n) => n.nodeType === 1);
+        removed += removedElements.length;
+        added += addedElements.length;
+        const textTouched = record.type === 'characterData'
+          || Array.from(record.addedNodes || []).some((n) => n.nodeType === 3);
+        if (textTouched) textChanges += 1;
       }
     });
     for (const body of bodies) {
