@@ -1028,3 +1028,26 @@ success_verified`. The id survives the next step, and it survives a **failed** s
 waits for the composite state it asserts on, so it samples a settled screen rather than a race.
 
 **New tests.** `stage-a-scene-gates.test.js` (1): the receipt keeps the id in both the success and failure paths.
+
+### L-103 - Three doors, one window
+
+**Reason.** `48228618005`: **0 always failing, 2 flaky** — T-38 (1/5) and T-46 (1/5). T-46's remaining failure was
+`failed requests: [{"method":"GET","url":"…/api/mission-control","error":"net::ERR_CONNECTION_RESET"}]`.
+
+**Why.** `stopServer()` **resets** the connections that are open at that instant. A read the page issued a moment
+before the window opened therefore dies with `ERR_CONNECTION_RESET` *after* the window opened, so classifying by
+failure time attributed it to the product. The walk killed the socket the page was reading.
+
+**Repair.** The set of open requests is tracked as Playwright reports them and **snapshotted at the instant the
+outage begins, before the sockets close**. A failure is excused when the window is open AND the request either
+failed with a network error or was in that snapshot. The excuse cannot be widened by a request opening later,
+because membership is fixed at the moment of the kill.
+
+**The pattern, named.** L-100, L-101 and L-103 were one defect observed through three channels — the request
+listener, the console listener, and the in-flight set. Each patch was correct and each was incomplete, because
+"the walk takes the server away" is a single fact with several observable consequences. Fixed here by declaring
+the window once, above both listeners, with the in-flight set snapshotted inside it.
+
+**T-38, separately.** Still 1/5, on `toContainText` with the expected text clipped out of the annotation. Its
+timing-sensitive assertions are the next target; it is not part of B3 and is recorded as a known flake until
+reproduced.

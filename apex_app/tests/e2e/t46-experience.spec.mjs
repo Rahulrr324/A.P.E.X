@@ -839,9 +839,25 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
   // error ("Failed to load resource: net::ERR_CONNECTION_REFUSED"). L-100 closed the first door and left the
   // second open, so the next run failed 4/5 on console errors that were the walk's own outage. Same class of
   // bug, second door - which is why the fix is named where it is rather than repeated.
+  // THE OUTAGE WINDOW IS DECLARED BEFORE BOTH LISTENERS, BECAUSE BOTH READ IT.
+  //
+  // Written first as three separate patches, and each one opened the same door in a different place: the
+  // request listener, then the console listener, then the requests already in flight when the sockets reset.
+  // Declared once, above both, so there is no third door.
   let serverDownAt = null;
   let serverUpAt = null;
   const refusedDuringOutage = [];
+  // REQUESTS THAT WERE ALREADY OPEN WHEN THE WALK KILLED THE SERVER.
+  //
+  // Classifying by FAILURE time is not enough. `stopServer()` resets the connections that are open at that
+  // instant, so a report the page asked for a moment earlier dies with ERR_CONNECTION_RESET even though it
+  // was issued before the window opened. That is the walk's doing too - it killed the socket the page was
+  // reading - and it failed the walk 1/5 as "failed requests: [{GET /api/mission-control, ERR_CONNECTION_RESET}]".
+  //
+  // Playwright reports the failure after the fact, so the set is snapshotted at the moment the outage begins
+  // and membership in THAT snapshot is the excuse. A request opened after the outage started is not in it.
+  const inFlight = new Set();
+  const inFlightAtOutage = new Set();
   const consoleErrorsDuringOutage = [];
   const abortedStreams = [];
   page.on('console', (message) => {
@@ -869,11 +885,17 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
   // A request refused while the walk has deliberately taken the server down says nothing about the product.
   // A request refused at any other time says everything. The window is tracked explicitly and the two are
   // counted separately, the same way ERR_ABORTED already is.
+  page.on('request', (request) => { inFlight.add(request); });
+  page.on('requestfinished', (request) => { inFlight.delete(request); });
   page.on('requestfailed', (request) => {
+    inFlight.delete(request);
     const error = request.failure()?.errorText ?? null;
     const entry = { method: request.method(), url: request.url(), error };
-    if (serverDownAt !== null && serverUpAt === null && /ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE/.test(String(error))) {
-      // Deliberate outage, and the outage is still open. Not a product defect.
+    const outageOpen = serverDownAt !== null && serverUpAt === null;
+    const networkFailure = /ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_NETWORK_CHANGED/.test(String(error));
+    // Either it failed while the outage was open, or it was already open when the walk killed the server.
+    // Both are the walk taking the server away; neither is the product failing.
+    if (outageOpen && (networkFailure || inFlightAtOutage.has(request))) {
       refusedDuringOutage.push(entry);
       return;
     }
@@ -2217,6 +2239,8 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     // The outage window opens HERE. Everything refused from this instant until the restart is the walk's
     // own doing and is counted in `refusedDuringOutage`, never in `failedRequests`.
     serverDownAt = Date.now();
+    // Snapshot BEFORE the sockets close, so a read that dies with the socket is attributable to the walk.
+    for (const live of inFlight) inFlightAtOutage.add(live);
     await fixture.stopServer();
     const stoppedAt = Date.now();
     await page.waitForFunction(() => /degraded/i.test(document.getElementById('core-state')?.textContent ?? ''), null, { timeout: 6_000 });

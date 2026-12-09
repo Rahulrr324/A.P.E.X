@@ -2038,3 +2038,21 @@ test('B1: the workshop receipt keeps the artifact id after the simulation runs',
   // The failure path also keeps the id: a failed simulation does not make the artifact disappear.
   assert.match(fn, /simulation failed: ' \+ error\.message/);
 });
+
+test('B3: a request already open when the walk kills the server is attributable to the walk', () => {
+  // stopServer() resets the connections open at that instant, so a read issued a moment earlier dies with
+  // ERR_CONNECTION_RESET. Classifying by FAILURE time misses it - the failure is reported after the window
+  // opened - and it failed the walk 1/5 as "GET /api/mission-control, ERR_CONNECTION_RESET".
+  const spec = readFileSync(join(appRoot, 'tests', 'e2e', 't46-experience.spec.mjs'), 'utf8');
+  // Membership is decided by a snapshot taken at the moment the outage begins, not by the failure time.
+  assert.match(spec, /page\.on\('request', \(request\) => \{ inFlight\.add\(request\); \}\)/);
+  assert.match(spec, /page\.on\('requestfinished', \(request\) => \{ inFlight\.delete\(request\); \}\)/);
+  assert.match(spec, /for \(const live of inFlight\) inFlightAtOutage\.add\(live\);/);
+  // The snapshot must be taken BEFORE the sockets close, or it is always empty.
+  const snap = spec.indexOf('inFlightAtOutage.add(live)');
+  const stop = spec.indexOf('await fixture.stopServer();', snap - 500);
+  assert.ok(snap > 0 && snap < stop, 'the in-flight snapshot must be taken before stopServer()');
+  // And the excuse covers a network failure OR membership in that snapshot, never one alone.
+  assert.match(spec, /outageOpen && \(networkFailure \|\| inFlightAtOutage\.has\(request\)\)/);
+  assert.match(spec, /ERR_CONNECTION_REFUSED\|ERR_CONNECTION_RESET\|ERR_EMPTY_RESPONSE\|ERR_NETWORK_CHANGED/);
+});
