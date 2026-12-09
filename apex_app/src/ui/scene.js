@@ -2164,6 +2164,21 @@ export const SCENE_CLIENT = `'use strict';
       hasExecutive: !!r.executive,
     };
   };
+  /**
+   * The resources section exactly as the last frame delivered it.
+   *
+   * WHY THIS IS PUBLIC. A test that wants to vary a live value has to send a structurally complete
+   * resources object, because the client merges SECTIONS and resources is one section: a frame carrying
+   * only cpu and memory replaces the whole object, so disk and network vanish and their modules collapse.
+   * The first version of B3's flicker gate did exactly that and measured its own data removal.
+   *
+   * Reading the current section and varying two numbers inside it is the only way to change a value without
+   * changing which sources exist - which is the difference between a steady state and a cut.
+   */
+  window.__apexScene.resourcesSnapshot = function () {
+    if (!live.lastReading || !live.lastReading.resources) return null;
+    try { return JSON.parse(JSON.stringify(live.lastReading.resources)); } catch (error) { return null; }
+  };
   window.__apexScene.live = function () {
     var state = { seq: live.seq, degraded: live.degraded, modules: {}, rows: {} };
     var ids = Object.keys(live.modules);

@@ -1002,11 +1002,17 @@ test('B3: a telemetry frame reaches the module DOM within 500ms - measured, not 
     });
 
     // A sentinel value: 199 logical CPUs cannot be mistaken for the runner's own reading.
+    //
+    // The frame is structurally COMPLETE. `resources` is one section, so a payload carrying only cpu and
+    // memory replaces the whole object and silently removes disk, network and battery - which collapses
+    // their modules. That is what the flicker gate measured twice before this was understood: not the page
+    // twitching, but the test taking data away and then reporting the removal as flicker.
+    const base = (window.__apexScene.resourcesSnapshot && window.__apexScene.resourcesSnapshot()) || {};
+    const resources = JSON.parse(JSON.stringify(base));
+    resources.cpu = { ...(resources.cpu || {}), available: true, logicalCount: 199, loadPerCpu1m: 1.99 };
+    resources.memory = { ...(resources.memory || {}), available: true, totalBytes: 1024, freeBytes: 512 };
     const at = performance.now();
-    api.applyReading({
-      at: new Date().toISOString(),
-      resources: { cpu: { available: true, logicalCount: 199, loadPerCpu1m: 1.99 }, memory: { available: true, totalBytes: 1024, freeBytes: 512 } },
-    });
+    api.applyReading({ at: new Date().toISOString(), resources });
     const changedAt = await observed;
     return {
       latencyMs: changedAt === null ? null : Math.round(changedAt - at),
@@ -1072,14 +1078,25 @@ test('B3: steady-state updates mutate text in place - zero node replacements, so
       observer.observe(body, { childList: true, subtree: true, characterData: true });
     }
     // Five frames, each carrying a different CPU load so every module must actually repaint its text.
+    // THE FRAME MUST BE STRUCTURALLY COMPLETE, and this is the defect the run exposed twice.
+    //
+    // The first version applied `resources: { cpu, memory }` and nothing else. The client MERGES sections,
+    // but `resources` is one section - so a frame carrying only cpu and memory REPLACED the resources
+    // object, and disk and network disappeared from it. Their `has()` returned false, they collapsed, and
+    // their rows were removed. The gate then reported "removed 5 (added 6)" and
+    // "the mounted set changed (…disk,network… -> …)", which is true and is a measurement of data being
+    // taken away, not of flicker.
+    //
+    // A steady-state frame varies VALUES. It does not remove sources. So this clones the live resources
+    // section and varies only the two numbers, leaving every provider present exactly as the stream
+    // delivered it.
+    const current = api.lastReading ? api.lastReading() : null;
+    const base = (window.__apexScene.resourcesSnapshot && window.__apexScene.resourcesSnapshot()) || null;
     for (let i = 0; i < 5; i += 1) {
-      api.applyReading({
-        at: new Date().toISOString(),
-        resources: {
-          cpu: { available: true, logicalCount: 8, loadPerCpu1m: 0.1 + i * 0.1 },
-          memory: { available: true, totalBytes: 2000 + i, freeBytes: 1000 + i },
-        },
-      });
+      const resources = JSON.parse(JSON.stringify(base || {}));
+      resources.cpu = { ...(resources.cpu || {}), available: true, logicalCount: 8, loadPerCpu1m: 0.1 + i * 0.1 };
+      resources.memory = { ...(resources.memory || {}), available: true, totalBytes: 2000 + i, freeBytes: 1000 + i };
+      api.applyReading({ at: new Date().toISOString(), resources });
       await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 30)));
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -1268,18 +1285,60 @@ test('B2: a short sample history draws a short line and says so, rather than fil
   const { page, close } = await liveScene();
   try {
   await waitForLive(page);
-  // The ring buffer is the only source. Fewer than two samples is no line at all, and the module says
-  // "collecting" rather than drawing a flat line through one point - which would be an invented trend.
+
+  // "DRAWN" MEANS VISIBLE, NOT MERELY PRESENT, and this test was wrong in a way that only showed up once
+  // the graph became structurally static.
+  //
+  // graphCell() now builds its note, its SVG and its polyline on the first call and never removes them - it
+  // toggles `hidden`. So EVERY graph cell has a `.hud-spark` in the DOM from the moment its module mounts,
+  // including the ones with one sample, whose polyline has no `points` attribute at all. This test counted
+  // those as "drawn" and failed with "must plot at least two real samples, got 0" - 1 run in 5, which is
+  // exactly the window before a second sample arrives. It was measuring presence and claiming to measure
+  // drawing.
+  //
+  // The rule B2 states has two halves, and both are asserted here:
+  //   a visible line is drawn only from >= 2 real samples;
+  //   a cell with < 2 samples shows a NOTE instead, and says how short its history is.
   const result = await page.evaluate(() => {
-    const sparks = Array.from(document.querySelectorAll('.hud-spark'));
-    return sparks.map((svg) => ({
-      points: svg.querySelector('polyline')?.getAttribute('points')?.trim().split(/\s+/).length ?? 0,
-      label: svg.parentElement?.textContent?.slice(0, 60) ?? '',
-    }));
+    const isVisible = (node) => {
+      if (!node || node.hidden) return false;
+      const box = node.getBoundingClientRect();
+      return box.width > 0 && box.height > 0;
+    };
+    return Array.from(document.querySelectorAll('.hud-graph')).map((cell) => {
+      const svg = cell.querySelector('.hud-spark');
+      const note = cell.querySelector('.hud-graph-short');
+      const points = svg?.querySelector('polyline')?.getAttribute('points')?.trim() ?? '';
+      return {
+        lineVisible: isVisible(svg),
+        noteVisible: isVisible(note),
+        noteText: note?.textContent ?? '',
+        sampleCount: Number((cell.querySelector('.hud-graph-label')?.textContent ?? '').match(/\((\d+)\)/)?.[1] ?? 0),
+        pointCount: points ? points.split(/\s+/).length : 0,
+      };
+    });
   });
-  for (const spark of result) {
-    // One point is not a line. Zero points is not a widget. A drawn sparkline has at least two samples.
-    expect(spark.points, `a drawn sparkline must plot at least two real samples, got ${spark.points}`).toBeGreaterThanOrEqual(2);
+
+  expect(result.length, 'there must be graph cells to inspect').toBeGreaterThan(0);
+  for (const cell of result) {
+    // EXACTLY ONE of the two is shown. Both at once would be a line and a disclaimer over it; neither would
+    // be an empty cell pretending to be a graph.
+    expect(cell.lineVisible !== cell.noteVisible,
+      `a graph cell shows a line or a note, never both and never neither (line=${cell.lineVisible} note=${cell.noteVisible})`).toBe(true);
+
+    if (cell.lineVisible) {
+      // A visible line is a line: at least two real points, and at least as many points as samples.
+      expect(cell.pointCount, `a DRAWN sparkline must plot at least two real samples, got ${cell.pointCount}`)
+        .toBeGreaterThanOrEqual(2);
+      expect(cell.sampleCount, `the label must publish the sample count, got ${cell.sampleCount}`)
+        .toBeGreaterThanOrEqual(2);
+    } else {
+      // No line: the note must say how short the history is, in words, and the label must agree.
+      expect(cell.noteText, 'a cell with no line must say why').toMatch(/sample/);
+      expect(cell.sampleCount, 'a cell with no line has fewer than two samples').toBeLessThan(2);
+      // And nothing was invented to fill the gap: a hidden line is an EMPTY polyline, not a flat one.
+      expect(cell.pointCount, 'no synthetic fill: an undrawn line carries no points').toBe(0);
+    }
   }
   } finally { await close(); }
 });

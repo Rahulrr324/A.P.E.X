@@ -1908,3 +1908,41 @@ test('B3: every per-frame path MUTATES, and nothing rebuilds on a steady-state u
   assert.match(client, /var existing = \{\};/, 'positionBeams keeps a map of the beams that already exist');
   assert.match(client, /svg\.setAttribute\('data-beam-for', module\.id\)/, 'a beam is keyed to its module');
 });
+
+test('B3: the flicker test sends a structurally complete resources section', () => {
+  // The gate reported "removed 5 (added 6)" and "the mounted set changed (…disk,network… -> …)" on two of
+  // five runs. Both messages were true and both were about the TEST: it applied
+  // `resources: { cpu, memory }`, and `resources` is ONE section, so that payload REPLACED the whole object,
+  // disk and network disappeared from it, their `has()` returned false, and they collapsed. The gate was
+  // measuring data being taken away and calling it flicker.
+  //
+  // A steady-state frame varies VALUES. It does not remove sources. The test now clones the live section
+  // and varies two numbers inside it - which is only possible because the client publishes a snapshot.
+  const spec = readFileSync(join(appRoot, 'tests', 'e2e', 't47-scene.spec.mjs'), 'utf8');
+  assert.match(spec, /resourcesSnapshot\(\)/);
+  assert.match(spec, /const resources = JSON\.parse\(JSON\.stringify\(base \|\| \{\}\)\);/);
+  // No B3 test may send a bare { cpu, memory } payload: that is the defect, not a detail.
+  assert.doesNotMatch(spec, /resources: \{ cpu: \{ available: true/,
+    'a B3 frame must not replace the resources section with a partial one');
+  // The client publishes the snapshot the tests read.
+  assert.match(SCENE_CLIENT, /window\.__apexScene\.resourcesSnapshot = function \(\) \{/);
+});
+
+test('B2: "drawn" means visible, and the gate distinguishes it from "present"', () => {
+  // graphCell() builds its note, SVG and polyline on the FIRST call and never removes them - it toggles
+  // hidden. So every mounted graph has a .hud-spark in the DOM even with one sample, whose polyline has no
+  // points at all. A gate that counts DOM presence therefore counts unwritten polylines as drawn lines; the
+  // browser test did exactly that and flaked 1 in 5, which was the window before a second sample arrived.
+  //
+  // Exactly one of line/note is visible, and the parts are named so the rule cannot be satisfied by
+  // accident of ordering.
+  assert.match(SCENE_CLIENT, /note\.hidden = wantsLine;/);
+  assert.match(SCENE_CLIENT, /svg\.hidden = !wantsLine;/);
+  assert.match(SCENE_CLIENT, /var wantsLine = samples\.length >= 2;/);
+  // An undrawn line carries no geometry: the polyline is never written unless there are two samples.
+  assert.match(SCENE_CLIENT, /if \(wantsLine\) \{\n      poly\.setAttribute\('points', sparkPoints\(samples, w, 24\)\);/);
+  const spec = readFileSync(join(appRoot, 'tests', 'e2e', 't47-scene.spec.mjs'), 'utf8');
+  assert.match(spec, /const isVisible = \(node\) => \{/);
+  assert.match(spec, /expect\(cell\.lineVisible !== cell\.noteVisible,/);
+  assert.match(spec, /no synthetic fill: an undrawn line carries no points/);
+});

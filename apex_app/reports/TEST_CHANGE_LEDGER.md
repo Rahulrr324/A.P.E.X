@@ -909,3 +909,36 @@ assert this: `all three graph cells are built at mount with a null sample` and
 `a graph cell must never lose a node`. The spec also records the mounted set before and after its
 measurement, so if a module mounts inside the window the failure says `this run measured a MOUNT, not a
 steady state` instead of reporting it as flicker.
+
+### L-97 - The gate was measuring its own data removal
+
+**Reason.** After L-96 the flicker gate still failed 4 of 5, with two distinct messages:
+`removed 5 (added 6)` and `the mounted set changed (approvals,clock,cpu,disk,latch,memory,network,processes,
+watchpoints -> approvals,clock,cpu,latch,memory,processes,watchpoints)`. Read literally, the second one names
+the culprit: **disk and network disappeared** during the measurement.
+
+**Repair, and it was the test at fault.** The test applied `resources: { cpu, memory }`. `resources` is ONE
+section, so that payload **replaced** the whole object: disk and network vanished, their `has()` returned
+false, their modules collapsed, and their rows were removed. The gate then reported the removal as flicker.
+
+A steady-state frame varies **values**; it does not remove **sources**. The test now clones the live section
+and varies two numbers inside it. That is only possible because the client publishes
+`resourcesSnapshot()` — added deliberately as a diagnostic, and the one addition here that is not a fix.
+
+**Two gates.** One asserts every B3 test sends a complete section and that no test sends a bare
+`resources: {cpu, memory}`; the other asserts the snapshot exists and is what the tests read.
+
+### L-98 - "Drawn" is not "present", and the graph becoming static exposed it
+
+**Reason.** `B2: a short sample history draws a short line` flaked 1 of 5 with `a drawn sparkline must plot at
+least two real samples, got 0`.
+
+**Repair.** L-96 made `graphCell()` structurally static, so **every** mounted graph cell now holds a
+`.hud-spark` from the moment its module mounts — including the one-sample case, whose polyline has no
+`points` attribute at all. The test counted DOM presence as drawing. It was measuring presence and claiming
+to measure drawing, and the 1-in-5 was the window before a second sample arrived.
+
+The rule B2 states has two halves and both are now asserted: a **visible** line is drawn only from >= 2 real
+samples, and a cell with fewer shows a **note** saying how short its history is. Exactly one of the two is
+visible — never both, never neither — and an undrawn line carries **no points**, which is what "no synthetic
+fill" means in a single assertion.
