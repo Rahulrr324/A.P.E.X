@@ -2300,6 +2300,16 @@ export const SCENE_CLIENT = `'use strict';
       dispatching = true;
       input.disabled = true;
       reply.setAttribute('data-pending', 'true');
+      // THE ACKNOWLEDGEMENT IS IMMEDIATE AND OPTIMISTIC.
+      //
+      // B3 requires a command acknowledged within 100 ms, and the first version only set data-pending -
+      // a status attribute the owner cannot read - then waited for the router's round trip before writing
+      // any TEXT. The flake table measured it at 110 ms and 130 ms: real numbers for a real defect, and one
+      // that a fast local server would have hidden. An acknowledgement means the reader sees that the line
+      // was taken; it does not mean the router has answered. Those are two different facts and the screen
+      // says both, separately: the receipt replaces this line when it arrives.
+      reply.removeAttribute('data-status');
+      reply.textContent = '\u2026 ' + value;
       postLine(value)
         .then(function (result) {
           reply.removeAttribute('data-pending');

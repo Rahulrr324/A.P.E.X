@@ -836,9 +836,28 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
   const abortedStreams = [];
   page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
   page.on('pageerror', (error) => pageErrors.push(String(error?.message ?? error)));
+  // THE WALK STOPS THE SERVER ON PURPOSE, SO REQUESTS REFUSED DURING THAT WINDOW ARE THE TEST'S DOING.
+  //
+  // PASS 3 verifies the Degraded transition by calling `fixture.stopServer()` and waiting up to 6 s for the
+  // page to notice. Every request the page issues in that window is refused, correctly, because there is no
+  // server - `ERR_CONNECTION_REFUSED`. Those were landing in `failedRequests` and failing the very last
+  // assertion, which is why this test flaked rather than failed: the refusal only happens if the page
+  // happens to poll during the outage.
+  //
+  // A request refused while the walk has deliberately taken the server down says nothing about the product.
+  // A request refused at any other time says everything. The window is tracked explicitly and the two are
+  // counted separately, the same way ERR_ABORTED already is.
+  let serverDownAt = null;
+  let serverUpAt = null;
+  const refusedDuringOutage = [];
   page.on('requestfailed', (request) => {
     const error = request.failure()?.errorText ?? null;
     const entry = { method: request.method(), url: request.url(), error };
+    if (serverDownAt !== null && serverUpAt === null && /ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE/.test(String(error))) {
+      // Deliberate outage, and the outage is still open. Not a product defect.
+      refusedDuringOutage.push(entry);
+      return;
+    }
     // A reload cancels whatever the previous document had in flight: the SSE stream and the periodic
     // `refresh()` fan-out. That is ERR_ABORTED, it is what a reload is for, and it is counted separately
     // rather than filtered so the summary still says it happened. Its ceiling is pinned to the number of
@@ -2172,6 +2191,9 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     expect.soft(heartbeat.ok, `the owner stream opened: ${JSON.stringify(heartbeat)}`).toBe(true);
     expect.soft(heartbeat.beats, `the owner stream beat: ${JSON.stringify(heartbeat)}`).toBeGreaterThanOrEqual(1);
 
+    // The outage window opens HERE. Everything refused from this instant until the restart is the walk's
+    // own doing and is counted in `refusedDuringOutage`, never in `failedRequests`.
+    serverDownAt = Date.now();
     await fixture.stopServer();
     const stoppedAt = Date.now();
     await page.waitForFunction(() => /degraded/i.test(document.getElementById('core-state')?.textContent ?? ''), null, { timeout: 6_000 });
@@ -2182,6 +2204,9 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
 
     await fixture.restart();
     await page.waitForFunction(() => /idle|awaiting/i.test(document.getElementById('core-state')?.textContent ?? ''), null, { timeout: 25_000 });
+    // The outage window closes only once the page is CONNECTED again, so a request issued during the
+    // reconnect handshake cannot slip into the product-defect list either.
+    serverUpAt = Date.now();
     run.behaviour.recoveredConnectivity = (await page.locator('#connectivity').textContent())?.trim() ?? null;
     run.behaviour.recoveredCore = (await page.locator('#core-state').textContent())?.trim() ?? null;
     expect.soft(run.behaviour.recoveredConnectivity).toBe('Connected');
@@ -2197,6 +2222,14 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     expect.soft(abortedStreams.length, `reload-cancelled requests: ${abortedStreams.length} (ceiling ${reloads * 25})`)
       .toBeLessThanOrEqual(reloads * 25);
     run.abortedStreams = abortedStreams.length;
+    run.refusedDuringOutage = refusedDuringOutage.length;
+    // Published so the number is visible rather than merely excluded: a page that hammered the dead server
+    // hundreds of times during a 6 s outage would be a real finding even though each refusal was expected.
+    // The outage is bounded by the 2 s Degraded deadline plus the reconnect wait, and the page's refresh
+    // fan-out is 1 stream + 24 reads. A ceiling of 600 is generous by an order of magnitude and still finite:
+    // it catches a retry storm, which is the only thing this number can legitimately reveal.
+    expect.soft(refusedDuringOutage.length, `requests refused during the deliberate outage: ${refusedDuringOutage.length}`)
+      .toBeLessThanOrEqual(600);
     run.consoleErrors = consoleErrors;
     run.pageErrors = pageErrors;
     run.failedRequests = failedRequests;

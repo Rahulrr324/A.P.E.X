@@ -960,3 +960,29 @@ unpassable. Neither reading is true of both a correct page and an incorrect one.
 update is supposed to be. Both assertions stay strict; neither is relaxed.
 
 **New tests.** `stage-a-scene-gates.test.js` (1), asserting the separation rather than either symptom.
+
+### L-100 - An acknowledgement is not a receipt, and an outage is not a defect
+
+**Reason.** `48208062588`'s per-attempt annotations, finally readable, named three things and none of them were
+the flicker: **zero always-failing tests**, for the first time in this stage. What remained was one flaky
+(T-46, 3/5) and one flaky acknowledgement (2/5). Both were real defects with real numbers.
+
+**Defect 1 - the acknowledgement waited on the network.** B3 requires an ack within 100 ms. The submit handler
+set `data-pending` (a status attribute the owner cannot read) and wrote **no text at all** until the router's
+round trip returned. The flake table measured 110 ms and 130 ms. An acknowledgement means the reader sees the
+line was **taken**; a receipt means the router has **answered**. Those are two facts. The screen now states
+the first immediately (`… <line>`) and the second when it arrives, replacing it. Nothing is invented: the receipt
+is still the router's own words.
+
+**Defect 2 - the test blamed the product for its own outage.** PASS 3 verifies the Degraded transition by
+calling `fixture.stopServer()` and waiting up to 6 s. Every request the page issues in that window is refused,
+correctly, because there is no server. Those refusals were counted as product defects and failed the final
+assertion — and only when the page happened to poll during the outage, which is exactly a flake. The outage is
+now an explicit window (`serverDownAt` … `serverUpAt`, closing only after the page reconnects), the refusals are
+counted separately, and the count is **published with a finite ceiling** (600) so a retry storm would still fail.
+
+**Why the ceiling is not tuned to pass.** 600 is roughly twenty times the page's refresh fan-out over an outage
+bounded by a 2 s deadline. It is generous so it cannot flake, and finite so it cannot hide a storm.
+
+**New tests.** `stage-a-scene-gates.test.js` (2): the ack is written before the request; the outage window opens
+before the stop and closes after the reconnect, and its count is published rather than filtered.

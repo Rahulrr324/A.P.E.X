@@ -1964,3 +1964,45 @@ test('B3: the flicker gate separates ELEMENT replacements from TEXT writes by no
   assert.match(spec, /expect\(result\.removed,/);
   assert.match(spec, /expect\(result\.textChanges,/);
 });
+
+test('B3: the acknowledgement is written BEFORE the request, not after the reply', () => {
+  // The flake table measured this at 110 ms and 130 ms against a 100 ms budget, and both failures were real:
+  // the first version set only `data-pending` - a status attribute the owner cannot read - and wrote no TEXT
+  // until the router answered. On a fast local server that looks instantaneous; on a loaded runner it is a
+  // number over the limit.
+  //
+  // An acknowledgement means the reader sees that the line was TAKEN. It does not mean the router has
+  // answered. Those are two facts and the screen states them separately.
+  const client = SCENE_CLIENT;
+  const submit = client.slice(client.indexOf("form.addEventListener('submit'"));
+  const ackIndex = submit.indexOf('reply.textContent');
+  const fetchIndex = submit.indexOf('postLine(value)');
+  assert.ok(ackIndex > 0, 'the submit handler must write text');
+  assert.ok(fetchIndex > 0, 'the submit handler must dispatch');
+  assert.ok(ackIndex < fetchIndex,
+    'the acknowledgement text must be written BEFORE the request is issued, or it waits on the network');
+  // And the echo carries the line itself, so the reader can see WHAT was accepted.
+  assert.match(submit.slice(ackIndex, ackIndex + 120), /reply\.textContent = '[^']*' \+ value;/);
+  // The receipt still replaces it when it arrives - the optimistic line is not the answer.
+  assert.match(submit, /typeReply\(receiptLine\(result\.body\)\)/);
+});
+
+test('B3: requests refused while the walk has taken the server down are not product defects', () => {
+  // PASS 3 verifies Degraded by calling fixture.stopServer() and waiting 6 s. Every request in that window is
+  // refused correctly. They were landing in `failedRequests` and failing the walk's final assertion - which is
+  // why T-46 flaked instead of failing: the refusal only lands if the page happens to poll during the outage.
+  // A refusal during a deliberate outage says nothing; a refusal at any other time says everything.
+  const spec = readFileSync(join(appRoot, 'tests', 'e2e', 't46-experience.spec.mjs'), 'utf8');
+  assert.match(spec, /let serverDownAt = null;/);
+  assert.match(spec, /refusedDuringOutage\.push\(entry\);\n\s+return;/);
+  // The window must OPEN before the server stops and CLOSE only after the page reconnects.
+  const down = spec.indexOf('serverDownAt = Date.now();');
+  const stop = spec.indexOf('await fixture.stopServer();', down);
+  assert.ok(down > 0 && stop > down, 'the outage window must open before the server is stopped');
+  const up = spec.indexOf('serverUpAt = Date.now();');
+  const connected = spec.indexOf("recoveredConnectivity", up - 2000);
+  assert.ok(up > stop, 'the outage window must close after the restart');
+  // And the count is PUBLISHED with a finite ceiling, not merely excluded.
+  assert.match(spec, /refusedDuringOutage\.length/);
+  assert.match(spec, /\.toBeLessThanOrEqual\(600\)/);
+});
