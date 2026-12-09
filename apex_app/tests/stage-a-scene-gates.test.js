@@ -2312,3 +2312,47 @@ test('T-41: a row never prints a count it does not have', () => {
     new Function(UI_CLIENT);
   }, 'the UI client template literal must parse as JavaScript');
 });
+
+test('T-41: no continuation writes a candidate captured before its own await', () => {
+  // THE MECHANISM OF THE t41 FLAKE, AS A GATE.
+  //
+  // The verify endpoint broadcasts 'workshop' after writing its response; the client's handler refreshes the
+  // candidate list, which REPLACES wsState.candidates. A function that captures `candidate` before awaiting
+  // and writes to it afterwards writes onto an object nothing renders any more. The row on screen keeps the
+  // listing row: badge "verified", no counts. t41 reports exactly that.
+  //
+  // The fix is liveCandidate(): re-resolve from the array after the await. This gate enforces it structurally,
+  // because the race only shows up in one hunt out of five and cannot be observed in this sandbox at all.
+  const client = readFileSync(join(appRoot, 'src', 'ui', 'assets.js'), 'utf8');
+  for (const fn of ['verifyCandidate', 'rollbackApply']) {
+    const start = client.indexOf('async function ' + fn);
+    assert.ok(start > 0, fn + ' must exist');
+    const end = client.indexOf('\nasync function ', start + 1);
+    const body = client.slice(start, end > 0 ? end : start + 8000);
+    assert.ok(body.includes('liveCandidate('),
+      fn + ' must re-resolve its candidate after awaiting: a captured object can be replaced by the '
+      + 'listing refresh, and writing to it silently loses the verification the row needs');
+    // Only the CONTINUATION is constrained. Setting busy=true BEFORE the request is correct and necessary -
+    // it disables the controls while the work runs - so the check starts at the first await, which is the
+    // point after which the captured object may already have been replaced.
+    const awaitAt = body.indexOf('= await api(');
+    assert.ok(awaitAt > 0, fn + ' must await the api');
+    const continuation = body.slice(awaitAt);
+    // The verification write must go through a name that was re-resolved, not through the captured binding.
+    // Checking only that liveCandidate() appears SOMEWHERE in the function is not enough - the first version
+    // of this gate passed against a deliberately-reverted write, because the helper was still called in the
+    // finally block. The assertion has to be about the write itself.
+    if (fn === 'verifyCandidate') {
+      assert.match(continuation, /const current = liveCandidate\(candidateId, candidate\);[\s\S]{0,120}current\.verification = data;/,
+        'verifyCandidate must write the verification to a re-resolved candidate, not to the captured one');
+    }
+    for (const field of ['verification', 'applied', 'drift', 'busy']) {
+      const stale = new RegExp('(?<!current\\.|\\.)candidate\\.' + field + '\\s*=[^=]');
+      assert.ok(!stale.test(continuation),
+        fn + ' still writes candidate.' + field + ' after its await: use liveCandidate(), because the '
+        + 'listing refresh can replace that object and the write is then lost');
+    }
+  }
+  // The helper itself must fall back rather than return undefined for a vanished candidate.
+  assert.match(client, /function liveCandidate\(candidateId, fallback\) \{\s*return wsState\.candidates\.find\(\(c\) => c\.candidateId === candidateId\) \?\? fallback \?\? null;/);
+});

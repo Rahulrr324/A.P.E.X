@@ -6821,6 +6821,21 @@ async function stageCandidate() {
   }
 }
 
+// THE CANDIDATE OBJECT MUST BE LOOKED UP AGAIN AFTER EVERY AWAIT, NOT HELD ACROSS IT.
+//
+// Three functions here captured a candidate before a request and wrote the answer into it afterwards:
+// verifyCandidate, rollbackApply and promoteCandidate. The verify endpoint broadcasts 'workshop' once it has
+// written its response, and the client's handler calls refreshCandidateListing() -> hydrateCandidates(),
+// which REPLACES wsState.candidates with freshly built objects. When that refresh wins the race, the captured
+// object is no longer in the array: the continuation writes onto an orphan nothing renders, and the row on
+// screen keeps the listing row - which carries the verified FLAG but no counts.
+//
+// The owner then sees "verified" with no record of what ran, and t41 reports it as "the row states the
+// runner's counts". That is the t41 flake: not timing in the test, but a lost write in the page.
+function liveCandidate(candidateId, fallback) {
+  return wsState.candidates.find((c) => c.candidateId === candidateId) ?? fallback ?? null;
+}
+
 async function verifyCandidate(candidateId, button) {
   const candidate = wsState.candidates.find((c) => c.candidateId === candidateId);
   if (button) button.disabled = true;
@@ -6828,10 +6843,14 @@ async function verifyCandidate(candidateId, button) {
   renderCandidates();
   try {
     const data = await api('/api/workshop/verify-file', { method: 'POST', body: { candidateId } });
-    if (candidate) {
-      candidate.verification = data;
+    // Re-resolve from the live array: the listing refresh may have replaced every object while the request
+    // was in flight, and writing to the stale one is how the counts went missing.
+    const current = liveCandidate(candidateId, candidate);
+    if (current) {
+      current.verification = data;
       // The rendered badge follows the record written to the sandbox, not the response alone.
-      candidate.verifiedOnRecord = data.verified === true;
+      current.verifiedOnRecord = data.verified === true;
+      current.busy = false;
     }
     renderCandidates();
     if (els.wsStageStatus) {
@@ -6843,7 +6862,9 @@ async function verifyCandidate(candidateId, button) {
   } catch (error) {
     if (els.wsStageStatus) setWorkspaceStatus(els.wsStageStatus, 'Verification failed: ' + error.message, 'error');
   } finally {
-    if (candidate) candidate.busy = false;
+    // A stale busy flag left on the LIVE object disables that row's controls for good, so clear the live one.
+    const current = liveCandidate(candidateId, candidate);
+    if (current) current.busy = false;
     renderCandidates();
   }
 }
@@ -6910,9 +6931,12 @@ async function rollbackApply(applyId, candidateId, button) {
       method: 'POST',
       body: { reason: reason.trim() },
     });
-    if (candidate) {
-      candidate.applied = null;
-      candidate.drift = null;
+    // Re-resolved after the await: a listing refresh may have replaced this object mid-request, and a
+    // rollback recorded on an orphan leaves the visible row still claiming the apply is in place.
+    const current = liveCandidate(candidateId, candidate);
+    if (current) {
+      current.applied = null;
+      current.drift = null;
     }
     if (els.wsStageStatus) {
       setWorkspaceStatus(els.wsStageStatus, data.removedFile
@@ -6921,8 +6945,9 @@ async function rollbackApply(applyId, candidateId, button) {
       'available');
     }
   } catch (error) {
-    if (candidate && typeof error.expectedAppliedSha256 !== 'undefined') {
-      candidate.drift = {
+    const current = liveCandidate(candidateId, candidate);
+    if (current && typeof error.expectedAppliedSha256 !== 'undefined') {
+      current.drift = {
         code: error.code ?? 'ROLLBACK_DRIFT',
         expected: error.expectedAppliedSha256 ?? 'unknown',
         actual: error.actualDiskSha256 ?? 'absent',
@@ -6933,7 +6958,9 @@ async function rollbackApply(applyId, candidateId, button) {
       setWorkspaceStatus(els.wsStageStatus, 'Rollback refused: ' + (error.message ?? 'the server refused it') + '. The file is unchanged.', 'error');
     }
   } finally {
-    if (candidate) candidate.busy = false;
+    // Clear the LIVE object, not the captured one, for the same reason the writes above do.
+    const current = liveCandidate(candidateId, candidate);
+    if (current) current.busy = false;
     renderCandidates();
   }
 }

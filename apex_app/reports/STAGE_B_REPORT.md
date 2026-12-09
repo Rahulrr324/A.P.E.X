@@ -1169,8 +1169,40 @@ any later refresh. It is a **transient rendering race**. The product side is now
 manufactures a record with no counts, so the losing order can no longer print `true/undefined`; it falls back to
 a flag the badge reads. **Whether that closes t41 is for a CI hunt to say, not for me to assert.**
 
-**Still not proven:** that this is the *only* way t41 fails. A hunt with the fix in place is the evidence, and it
-does not exist yet.
+### F3.3b The first fix did NOT close it — CI said so, and it was wrong about the mechanism
+
+**Run `48346767069` @ `76579a0`: ❌ hunt attempt 3 failed — `T-41: the governance boundary refuses, a failing
+sandbox test blocks the apply… => Error: the row states the runner's counts: src/greeting.js`.** Four of five
+attempts passed. **The flake survived the fix**, which means the diagnosis above was incomplete.
+
+**Why it was incomplete.** Removing the count-less stub stopped the row *printing* `true/undefined`, but it did
+not stop the row *losing its counts*. The actual defect is worse and simpler:
+
+```js
+const candidate = wsState.candidates.find((c) => c.candidateId === candidateId);  // captured
+const data = await api('/api/workshop/verify-file', ...);                          // listing refresh replaces it
+candidate.verification = data;                                                     // written to an ORPHAN
+```
+
+`hydrateCandidates()` replaces `wsState.candidates` with freshly built objects. The continuation then writes the
+verification onto an object **no longer in the array**, so nothing renders it. The visible row keeps the listing
+row — badge `verified`, no counts. **A lost write, not a display bug.** The same stale-capture pattern was in
+`rollbackApply` (twice) and, harmlessly because it already re-resolved, `promoteCandidate`.
+
+**The repair.** A `liveCandidate(candidateId, fallback)` helper re-resolves from the array after every await;
+`verifyCandidate` and `rollbackApply` now write through it. New gate `T-41: no continuation writes a candidate
+captured before its own await` enforces this structurally — it slices each function at its first `await api(`
+and forbids a post-await write to the captured binding.
+
+**That gate was proven to bite, and the first version did not.** It initially passed against a deliberately
+reverted write, because `liveCandidate(` still appeared in the `finally` block. The assertion was rewritten to
+match the *write* — `const current = liveCandidate(...)` followed within 120 characters by
+`current.verification = data` — and then failed correctly on the reverted code. **Recorded because a gate that
+does not bite is the exact defect this ledger exists to prevent.**
+
+**Still not proven:** that this closes t41. The mechanism now explains every observation (identical code, one
+failure in five, the row showing a badge and no counts), but **the evidence is a hunt, and no hunt has run with
+this repair in it.** It is not claimed as fixed.
 
 **What I have NOT done, and will not do on this evidence:** change t41 to wait differently. A fix aimed at a race
 I have not observed at instrument resolution is a guess, and a guess that makes a 1-in-5 pass is
@@ -1212,6 +1244,7 @@ this follow-up changes that status.
 | --- | --- |
 | **1** · A-rev re-judgement received before Stage B? | **NO.** Searched six artifacts and 298 commits; no message exists to cite. Stage B proceeded on the owner's brief, which asserts the prerequisite. **A-REV item 5 is still NOT DELIVERED** and the two possible readings are recorded. |
 | **2** · Latency table footnote + the four blank modules | Footnote added: the table covers **nine modules at `1ad54d0`, not the eleven shipped**. The three derived modules are **measurable and now gated** (500 ms, same seam, unmistakable values, skip must be earned); **their value is not yet published** because the test has never run — no browser here. The clock is excluded deliberately (1 s by construction). **Measuring them exposed the defect in item 3 — see F3.3a.** |
+| **3a** · the first fix, and why it failed | **Run `48346767069` flaked again** with the count-less stub removed: 4/5 attempts passed, attempt 3 failed on the identical assertion. The stub was the *symptom*; the cause is a **lost write** — `candidate` captured before `await`, the listing refresh replacing the array, the verification written to an orphan. Repaired with `liveCandidate()`; gate added and proven to bite. **Not claimed as fixed: the evidence is a hunt, and none has run yet.** |
 | **3** · t41 reproduction and correlation | **Not reproducible here — no browser.** **Not correlated with the L-113 revert:** the flake at `e440f02` (10:37Z) precedes the revert `a75cfc0` (11:17Z) by 40 minutes. **`4ed4d76` and `e440f02` are byte-identical in `src/` and `tests/e2e/`**, so the clean and flaked runs executed the same code — **the timing is coincidence.** **The cause was then found (F3.3a): a genuine race in the page** between the verify fetch's continuation and the `workshop`-triggered listing refresh, where the losing order printed `true/undefined checks passed`. Product side narrowed; **whether that closes t41 is for a CI hunt, not for me to assert.** |
 | **4** · Phone layout reviewed? | **No.** Never viewed by a human or a model; no verdict anywhere; artifacts undownloadable and unrenderable here. The deviation stands as S4.2 recorded it, awaiting judgment. |
 

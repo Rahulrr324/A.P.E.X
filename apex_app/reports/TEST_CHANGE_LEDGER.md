@@ -1342,3 +1342,42 @@ directly.
 **Not fixed, deliberately:** t41's own timing is untouched. The product race is narrowed, not proven gone — it
 needs a CI hunt to see whether it recurs, and weakening a gate to make a flake disappear is the failure this
 ledger exists to prevent.
+
+### L-116 · the t41 flake is a lost write, and the first fix proved it by not working
+
+**How the first attempt was falsified.** L-115 removed the count-less listing stub and predicted it would close
+t41. CI run `48346767069` @ `76579a0` **flaked again** — 4/5 hunt attempts passed, attempt 3 failed on the
+identical assertion, `the row states the runner's counts: src/greeting.js`. A fix that leaves the flake in place
+is a wrong diagnosis, and it is recorded as wrong rather than reinterpreted.
+
+**The actual defect — a lost write.**
+
+```js
+const candidate = wsState.candidates.find((c) => c.candidateId === candidateId);  // captured before
+const data = await api('/api/workshop/verify-file', { ... });                      // in flight
+candidate.verification = data;                                                    // written after
+```
+
+The verify endpoint broadcasts `workshop` once it has written its response; the client's handler calls
+`refreshCandidateListing()` → `hydrateCandidates()`, which **replaces** `wsState.candidates` with newly built
+objects. When that refresh lands during the request, the captured object is no longer in the array. The
+continuation writes the verification to an object **nothing renders**, so the visible row keeps the listing row:
+badge `verified`, no counts line. The data was never lost on disk — only in the page.
+
+`rollbackApply` had the same pattern for `applied`, `drift` and `busy`. `promoteCandidate` re-resolved after its
+await already and is unchanged.
+
+**What changed.** `src/ui/assets.js` — new `liveCandidate(candidateId, fallback)`; `verifyCandidate` and
+`rollbackApply` re-resolve after every await and write through the live object. **No timing was added, no
+assertion relaxed, and t41's own spec is untouched.**
+
+**New gate.** `T-41: no continuation writes a candidate captured before its own await` slices each function at
+its first `await api(` and forbids a post-await assignment to the captured binding.
+
+**The gate's first version did not bite, and that is the most important line in this row.** It checked only that
+`liveCandidate(` appeared somewhere in the function body, and it **passed against a deliberately reverted
+write** because the helper was still called in the `finally` block. Rewritten to match the write itself —
+`const current = liveCandidate(...)` within 120 characters of `current.verification = data` — and then it failed
+correctly on the reverted code. A gate validated only against passing code is untested.
+
+**Status: repaired, not proven.** A hunt with this repair in it is the evidence, and none has run.
