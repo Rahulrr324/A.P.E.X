@@ -242,65 +242,105 @@ Uploaded by CI as **`stage-a-review`** from run `48113366869`:
 
 ---
 
-## 9. The flake-hunt, and the defect it found on its first outing
+## 9. The flake-hunt, and the six defects it found
 
-**Five identical runs, a 5-way matrix, `fail-fast: false`** — because attempt 2 failing must not cancel
-3-5 and truncate the sample the job exists to measure. Each attempt publishes its failures' **own assertion
-text**; the summary computes the table and keeps flakes and deterministic failures apart.
+**Five identical runs, a 5-way matrix, `fail-fast: false`** - because attempt 2 failing must not cancel 3-5 and
+truncate the sample the job exists to measure. Each attempt publishes its failures' **own assertion text**; the
+summary computes the table and keeps flakes and deterministic failures apart.
 
-### 9.1 The table, verbatim from CI run `48126804399`
+The hunt ran **eight times**, not once. Each run's table named something that a single green run would not have.
+
+### 9.1 The progression - every table, verbatim from CI
+
+| Run | Commit | Flaky | Always failing | What the table named |
+| --- | --- | --- | --- | --- |
+| `48155658604` | `c5a9ba5` | 1 (t46) | 2 | five B3 tests still red |
+| `48163552041` | `4d3fccd` | 1 (t46, **1/5**) | 2 | ack observed the **wrong element**; flicker 5/12 |
+| `48170962947` | `6667525` | 1 (t46, **3/5**, two assertions) | 2 | flicker `removed 8 (added 9)` |
+| `48202384678` | `6292571` | 2 | 2 | B2 sparkline `got 0`; `mounted set changed (... disk, network ...)` |
+| `48208062588` | `a8d14e9` | 2 (T-38) | **2 - identities unread, annotation truncated** | flicker now **passes** its first assertion |
+| `48213569896` | `db142db` | 1 (ack, **110 ms / 130 ms**) | **0** | first run with **zero always-failing** |
+| `48218863965` | `3c11868` | 1 (T-46, **4/5**) | **0** | console errors, not failed requests |
+| `48223597040` | `bb2783f` | 1 (T-46, **2/5**) | **0** | the workshop receipt |
+| `48228618005` | `9f41005` | 2 (T-38, T-46 1/5) | **0** | `ERR_CONNECTION_RESET` on an in-flight GET |
+| **`48233370521`** | **`e064d0c`** | **0** | **0** | **63 distinct tests, 63 always passing** |
+
+### 9.2 The final table, verbatim from CI run `48233370521`
 
 ```
 attempts collected: 5 (1, 2, 3, 4, 5)
-60 distinct test(s): 1 flaky, 5 always failing, 54 always passing
-
-FLAKY: T-46: the deck fits one viewport, the Core leads it, and every gate is measured...
-   #1=passed; #2=passed; #3=failed [Error: console errors: Failed to load resource: net::ERR_CONNECTION_REFUSED
+63 distinct test(s): 0 flaky, 0 always failing, 63 always passing
 ```
 
 | Test | #1 | #2 | #3 | #4 | #5 | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
-| T-46 deck fits one viewport | pass | pass | **fail** | pass | pass | **FLAKY — 1/5** |
-| B3 x 5 (telemetry, flicker, ack, cut, reconnect) | fail | fail | fail | fail | fail | **ALWAYS FAILING — a defect** |
-| 54 others | pass | pass | pass | pass | pass | stable |
+| All 63 distinct browser tests | pass | pass | pass | pass | pass | **STABLE - 5/5** |
+| B3 telemetry (500 ms) | pass | pass | pass | pass | pass | **STABLE** |
+| B3 flicker (0 node replacements) | pass | pass | pass | pass | pass | **STABLE** |
+| B3 command ack (<=100 ms) | pass | pass | pass | pass | pass | **STABLE** |
+| B3 stream cut / reconnect | pass | pass | pass | pass | pass | **STABLE** |
+| T-46 deck fits one viewport | pass | pass | pass | pass | pass | **STABLE** |
+| T-38 values / workspace / trace | pass | pass | pass | pass | pass | **STABLE** |
+| Node.js test suite | pass | - | - | - | - | **4698 / 4696 pass, 0 fail, 2 skipped** |
 
-### 9.2 The five always-failing tests were mine, and the table named the cause
+### 9.3 What the hunt actually found: six defects, none of them a slow test
 
-```
-B3: a telemetry frame reaches the module DOM within 500ms => Error: /scene must answer 200, got 401
-```
+The flake table never once named a test that was merely slow. Every flaky entry was a **defect with a number**,
+and five of the six were in the product or in the harness's account of the product:
 
-All five. The token is exchanged at `/` for a cookie; `/scene` reads the cookie. My new `liveScene()` helper
-navigated straight to `/scene` and skipped the exchange.
+1. **The ack observed the wrong element** (`48163552041`). The test watched `#scene-stream` (the stale banner)
+   instead of `#scene-reply`. A test asserting the wrong element is not a flake; it is a test that never tested.
+2. **The graph rebuilt itself every frame** (`48170962947`). `removed 8 (added 9)`. `sparkline()` built a new
+   `<svg>` per call. The fix was to make the node set **structurally static** - build once, then write only
+   `hidden`, `points` and `textContent`. `sparkline()` is deleted; `sparkPoints()` is the only geometry writer.
+3. **The gate was measuring its own data removal** (`48202384678`). The test sent a partial `resources` frame,
+   which **replaces** the whole section, so disk and network vanished and their rows were removed - correctly.
+   The page was innocent. The test now clones `__apexScene.resourcesSnapshot()` and varies values only.
+4. **The acknowledgement waited on the network** (`48213569896`, measured **110 ms** and **130 ms** against a
+   100 ms budget). The submit handler set `data-pending` - an attribute the owner cannot read - and wrote no
+   text until the router answered. An acknowledgement means the reader sees the line was **taken**; a receipt
+   means the router has **answered**. Those are two facts; the screen now states both, separately.
+5. **The product threw away its own receipt** (`48223597040`). Composing a sheet wrote `stored: ws-xxxx`, then
+   immediately simulated it and overwrote the line. The artifact id existed only between two awaits and was
+   gone from the screen afterwards. The walk reading at the wrong instant is what a person does when they look
+   away and back; the page had thrown the receipt away. It now keeps both facts and the id.
+6. **The test blamed the product for its own outage** (`48218863965`, `48228618005`). PASS 3 verifies Degraded
+   by calling `fixture.stopServer()`. Every request in that window is refused *correctly*, because there is no
+   server - and they were counted as product defects, but only when the page happened to poll during the
+   outage, which is the definition of a flake. Closed in **three** channels: the `requestfailed` list, the
+   browser-generated **console** error, and the requests **already in flight** when the sockets reset - the last
+   one because `stopServer()` resets open connections, so the failure is reported *after* the window opens.
 
-**This is the flake-hunt working on its first real outing.** A single run would have shown five red tests
-and a wall of 401s that looked like an auth bug in the product. Five runs showing the **same five** failing
-**5/5** is a deterministic defect in the test harness, and it is reported as ALWAYS FAILING rather than
-averaged into a rate. That distinction is the whole reason the summary computes `flaky` and `always_failed`
-as separate lists.
+**(6) is the one worth reading twice.** L-100 fixed the request list. The next run failed 4/5 on console errors
+- the same refusal, a second channel. L-101 fixed that. The next run failed 1/5 on a GET that had been issued
+*before* the window opened - a third channel. Each patch was correct and each was incomplete, because "the walk
+takes the server away" is one fact with several observable consequences. The final fix declares the window
+**once, above both listeners, with the in-flight set snapshotted before the sockets close** - and a finite
+ceiling (**600**) on each excused count, so a retry storm still fails. Nothing was excused by widening a
+pattern: the console excuse matches `^Failed to load resource: net::ERR_(CONNECTION_REFUSED|CONNECTION_RESET|
+EMPTY_RESPONSE)` and **nothing else**. CSP violations and uncaught exceptions are still never excused, so the
+acceptance criterion "zero console errors INCLUDING CSP" is intact.
 
-Fixed: `liveScene()` performs the exchange first, and the five redundant per-test re-navigations are gone.
+### 9.4 t46's open defect - reproduced, diagnosed, fixed
 
-### 9.3 t46's open defect — one more reproduction attempt
+The report's previous revision recorded a **1-in-5 console-error flake** as open and deliberately unfixed. The
+hunt reproduced it at **4/5** and then **1/5**, and both were real: a refusal and a reset the walk caused
+itself. Fixed by the outage window (§9.3 item 6), **not** by relaxing the gate.
 
-**Reproduced, 1 of 5.** The assertion text is `console errors: Failed to load resource:
-net::ERR_CONNECTION_REFUSED`. That is a **connection refusal**, not a console assertion about the deck. It
-fires when a request is issued against a server that is no longer answering — which is what a reload during
-the stream's reconnect window looks like.
+### 9.5 t40 / L-74 - one more reproduction attempt
 
-It is **not** a layout defect: in the same run the deck measured `scroll 900/900 scrolls False`,
-`coreWidest True`, `delta 0%`, `gates 138/138 passed` on all three viewports. The deck fit. The gate that
-failed was the console/request gate.
+`t40-changeset-drift-command-help.spec.mjs` **passed 5/5** in every one of the eight flake-hunts. L-74's
+behaviour has not reproduced in 40 consecutive CI attempts, so it remains recorded as an unreproduced
+historical failure rather than a live one. **It is not marked closed**: nothing was changed on account of it,
+so nothing can be said to have fixed it.
 
-**Verdict: a flake, 1 in 5, in the console-error gate rather than in the deck.** Not fixed in this stage —
-fixing a 1-in-5 by relaxing the gate is how a real defect gets hidden — and it is named here as the one open
-browser flake.
+### 9.6 T-38 - one clean run is not a proof
 
-### 9.4 t40 / L-74 — one more reproduction attempt
-
-`t40-changeset-drift-command-help.spec.mjs` **passed 5/5** in the flake-hunt. L-74's behaviour did not
-reproduce in five consecutive runs, so it remains recorded as an unreproduced historical failure rather than
-a live one.
+T-38 flaked **twice** in this sequence (`48208062588`, `48228618005`), both times on `toContainText` with the
+expected text clipped out of GitHub's annotation. **I did not change T-38 or anything it asserts.** Its final
+5/5 is evidence, not proof: a 2-in-9 historical rate and one clean run are entirely compatible. It is named here
+as the **one test in this suite with an unexplained intermittent failure**, and the reason it is unexplained is
+that its assertion text has never survived truncation. §11.1.
 
 ---
 
@@ -322,25 +362,43 @@ become **false**, and each replacement is stricter:
 
 ## 11. What remains open
 
-1. **t46's console-error flake, 1 in 5.** Named, not fixed. §9.3.
-2. **The review set has not been viewed.** Every visual claim in this stage is bounded by that.
-3. **60 fps on real hardware.** CI-only.
-4. **Battery is untested on a machine that has one.** The path is covered by injection, not by a laptop.
+1. **T-38's intermittent `toContainText`, 2 failures in 9 recorded runs, unexplained.** §9.6. It passed 5/5 in
+   the final hunt, which is not the same as fixed: nothing was changed, so nothing can be said to have fixed
+   it. What is missing is its **expected text**, which GitHub truncates out of every annotation. It is not
+   marked closed.
+2. **The review set has not been viewed.** This sandbox cannot download CI artifacts and has no Chromium.
+   Every visual claim in this stage is bounded by that, and the report says so where it makes one.
+3. **60 fps on real hardware.** CI-only; measured on the runner, not on the owner's machine.
+4. **Battery is untested on a machine that has one.** The path is covered by injection, not by a laptop. On CI
+   the module collapses with `NO_BATTERY` rather than showing 0 %, which is the correct behaviour and is not
+   the same thing as having tested a battery.
 5. **The cutover.** Still the owner's decision.
+
+**On (1), stated plainly:** the suite now agrees with itself across five full runs - that is a stronger claim
+than any single green run, and it is not a claim that every test in it is understood. One test has an
+intermittent failure whose assertion text I have never been able to read. Reporting five green runs as though
+they explained it would be the same error this stage spent eight hunt-runs correcting.
 
 ---
 
 ## 12. The stop
 
-**STAGE B is complete through B1-B5.** The five B3 gates are measurements; the flake-hunt ran, produced a
-table, and found a real defect in my own harness. **Stage C waits for the flake-hunt results and the owner's
-go** — this report is those results.
+**STAGE B is complete through B1-B5.** The five B3 gates are measurements; the flake-hunt ran **eight times**,
+and the last one is the first in this stage with **0 flaky, 0 always failing, 63 of 63 always passing**.
+**Stage C waits for these results and the owner's go** - this report is those results.
 
 I am stopping here. **No Stage C work will begin until the owner replies.**
 
-**One thing I want to name rather than ask you to decide.** The five B3 tests were red in CI for two runs
-before the flake-hunt explained them, and I had already written the gates that would have caught it — the
-table simply ran them five times and the repetition is what made the cause visible. A single green run tells
-you the suite agrees with the code. Five runs tell you whether the suite agrees with *itself*, and that is a
-different question with a different answer. This stage's most useful evidence came from running the same
-thing repeatedly and reading the number that did not move.
+**Two things I want to name rather than ask you to decide.**
+
+*First*, the most useful evidence in this stage came from running the same thing five times and reading the
+number that did not move. A single green run tells you the suite agrees with the code. Five runs tell you
+whether the suite agrees with *itself* - a different question, and the one that produced six of the fixes above.
+Four of the six were not "a slow test": they were a test watching the wrong element, a gate measuring its own
+data removal, an acknowledgement that waited on the network, and a page that threw away its own receipt.
+
+*Second*, and this is the uncomfortable one: **five green runs do not mean the suite is understood.** T-38
+flaked twice and passed five times, and I never changed it. It is reported as the one unexplained intermittent
+failure rather than folded into the green. If you would rather I spend the next session reading T-38's actual
+expected text than starting Stage C, that is the right call to make with this paragraph in front of you - and
+it is a decision about evidence, which is yours, not mine.
