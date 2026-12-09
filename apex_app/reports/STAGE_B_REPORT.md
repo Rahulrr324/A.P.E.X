@@ -1013,9 +1013,9 @@ change, so this section is **not** report-only, and the exception is:
 One browser test was **added** (`B1: a derived reading reaches the derived executive modules within 500ms`) because item 2 asks for a measurement that did not exist, and a
 measurement cannot be written in prose. Ledger row **L-114** records it.
 
-**Head:** `d4d2a26`. **CI `48372462269`: ✅ 7/7 jobs, 5/5 hunt attempts, flake table 65 distinct tests — 0 flaky,
-0 always failing, 65 always passing.** Preceding run `48369807595` @ `12d4212` ❌ on hunt attempt 3, failing
-**`T-40`** (not t41 — see L-117).
+**Head:** `532af2c`. **CI `48375033717`: ✅ 7/7 jobs, 5/5 hunt attempts, flake table 65 distinct tests — 0 flaky,
+0 always failing, 65 always passing.** Preceding runs: `48372462269` @ `d4d2a26` ✅ 7/7; `48369807595` @
+`12d4212` ❌ on hunt attempt 3, failing **`T-40`** (not t41 — see L-117).
 **Local:** `npm test` **4706 / 4704 / 0 / 2**; scene gates **151/151**.
 
 ---
