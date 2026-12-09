@@ -1082,3 +1082,32 @@ file check came to exist at all.
 **The guard's own limit, recorded in the report.** It proves a cited test exists and is where the report says.
 It cannot prove the test asserts what the row claims. That check was a reading of each test, and the report says
 so rather than implying the guard covers it.
+
+### L-105 - The test I wrote to replace a fabricated PASS failed 5/5, and it was right to
+
+**Reason.** `48238745367`: **1 distinct test flaky-or-failing out of 64, and it was the one I had just added.**
+`ALWAYS FAILING: B4: on a phone each rail is a snap strip and each card lands in a readable band` - 5 of 5
+attempts, `TimeoutError: page.waitForFunction: Timeout 30000ms exceeded`.
+
+**Cause, and it is entirely mine.** `scenePage()` performs the token exchange and lands on **`/`**. Every other
+test in t47 then navigates to `sceneHref()` explicitly; this one did not, and waited 30 s for `__apexScene` on a
+page that does not have it. The context also passed `isMobile: true, hasTouch: true`, a shape the scene walk
+does not use - so even had it loaded, it would have measured a different layout from the one every other phone
+gate measures.
+
+**Why this is reassuring rather than alarming.** The flake-hunt reported it as **ALWAYS FAILING**, not as a
+flake, and did not average it into a rate. A test that is wrong every single time is a deterministic defect; a
+harness that says so, in those words, is doing the one job it exists for. The alternative - a new test that
+passes on an empty page - is what L-104 was about.
+
+**Repair.** The context now matches `scene-walk.mjs`'s phone row (`deviceScaleFactor: 1`,
+`reducedMotion: 'no-preference'`), and the walk to `/scene` is an explicit, commented second step.
+
+**Checked without a browser, because this sandbox has none.** Every selector the test uses was verified against
+the shipped markup: `.scene-rail` exists twice (`aside.scene-rail.left`, `aside.scene-rail.right`), every
+`.module` is a direct child of one of them, and both `.scene-rail` rules that make the strip are inside
+`@media (max-width: 720px)`, so at 390 px they apply and nothing later overrides them. 11 other tests in this
+file already use the exchange-then-`sceneHref()` pattern, so the navigation itself is not novel.
+
+**Not verified:** the assertions themselves. They require a browser, and CI is the only place this repository
+runs one. The next run is their first real measurement.

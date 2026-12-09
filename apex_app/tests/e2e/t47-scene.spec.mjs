@@ -1361,8 +1361,21 @@ test('B2: a short sample history draws a short line and says so, rather than fil
 // desktop column, and that a card lands inside a readable band rather than becoming a 60px sliver or a
 // full-bleed slab. Both are measured here, on /scene, with no invented numbers.
 test('B4: on a phone each rail is a snap strip and each card lands in a readable band', async () => {
-  const { page, close } = await scenePage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  // THE CONTEXT IS THE ONE THE WALK USES, and the navigation is an explicit second step.
+  //
+  // The first version of this test passed `isMobile: true, hasTouch: true` and never left `/`: scenePage()
+  // lands on the deck after the token exchange, and this test then waited 30 s for `__apexScene` on a page
+  // that does not have it. It failed 5/5 in CI as an ALWAYS FAILING test - a deterministic defect in the
+  // test, reported in exactly those terms by the flake-hunt, which is the difference between a fix and a
+  // guess. The context now matches scene-walk.mjs's phone row so the two measure the same layout, and the
+  // walk's own gates are what break the layout at 390px.
+  const { page, close } = await scenePage({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 1,
+    reducedMotion: 'no-preference',
+  });
   try {
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.__apexScene && typeof window.__apexScene.positionBeams === 'function', null, { timeout: 30000 });
     // Wait for the telemetry-driven modules, so the strip is measured with its real contents rather than
     // with whatever the boot read happened to mount first.
