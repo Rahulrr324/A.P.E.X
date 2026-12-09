@@ -1013,8 +1013,8 @@ change, so this section is **not** report-only, and the exception is:
 One browser test was **added** (`B1: a derived reading reaches the derived executive modules within 500ms`) because item 2 asks for a measurement that did not exist, and a
 measurement cannot be written in prose. Ledger row **L-114** records it.
 
-**Head:** `218c564`. **CI:** `48358796250` ✅ 7/7 jobs, **5/5 hunt attempts clean; flake table 65 distinct
-tests, 0 flaky**. Preceding run `48355446769` @ `a993e7e` ✅ 7/7, also 5/5 clean.
+**Head:** `e1dfe7f`. **CI:** `48367126508` ✅ 7/7 jobs, **5/5 hunt attempts clean; flake table 65 distinct tests,
+0 flaky**. Preceding runs `48358796250` @ `218c564` and `48355446769` @ `a993e7e` ✅ 7/7 each, also 5/5 clean.
 **Local:** `npm test` **4706 / 4704 / 0 / 2**; scene gates **151/151**.
 
 ---
@@ -1233,12 +1233,13 @@ It **does not** prove the race is impossible. The losing order still exists in p
 the verify continuation are still unordered — but the continuation no longer *cares* which object the refresh
 produced, because it re-resolves. The window is closed by removing the stale reference, not by widening a wait.
 
-**A second hunt, at the head that carries this report, agrees:** run `48358796250` @ `218c564` ✅ 7/7 jobs, all
-five attempts passed, and the flake table reads **65 distinct tests: 0 flaky, 0 always failing, 65 always
-passing**. That is two consecutive hunts, ten attempts, zero failures — immediately after a head that failed.
+**Two further hunts agree, at the head that carries this report.** Run `48358796250` @ `218c564` ✅ 7/7, and run
+`48367126508` @ `e1dfe7f` ✅ 7/7 — each with all five attempts passing and the flake table reading
+**65 distinct tests: 0 flaky, 0 always failing, 65 always passing**. That is **three consecutive hunts, fifteen
+attempts, zero failures**, immediately after a head in which the same assertion failed.
 
-**One clean hunt is not a proof of absence**, and t41 stays listed as **OPEN — repaired, 10/10 attempts clean
-across `48355446769` and `48358796250`** rather than being marked closed. Closing it needs hunts across future
+**One clean hunt is not a proof of absence**, and t41 stays listed as **OPEN — repaired, 15/15 attempts clean
+across `48355446769`, `48358796250` and `48367126508`** rather than being marked closed. Closing it needs hunts across future
 heads that keep passing, which is a matter of the next stages' runs, not of this report.
 
 **That my first fix was wrong is the part worth keeping.** L-115 removed a visible symptom and predicted the
