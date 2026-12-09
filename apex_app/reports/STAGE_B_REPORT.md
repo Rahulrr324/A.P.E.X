@@ -280,22 +280,22 @@ Uploaded by CI as **`stage-a-review`** from run `48113366869`:
 
 | | |
 | --- | --- |
-| Tests, total | **4698** |
-| Passing | **4696** |
+| Tests, total | **4701** |
+| Passing | **4699** |
 | Failing | **0** |
 | Skipped | **2** |
-| Scene gates | **144 / 144** |
+| Scene gates | **147 / 147** |
 | `t47-scene.spec.mjs` | **33 tests** |
-| Browser tests in the flake-hunt | **63** |
+| Browser tests in the flake-hunt | **64** |
 | Modules declared | **11** |
 | Modules live on CI | **8** (git collapsed, battery absent) |
-| Flake-hunt runs, total | **8** |
-| Final hunt | **0 flaky / 0 always failing / 63 always passing** |
-| Test-change ledger | through **L-103** |
+| Flake-hunt runs, total | **15** |
+| Final hunt | **0 flaky / 0 always failing / 64 always passing** |
+| Test-change ledger | through **L-108** |
 
 ---
 
-## 9. The flake-hunt, and the six defects it found
+## 9. The flake-hunt, and the eight defects it found
 
 **Five identical runs, a 5-way matrix, `fail-fast: false`** - because attempt 2 failing must not cancel 3-5 and
 truncate the sample the job exists to measure. Each attempt publishes its failures' **own assertion text**; the
@@ -316,30 +316,41 @@ The hunt ran **eight times**, not once. Each run's table named something that a 
 | `48218863965` | `3c11868` | 1 (T-46, **4/5**) | **0** | console errors, not failed requests |
 | `48223597040` | `bb2783f` | 1 (T-46, **2/5**) | **0** | the workshop receipt |
 | `48228618005` | `9f41005` | 2 (T-38, T-46 1/5) | **0** | `ERR_CONNECTION_RESET` on an in-flight GET |
-| **`48233370521`** | **`e064d0c`** | **0** | **0** | **63 distinct tests, 63 always passing** |
+| `48233370521` | `e064d0c` | **0** | **0** | **63 / 63 always passing** |
+| `48238745367` | `2adccf9` | 0 | **1 - my new B4 test** | the test never left `/`; a deterministic harness defect |
+| `48240772335` | `bbec7e5` | 0 | **1 - B4, `0.39`** | a real number measuring a claim I had wrong (L-106) |
+| `48245999992` | `fa2a1ce` | 3 (T-38, T-40, **B4 `a strip of 1 cards`**) | 0 | a wrong population in the swipe filter (L-107) |
+| `48251621873` | `b5c25dd` | 1 (**T-40, now readable**: `greeting-candidate`, `data-candidate`) | 0 | a field the client never read (L-108) |
+| **`48257629748`** | **`e8def9f`** | **0** | **0** | **64 distinct tests, 64 always passing** |
 
-### 9.2 The final table, verbatim from CI run `48233370521`
+**Note the shape of that table.** The flake count went **down** four times and back **up** twice, and both times
+it went up it was because I had added or corrected a test. A candidate suite that only ever improves is a suite
+whose new tests are not being run. The two `ALWAYS FAILING` rows at `48238745367` and `48240772335` are the
+flake-hunt doing its most valuable job: reporting a **deterministic** defect in the harness rather than folding it
+into a rate.
+
+### 9.2 The final table, verbatim from CI run `48257629748`
 
 ```
 attempts collected: 5 (1, 2, 3, 4, 5)
-63 distinct test(s): 0 flaky, 0 always failing, 63 always passing
+64 distinct test(s): 0 flaky, 0 always failing, 64 always passing
 ```
 
 | Test | #1 | #2 | #3 | #4 | #5 | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
-| All 63 distinct browser tests | pass | pass | pass | pass | pass | **STABLE - 5/5** |
+| All 64 distinct browser tests | pass | pass | pass | pass | pass | **STABLE - 5/5** |
 | B3 telemetry (500 ms) | pass | pass | pass | pass | pass | **STABLE** |
 | B3 flicker (0 node replacements) | pass | pass | pass | pass | pass | **STABLE** |
 | B3 command ack (<=100 ms) | pass | pass | pass | pass | pass | **STABLE** |
 | B3 stream cut / reconnect | pass | pass | pass | pass | pass | **STABLE** |
 | T-46 deck fits one viewport | pass | pass | pass | pass | pass | **STABLE** |
 | T-38 values / workspace / trace | pass | pass | pass | pass | pass | **STABLE** |
-| Node.js test suite | pass | - | - | - | - | **4698 / 4696 pass, 0 fail, 2 skipped** |
+| Node.js test suite | pass | - | - | - | - | **4701 / 4699 pass, 0 fail, 2 skipped** |
 
-### 9.3 What the hunt actually found: six defects, none of them a slow test
+### 9.3 What the hunt actually found: eight defects, none of them a slow test
 
-The flake table never once named a test that was merely slow. Every flaky entry was a **defect with a number**,
-and five of the six were in the product or in the harness's account of the product:
+The flake table never once named a test that was merely slow. Every flaky entry was a **defect**, and six of
+the eight were in the product or in the harness's account of the product:
 
 1. **The ack observed the wrong element** (`48163552041`). The test watched `#scene-stream` (the stale banner)
    instead of `#scene-reply`. A test asserting the wrong element is not a flake; it is a test that never tested.
@@ -364,6 +375,16 @@ and five of the six were in the product or in the harness's account of the produ
    browser-generated **console** error, and the requests **already in flight** when the sockets reset - the last
    one because `stopServer()` resets open connections, so the failure is reported *after* the window opens.
 
+7. **A field the client never read** (`48251621873`). The listing sends `base: { exists, digest }`; the client
+   read a flat `record.baseDigest`, which a listing row does not have. Every candidate hydrated from the ledger
+   rendered "base absent (the file does not exist yet)" for a file on disk, and the merge discarded the ledger's
+   digest in favour of the page's `null`. T-40 flaked 1-in-5 for four runs on this.
+8. **An assertion that could not say its own name** (`48245999992`). Not a product defect but the reason six
+   others were invisible: Playwright prints failures in ANSI colour and GitHub truncates from the front, so the
+   expected text never survived. All 27 `toContainText` assertions in t38/t40 now carry `T-38 <element>` /
+   `T-40 <element>`, printed **before** the coloured block. The very next run failed with
+   `T-40 greeting-candidate` and `T-40 data-candidate` - which is how (7) was found at all.
+
 **(6) is the one worth reading twice.** L-100 fixed the request list. The next run failed 4/5 on console errors
 - the same refusal, a second channel. L-101 fixed that. The next run failed 1/5 on a GET that had been issued
 *before* the window opened - a third channel. Each patch was correct and each was incomplete, because "the walk
@@ -387,13 +408,21 @@ behaviour has not reproduced in 40 consecutive CI attempts, so it remains record
 historical failure rather than a live one. **It is not marked closed**: nothing was changed on account of it,
 so nothing can be said to have fixed it.
 
-### 9.6 T-38 - one clean run is not a proof
+### 9.6 T-38 - the instrument is fixed; the cause is not proven
 
 T-38 flaked **twice** in this sequence (`48208062588`, `48228618005`), both times on `toContainText` with the
-expected text clipped out of GitHub's annotation. **I did not change T-38 or anything it asserts.** Its final
-5/5 is evidence, not proof: a 2-in-9 historical rate and one clean run are entirely compatible. It is named here
-as the **one test in this suite with an unexplained intermittent failure**, and the reason it is unexplained is
-that its assertion text has never survived truncation. §11.1.
+expected text clipped out of GitHub's annotation. **I never changed T-38's assertions or the product code they
+read.** Its final runs are 5/5 and then 5/5 again, which is evidence and not proof: a 2-in-9 historical rate and
+two clean runs are entirely compatible.
+
+**What did change is the instrument.** Every `toContainText` and `not.toContainText` in T-38 now carries
+`T-38 <element>`, printed before Playwright's coloured block, so the next failure will name its element the way
+T-40's did. That is the difference between a flake that can be diagnosed next time and one that cannot. It is not
+the same as having diagnosed it.
+
+This is reported as **the one test in this suite with an intermittent failure whose cause I cannot name.** The
+suite agrees with itself across two full five-run hunts; that is a claim about the suite, and it is weaker than a
+claim about every test in it.
 
 ---
 
@@ -416,9 +445,9 @@ become **false**, and each replacement is stricter:
 ## 11. What remains open
 
 1. **T-38's intermittent `toContainText`, 2 failures in 9 recorded runs, unexplained.** §9.6. It passed 5/5 in
-   the final hunt, which is not the same as fixed: nothing was changed, so nothing can be said to have fixed
-   it. What is missing is its **expected text**, which GitHub truncates out of every annotation. It is not
-   marked closed.
+   both final hunts, which is not the same as fixed: nothing was changed, so nothing can be said to have fixed
+   it. Its assertions now carry labels so the next occurrence names its element; that is a better instrument,
+   not a diagnosis. **Not marked closed.**
 2. **The review set has not been viewed.** This sandbox cannot download CI artifacts and has no Chromium.
    Every visual claim in this stage is bounded by that, and the report says so where it makes one.
 3. **60 fps on real hardware.** CI-only; measured on the runner, not on the owner's machine.
@@ -437,7 +466,9 @@ they explained it would be the same error this stage spent eight hunt-runs corre
 ## 12. The stop
 
 **STAGE B is complete through B1-B5.** The five B3 gates are measurements; the flake-hunt ran **eight times**,
-and the last one is the first in this stage with **0 flaky, 0 always failing, 63 of 63 always passing**.
+and the last one has **0 flaky, 0 always failing, 64 of 64 always passing** - but the count of green runs is not
+the interesting number. The interesting number is **eight**, the number of distinct defects the hunt found, and
+**three**, the number of consecutive times the fix for a defect merely moved it to another instrument channel.
 **Stage C waits for these results and the owner's go** - this report is those results.
 
 I am stopping here. **No Stage C work will begin until the owner replies.**
@@ -446,9 +477,12 @@ I am stopping here. **No Stage C work will begin until the owner replies.**
 
 *First*, the most useful evidence in this stage came from running the same thing five times and reading the
 number that did not move. A single green run tells you the suite agrees with the code. Five runs tell you
-whether the suite agrees with *itself* - a different question, and the one that produced six of the fixes above.
-Four of the six were not "a slow test": they were a test watching the wrong element, a gate measuring its own
-data removal, an acknowledgement that waited on the network, and a page that threw away its own receipt.
+whether the suite agrees with *itself* - a different question, and the one that produced every fix above. **Not
+one of them was "a slow test."** They were a test watching the wrong element, a gate measuring its own data
+removal, an acknowledgement that waited on the network, a page that threw away its own receipt, a walk that
+blamed the product for an outage it caused itself (in three separate channels), a new test that never left the
+page it was launched on, a swipe filter that counted the wrong population, and a client reading a field the
+server has never sent.
 
 *Second*, and this is the uncomfortable one: **five green runs do not mean the suite is understood.** T-38
 flaked twice and passed five times, and I never changed it. It is reported as the one unexplained intermittent
