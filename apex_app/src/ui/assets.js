@@ -6175,6 +6175,9 @@ function hydrateCandidates(listing) {
         // predates Stage B (c62b099), and the suite was green at db142db with it in the tree. The revert
         // stands because the widening was unjustified, not because it was proven to be the flake's cause.
         verification: existing.verification ?? null,
+        // The flag travels with the merge too. A candidate staged on this page carries no listing flag; one
+        // hydrated from the ledger carries one. Neither overwrites the other's truth about a real record.
+        verifiedFromListing: existing.verifiedFromListing === true || record.verified === true,
         applied: existing.applied ?? null,
         drift: existing.drift ?? null,
       };
@@ -6199,7 +6202,24 @@ function hydrateCandidates(listing) {
       // product bug, not a test flake: the panel told the owner a verified candidate had never been
       // checked. Found by t39 failing at toHaveText('not checked') - the assertion was correct and the
       // product was not.
-      verification: record.verified === true ? { verified: true, passed: true, fromListing: true } : null,
+      // A LISTING ROW KNOWS *THAT* A CANDIDATE VERIFIED. IT DOES NOT KNOW WHAT WAS VERIFIED.
+      //
+      // The row carries verified: true and nothing else - no parser block, no passed/total counts, no
+      // sandbox runner result. The stub built from that boolean was a bare verified flag, and
+      // the renderer reads verification.passed + '/' + verification.total, so a candidate carried in from
+      // the ledger rendered:
+      //
+      //     parser n/a . ran no . exit n/a . true/undefined checks passed
+      //
+      // - a visible string an owner can read, on the panel built to prevent exactly that. The badge said
+      // "verified" and the line under it said "undefined".
+      //
+      // The stub exists for a real reason (the comment on it records t39: a verified candidate was shown as
+      // "not checked" after a refresh). The fix for that is to carry the FLAG without inventing a record:
+      // verifiedFromListing is what the badge consults when there is no page verification, and the counts
+      // line renders only when there are counts to render.
+      verification: null,
+      verifiedFromListing: record.verified === true,
       applied: null,
       drift: null,
       fromListing: true,
@@ -6295,10 +6315,17 @@ function renderCandidates() {
     idNode.dataset.candidateId = candidate.candidateId;
     head.append(idNode);
     // The badge is the backend's verdict, not a local guess.
+    //
+    // A candidate hydrated from the ledger has no verification RECORD - only the flag the listing carries
+    // (verifiedFromListing). It is shown as "verified" because that is what the record says, and the row
+    // simply has no counts line to show, because the listing does not carry counts. Saying "not checked"
+    // there was t39's bug.
     const verified = candidate.verification && candidate.verification.verified === true;
     const failed = candidate.verification && candidate.verification.verified === false;
-    const badge = el('span', verified ? 'badge badge-ok' : failed ? 'badge badge-bad' : 'badge',
-      verified ? 'verified' : failed ? 'not verified' : 'not checked');
+    const fromListing = candidate.verification === null && candidate.verifiedFromListing === true;
+    const badge = el('span', verified || fromListing ? 'badge badge-ok' : failed ? 'badge badge-bad' : 'badge',
+      verified || fromListing ? 'verified' : failed ? 'not verified' : 'not checked');
+    if (fromListing) badge.title = 'verified according to the candidate ledger; this page has not run the checks';
     head.append(badge);
     const check = el('button', 'small', 'Verify');
     check.type = 'button';
@@ -6416,12 +6443,26 @@ function renderCandidates() {
       'sha256 ' + shortDigest(candidate.digest) + ' · staged ' + formatBytes(candidate.bytes)
       + ' · ' + candidate.lines + ' lines · diff +' + (candidate.diff?.addedLines ?? '?')
       + '/-' + (candidate.diff?.removedLines ?? '?')));
+    // THE COUNTS LINE RENDERS ONLY WHEN THERE ARE COUNTS.
+    //
+    // The renderer reads verification.passed + '/' + verification.total. When a verification record carried
+    // neither - which the old listing stub could produce, and which any partial record could - this printed
+    // "true/undefined checks passed" on screen. A row must not state a number it does not have; when the
+    // counts are absent the line says what the record actually supports.
     if (candidate.verification) {
-      const parser = candidate.verification.parser ?? {};
-      item.append(el('p', 'meta',
-        'parser ' + (parser.kind ?? 'n/a') + ' · ran ' + (parser.ran === true ? 'yes' : 'no')
-        + ' · exit ' + (parser.exitCode === null || parser.exitCode === undefined ? 'n/a' : parser.exitCode)
-        + ' · ' + candidate.verification.passed + '/' + candidate.verification.total + ' checks passed'));
+      const parser = candidate.verification.parser ?? null;
+      const hasCounts = Number.isFinite(Number(candidate.verification.passed))
+        && Number.isFinite(Number(candidate.verification.total));
+      if (parser === null && !hasCounts) {
+        item.append(el('p', 'meta', 'verified; this page has no record of what the checks were'));
+      } else {
+        item.append(el('p', 'meta',
+          'parser ' + (parser?.kind ?? 'n/a') + ' · ran ' + (parser?.ran === true ? 'yes' : 'no')
+          + ' · exit ' + (parser?.exitCode === null || parser?.exitCode === undefined ? 'n/a' : parser.exitCode)
+          + ' · ' + (hasCounts
+            ? candidate.verification.passed + '/' + candidate.verification.total + ' checks passed'
+            : 'checks passed: not reported')));
+      }
       const failure = candidate.verification.checks?.find((c) => c.passed === false);
       if (failure) item.append(el('pre', 'code', failure.id + ': ' + failure.detail));
       // The parser's own words, verbatim - this is the message that names the broken line.

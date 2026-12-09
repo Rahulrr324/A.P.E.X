@@ -23,7 +23,24 @@ const source = readFileSync(join(appRoot, 'src', 'ui', 'assets.js'), 'utf8');
 function badgeFor(candidate) {
   const verified = candidate.verification && candidate.verification.verified === true;
   const failed = candidate.verification && candidate.verification.verified === false;
-  return verified ? 'verified' : failed ? 'not verified' : 'not checked';
+  // A ledger row carries the FLAG and no record. The renderer consults it so that a candidate the ledger
+  // calls verified is not shown as "not checked" - t39's bug - without inventing a record to say it.
+  const fromListing = candidate.verification === null && candidate.verifiedFromListing === true;
+  return verified || fromListing ? 'verified' : failed ? 'not verified' : 'not checked';
+}
+
+/** The counts line, reduced to the question this file asks: does it print a number it does not have? */
+function countsLineFor(candidate) {
+  if (!candidate.verification) return null;
+  const parser = candidate.verification.parser ?? null;
+  const hasCounts = Number.isFinite(Number(candidate.verification.passed))
+    && Number.isFinite(Number(candidate.verification.total));
+  if (parser === null && !hasCounts) return 'verified; this page has no record of what the checks were';
+  return 'parser ' + (parser?.kind ?? 'n/a') + ' · ran ' + (parser?.ran === true ? 'yes' : 'no')
+    + ' · exit ' + (parser?.exitCode === null || parser?.exitCode === undefined ? 'n/a' : parser.exitCode)
+    + ' · ' + (hasCounts
+      ? candidate.verification.passed + '/' + candidate.verification.total + ' checks passed'
+      : 'checks passed: not reported');
 }
 
 test('a listing row for a verified candidate renders as verified', () => {
@@ -44,11 +61,37 @@ test('BROKEN FIXTURE: the old shape { passed: true } renders as "not checked"', 
 });
 
 test('the listing merge carries the verified flag the badge reads', () => {
-  assert.match(
-    source,
-    /verification: record\.verified === true \? \{ verified: true, passed: true, fromListing: true \} : null/,
-    'the listing merge must carry `verified`; without it the badge silently reports "not checked"',
-  );
+  // THIS TEST USED TO PIN A DEFECT.
+  //
+  // It matched the merge's stub literal exactly - `{ verified: true, passed: true, fromListing: true }` - so
+  // it failed the moment that stub was removed, even though removing it was the fix. A test that freezes an
+  // implementation cannot tell a regression from a repair.
+  //
+  // The intent is kept and asserted directly: a candidate hydrated from the ledger must render as verified
+  // (t39's bug was it rendering "not checked"), and it must do so WITHOUT carrying a fake record, because
+  // the renderer prints `passed + '/' + total` and a stub with no counts printed "true/undefined".
+  const listedVerified = { verification: null, verifiedFromListing: true };
+  assert.equal(badgeFor(listedVerified), 'verified',
+    'a ledger-verified candidate must not render as "not checked"');
+  assert.equal(listedVerified.verification, null,
+    'the listing must not manufacture a verification record to reach that badge');
+  // The source carries the flag rather than the stub.
+  assert.match(source, /verifiedFromListing: record\.verified === true/,
+    'the listing merge must carry the ledger flag');
+  assert.ok(!/verification: record\.verified === true \? \{ verified: true, passed: true/.test(source),
+    'the strict-record stub must not return: it renders "true/undefined checks passed"');
+});
+
+test('a verification with no counts never prints a count', () => {
+  // The visible symptom, stated as a test: the old stub produced exactly this string on screen.
+  const stub = { verification: { verified: true, passed: true, fromListing: true } };
+  assert.equal(badgeFor(stub), 'verified');
+  const line = countsLineFor(stub);
+  assert.ok(!/undefined|NaN|true\//.test(line), 'the counts line printed a non-number: ' + line);
+  assert.equal(line, 'verified; this page has no record of what the checks were');
+  // And a real record still prints its real counts.
+  const real = { verification: { verified: true, passed: 12, total: 12, parser: { kind: 'node', ran: true, exitCode: 0 } } };
+  assert.match(countsLineFor(real), /12\/12 checks passed/);
 });
 
 test('the renderer and this test agree on the predicate', () => {

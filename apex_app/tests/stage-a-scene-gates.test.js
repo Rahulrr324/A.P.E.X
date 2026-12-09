@@ -7,6 +7,7 @@
 // that fails for an unintended reason is a gate that is not testing what it claims to.
 import test from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
+import { UI_CLIENT } from '../src/ui/assets.js';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -2251,4 +2252,63 @@ test('T-41: the candidate MERGE never manufactures a verification', () => {
   assert.match(merge, /verification: existing\.verification/);
   // And the L-108 repair it was widened over must still be here, or the cure has reintroduced the disease.
   assert.match(merge, /baseDigest: record\.base\?\.digest/);
+});
+
+test('T-41: a row never prints a count it does not have', () => {
+  // THE DEFECT, AND IT WAS VISIBLE ON SCREEN.
+  //
+  // A candidate hydrated from the candidate ledger carried `{ verified: true, passed: true }` - a stub built
+  // from the listing's boolean. The renderer reads `verification.passed + '/' + verification.total`, so the
+  // row printed:
+  //
+  //     parser n/a · ran no · exit n/a · true/undefined checks passed
+  //
+  // The badge said "verified" and the line under it said "undefined". t41 reports the symptom as "the row
+  // must state the runner's counts: src/greeting.js".
+  //
+  // THE RACE THAT EXPOSED IT, which is why this is not a cosmetic fix: the server broadcasts `workshop` after
+  // it writes the verify response, and the client's handler calls refreshCandidateListing(), which hydrates
+  // from the ledger. That refresh can land BEFORE the awaiting fetch sets `candidate.verification = data`, so
+  // the page's real record is replaced by a listing stub at exactly the wrong instant. Whether the row shows
+  // counts then depends on which promise resolves first - a genuine product race, not a test problem.
+  const client = readFileSync(join(appRoot, 'src', 'ui', 'assets.js'), 'utf8');
+  const from = client.indexOf('const currentCandidateRow');
+  const rowStart = from >= 0 ? from : client.indexOf('function renderCandidates');
+  const endMatch = /\n\}\n/g;
+  endMatch.lastIndex = rowStart;
+  const close = endMatch.exec(client);
+  assert.ok(rowStart > 0 && close, 'the candidate row renderer must be found');
+  const row = client.slice(rowStart, close.index + 3);
+  // 1. The stub is gone: the listing may not manufacture a verification record.
+  assert.ok(!/verification:\s*record\.verified === true/.test(client),
+    'no path may synthesise a verification record from the listing boolean');
+  // 2. The listing still surfaces as a FLAG, so t39's "not checked" regression cannot come back.
+  assert.match(client, /verifiedFromListing: record\.verified === true/);
+  assert.match(row, /candidate\.verifiedFromListing === true/);
+  // 3. The counts line is guarded by the presence of counts.
+  assert.match(row, /const hasCounts = Number\.isFinite\(Number\(candidate\.verification\.passed\)\)/);
+  assert.match(row, /checks passed: not reported/);
+  // 4. The counts interpolation still exists - a row WITH counts must print them - but it must sit inside the
+  //    hasCounts branch, so the only way `passed` reaches the screen is when it is a real number. The first
+  //    version of this check banned the interpolation outright, which would have failed the correct code: the
+  //    defect was never the interpolation, it was interpolating unconditionally.
+  const countsAt = row.indexOf("candidate.verification.passed + '/' + candidate.verification.total");
+  assert.ok(countsAt > 0, 'a row with real counts must still print them');
+  const guardAt = row.indexOf('const hasCounts =');
+  assert.ok(guardAt > 0 && guardAt < countsAt, 'the counts must only be printed after hasCounts is computed');
+  //    The interpolation is inside the ternary whose other arm is the honest fallback, so a non-numeric
+  //    `passed` routes to "checks passed: not reported" instead of reaching the screen.
+  const between = row.slice(guardAt, countsAt);
+  assert.match(between, /hasCounts/,
+    'the counts branch must be the guarded one, not the fallback');
+  assert.match(row, /: 'checks passed: not reported'/,
+    'the unguarded arm must say the count was not reported rather than printing a non-number');
+  // 5. THE BUNDLE STILL PARSES. assets.js carries the client as a template literal, so `node --check` on the
+  //    file passes while the CLIENT inside it is broken - and this row's edit broke it exactly that way. One
+  //    stray closing paren (a three-armed edit that needed two) made 66 tests fail across the suite while the
+  //    file itself was still valid JavaScript. The check is `new Function`, which parses without running.
+  assert.doesNotThrow(() => {
+    // eslint-disable-next-line no-new-func
+    new Function(UI_CLIENT);
+  }, 'the UI client template literal must parse as JavaScript');
 });

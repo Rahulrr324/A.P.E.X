@@ -1288,3 +1288,57 @@ the first slice used a fixed `+2600` character window and cut the function befor
 second anchored on an indented `\n  }` and landed on the closing brace of the merged object literal. Both made
 the gate assert about text it had not read. It now anchors on a brace at **column 0**, which only a function end
 can be, and the test asserts that the anchor was found.
+
+### L-114 · the four derived modules get their first measurement, and a gate for a count the panel printed wrong
+
+**Why.** The supplementary follow-up asked whether the four modules with no published latency could be measured
+at current head. They could: `approvals`, `watchpoints` and `latch` are fed by the `executive` section through
+the same `applyReading` loop that distributes a stream frame, and that seam is already public. The clock is not a
+reading at all (a 1 s interval) and is excluded deliberately.
+
+**What changed.**
+- `tests/e2e/t47-scene.spec.mjs` — new spec `B1: a derived reading reaches the derived executive modules within
+  500ms`. Clones the page's current `executive` section, varies three fields to values no workspace holds, calls
+  the page's own `applyReading`, and times the DOM change with a `MutationObserver`. It asserts the DOM changed
+  before it asserts the latency, and a skip is only permitted for one of two named reasons — any other skip
+  fails, so a missing seam cannot pass as a skip.
+- `tests/stage-a-scene-gates.test.js` — new gate `T-41: a row never prints a count it does not have`.
+
+**Verification.** The gate was proven to bite: restoring the old stub makes it fail with
+`no path may synthesise a verification record from the listing boolean`; removing it passes 150/150.
+
+### L-115 · a test that froze a defect, and the visible string that defects produces
+
+**Why.** `tests/t39-badge-verification.test.js` matched the listing stub literal character for character:
+`verification: record.verified === true ? { verified: true, passed: true, fromListing: true } : null`. Its intent
+was right — t39's bug was a ledger-verified candidate rendering as "not checked". Its implementation froze the
+fix in place, so repairing the stub made the test fail. **A test that pins an implementation cannot tell a
+regression from a repair.**
+
+**What was found while repairing it.** The stub carries `passed: true` and no `total`. The renderer interpolates
+`verification.passed + '/' + verification.total`, so a candidate hydrated from the ledger printed, on screen:
+
+```
+parser n/a · ran no · exit n/a · true/undefined checks passed
+```
+
+The badge said "verified" and the line beneath it said "undefined". That is the string t41 reports as
+`the row must state the runner's counts`.
+
+**The race that exposes it (product, not test).** The verify endpoint broadcasts `workshop` *after* it writes the
+response, and the client's `workshop` handler calls `refreshCandidateListing()`, which hydrates from the ledger.
+That refresh can land **before** the awaiting fetch sets `candidate.verification = data`, so the page's real
+record is replaced by a listing stub at exactly the wrong instant. Which value the row shows then depends on
+which promise resolves first. **This is a genuine race in the product, and it is the best explanation on record
+for why t41 fails in one hunt and passes in the others.**
+
+**What changed.** `src/ui/assets.js` — the listing path no longer manufactures a verification record. It
+carries `verifiedFromListing: record.verified === true`; the badge honours that flag; the counts line renders
+only when the record actually holds numeric counts, and otherwise says so in words. Selection into a changeset
+still requires a **real** verification, so a ledger flag cannot promote code. `tests/t39-badge-verification.test.js`
+asserts the behaviour (badge + counts line) instead of the literal, and a new test states the visible symptom
+directly.
+
+**Not fixed, deliberately:** t41's own timing is untouched. The product race is narrowed, not proven gone — it
+needs a CI hunt to see whether it recurs, and weakening a gate to make a flake disappear is the failure this
+ledger exists to prevent.

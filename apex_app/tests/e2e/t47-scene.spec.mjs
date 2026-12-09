@@ -1487,3 +1487,87 @@ test('B4: on a phone each rail is a snap strip whose cards can be swiped into vi
     await close();
   }
 });
+
+// B1 SUPPLEMENTARY: THE FOUR DERIVED MODULES, MEASURED FOR THE FIRST TIME.
+//
+// The published latency table covers the `resources` path only. The four derived modules - approvals,
+// watchpoints, latch, and the clock's own timer - had no number at all, and the supplementary report said so
+// rather than inventing one. This test produces the number on the path they actually use.
+//
+// It is NOT a reproduction of the t41 flake and does not claim to be. It closes a different gap: a module
+// declaring an evidence tier with no published latency is a heading with a number, and B1 asks every module
+// to say how old its reading is.
+//
+// The seam is the page's own public applyReading, already used by the 500ms gate above. Nothing is stubbed:
+// the same loop that distributes a stream frame distributes this one, so what is measured is the path a
+// stream frame takes to the derived modules' DOM.
+test('B1: a derived reading reaches the derived executive modules within 500ms', async () => {
+  const { page, close } = await liveScene();
+  try {
+    await waitForLive(page);
+    const result = await page.evaluate(async () => {
+      const api = window.__apexScene;
+      if (!api || typeof api.applyReading !== 'function') return { error: 'applyReading is not exposed' };
+      // The current executive section, so the injected one is structurally complete and keeps whatever
+      // fields this page already reads. A partial section is the defect that produced two false flicker
+      // reports (L-97); it does not get repeated here.
+      const prior = api.lastReading ? api.lastReading() : null;
+      const executive = JSON.parse(JSON.stringify((prior && prior.executive) || {}));
+      if (executive.available !== true) return { skipped: 'the page holds no executive section to vary' };
+
+      const targets = ['approvals', 'watchpoints', 'latch']
+        .map((id) => document.querySelector('#module-' + id + ' .module-body'))
+        .filter((node) => node !== null && node.offsetParent !== null);
+      if (targets.length === 0) return { skipped: 'no derived module is visible' };
+
+      const before = targets.map((node) => node.textContent);
+      const observed = new Promise((resolve) => {
+        let changed = 0;
+        const observers = targets.map((node) => {
+          const observer = new MutationObserver(() => {
+            changed += 1;
+            if (changed >= 1) resolve(performance.now());
+          });
+          observer.observe(node, { characterData: true, childList: true, subtree: true });
+          return observer;
+        });
+        setTimeout(() => { observers.forEach((o) => o.disconnect()); resolve(null); }, 5000);
+      });
+
+      // Values no real workspace would hold at this instant, so a change cannot be a coincidence.
+      executive.pendingApprovals = 4242;
+      executive.runningTasks = 4243;
+      executive.pausedTasks = 4244;
+      const at = performance.now();
+      api.applyReading({ at: new Date().toISOString(), executive });
+      const changedAt = await observed;
+      return {
+        latencyMs: changedAt === null ? null : Math.round(changedAt - at),
+        observedModules: targets.length,
+        before,
+        after: targets.map((node) => node.textContent),
+      };
+    });
+    expect(result.error, result.error ?? '').toBeUndefined();
+    if (result.skipped) {
+      // AN HONEST SKIP STILL HAS TO BE EARNED.
+      //
+      // The first version of this branch returned after asserting that the skip message was truthy - which
+      // means any page that skipped for ANY reason passed, including a page where the seam itself was
+      // missing. A skip is only honest if the reason is one of the two the measurement can legitimately
+      // have: no executive section on this page, or no derived module visible. Anything else is a defect
+      // wearing a skip's clothes, and it fails here instead.
+      expect(['the page holds no executive section to vary', 'no derived module is visible'],
+        `an unexpected skip reason is a failure, not a skip: ${result.skipped}`).toContain(result.skipped);
+      return;
+    }
+    expect(result.observedModules, 'at least one derived module must be visible').toBeGreaterThan(0);
+    expect(result.after, `a derived reading must change the DOM (before ${JSON.stringify(result.before)})`)
+      .not.toEqual(result.before);
+    expect(result.latencyMs, `a derived reading must reach the DOM within 500ms, measured ${result.latencyMs}ms`)
+      .not.toBeNull();
+    expect(result.latencyMs).toBeLessThanOrEqual(500);
+  } finally {
+    await close();
+  }
+});

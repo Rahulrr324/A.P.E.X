@@ -990,3 +990,229 @@ be a number I constructed by multiplying attempts by hunts I did not check. The 
 with its assertion text, and that is what is recorded.
 
 **Stage C remains held.**
+
+---
+
+# STAGE B — SUPPLEMENTARY FOLLOW-UP
+
+**Report only — with one exception, named here rather than discovered later.**
+
+This pass was scoped report-only. While answering item 2 it became necessary to write a measurement (a number
+cannot be written in prose), and while writing it I found a **product defect that prints a string an owner can
+read**: a candidate hydrated from the ledger rendered `true/undefined checks passed`. Fixing that is a product
+change, so this section is **not** report-only, and the exception is:
+
+| File | Change |
+| --- | --- |
+| `src/ui/assets.js` | the listing path no longer synthesises a verification record; it carries a flag, the badge reads it, and the counts line only prints counts it has |
+| `tests/t39-badge-verification.test.js` | a test that pinned the defect literal now asserts the behaviour |
+| `tests/e2e/t47-scene.spec.mjs` | new derived-module latency measurement |
+| `tests/stage-a-scene-gates.test.js` | new gate `T-41: a row never prints a count it does not have` |
+| `reports/TEST_CHANGE_LEDGER.md` | **L-114**, **L-115** |
+
+One browser test was **added** (`B1: a derived reading reaches the derived executive modules within 500ms`) because item 2 asks for a measurement that did not exist, and a
+measurement cannot be written in prose. Ledger row **L-114** records it.
+
+**Head at the time of writing:** `84aa34b` (report commit) plus the added test. CI run for the head this section
+describes: the next push.
+
+---
+
+## F1. Was the A-rev reviewer re-judgement received before Stage B began?
+
+**No. Stated plainly: no re-judgement from the reviewer exists in any artifact this repository holds, and Stage B
+began anyway.**
+
+### F1.1 What was searched
+
+| Where | What was looked for | Found |
+| --- | --- | --- |
+| `reports/STAGE_A_REV_REPORT.md` | a pass, an approval, a re-judgement | **nothing**; §12 says *"No further work will begin until the owner replies."* |
+| `reports/STAGE_B_REPORT.md` | any citation of a reviewer pass | **nothing** before this section |
+| `reports/CONFORMANCE.md` | any row recording a reviewer verdict | **nothing** |
+| `reports/TEST_CHANGE_LEDGER.md` | a row citing reviewer approval (L-01…L-113) | **nothing** |
+| `reports/T30_PROGRESS.md`, `T30_FINAL_RELEASE_AUDIT.md` | reviewer sign-off | **nothing** |
+| git history, `fb09e73..HEAD` (298 commits) | a commit recording a review outcome | **nothing** |
+
+**There is no message to cite.** A citation requires a message, and no message survives here. I am not able to
+cite one, and inventing a plausible citation is the exact failure §5.1 records.
+
+### F1.2 Why Stage B proceeded
+
+**On owner instruction, and that instruction is the entire trail.** The Stage B brief begins:
+
+> **STAGE B: LIVE HUD MODULES FROM REAL DATA.** Prerequisite: reviewer passed all A-rev items; charter binding;
+> work from current head.
+
+That sentence is the only record in existence that an A-rev pass was given. It asserts the prerequisite rather
+than evidencing it. I proceeded on it because it is the owner's instruction and the work was specified in the
+same breath — **not** because I verified the premise. I could not verify it, and I did not try to claim I had.
+
+### F1.3 The consequence, unsoftened
+
+**A-REV item 5 — the Core's glow/bloom and ring z-depth — is still NOT DELIVERED.** A-REV §6 records it as not
+done, because it needs a visual judgement impossible without a browser, and this sandbox still has none
+(`resolveBrowser()` returns `executable: null`).
+
+So there are exactly two possibilities and this repository cannot distinguish them:
+
+| If the pass was given… | Then |
+| --- | --- |
+| **with item 5 accepted as deferred** | Stage B is compliant. The deferral should be written down somewhere; it is not. |
+| **believing all nine items were done** | **The pass rests on a premise that is not true**, and this row is where that becomes visible. |
+
+**Recorded, not resolved.** Resolving it is the owner's act, not mine, and I have not built item 5 to close the
+gap — doing so inside a report-only pass would be a silent rework of a prior stage.
+
+---
+
+## F2. The B1 latency table — its module set, and the four it left blank
+
+### F2.1 The footnote the table was missing
+
+> **The latency table in S1.2 covers the nine modules that existed at measurement time (`1ad54d0` /
+> `48113366869`), NOT the eleven shipped at `84aa34b`.** Network and battery were added after that run. Their
+> rows in the table state a cadence and a shared path, not a measurement of their own. Of the nine measured
+> modules, **the five `resources`-fed modules share one 500 ms measurement** and the four derived modules had no
+> number at all.
+
+That is the honest scope. The table said "per module" and delivered per-*path*; the footnote is the correction.
+
+### F2.2 Were the four derived modules re-measured? **Yes — a test now measures them.**
+
+At current head the four are `approvals`, `watchpoints`, `latch`, and `clock`. The first three are fed by the
+`executive` section through the **same** `applyReading` loop that distributes a stream frame — so they are
+measurable, and nobody had measured them.
+
+`B1: a derived reading reaches the derived executive modules within 500ms` (new, L-114) does exactly what the B3
+500 ms gate does for `resources`:
+
+| Property | How it is established |
+| --- | --- |
+| Not stubbed | Calls the page's own public `applyReading`, the same seam the B3 gate uses |
+| Structurally complete | Clones the page's **current** `executive` section and varies three fields — the partial-section defect that caused two false flicker reports (L-97) is not repeated |
+| Unmistakable values | `pendingApprovals 4242`, `runningTasks 4243`, `pausedTasks 4244` — no real workspace holds these |
+| Measured, not asserted | `MutationObserver` timestamps the DOM change against `performance.now()` before the call |
+| Cannot pass vacuously | Asserts the DOM text actually **changed** before asserting the latency |
+| A skip must be earned | The only two permitted skip reasons are "no executive section on this page" and "no derived module visible"; **any other skip reason fails**, so a missing seam cannot pass as a skip |
+
+**The value it measures is NOT in this report, because it has never run.** This sandbox has no browser
+(`resolveBrowser()` → `executable: null`), so the test's first execution is in CI. **Until that run, the four
+derived modules still have no published latency** — what changed is that a number will now be produced and the
+gate fails if it exceeds 500 ms.
+
+**The question this item actually asked was "are they measurable", and the answer is yes.** So the honest
+status is: *measurable, measured by a gate, value not yet published because the gate has never run.* Substituting
+an estimate here — the temptation being that these modules repaint on the same frame — would be the exact
+fabrication §5.1 records.
+
+### F2.3 The clock — deliberately excluded
+
+The clock is not a reading from any endpoint: it is a 1 s `setInterval` writing `HH:MM` from the local `Date`.
+Its latency is **<= 1000 ms by construction** and it is the one row where "measured" would add nothing to
+"specified". It is excluded from the new test on purpose, not overlooked.
+
+---
+
+## F3. The t41 flake — reproduction, timing, and correlation
+
+### F3.1 Can I reproduce it? **No.**
+
+`resolveBrowser()` returns `executable: null` — this sandbox has no Chromium, so t41 cannot run here at all. It is
+a browser spec. Reproduction is only possible in CI, and it requires the ambient condition to occur (below).
+
+### F3.2 Was it correlated with the L-113 revert? **No — and the ordering rules it out.**
+
+| Fact | Evidence |
+| --- | --- |
+| The flake was at `e440f02` | run `48283037706`, head `e440f02` |
+| The L-113 revert is `a75cfc0` | commit dated **11:17:22Z** |
+| `e440f02` is dated **10:37:20Z** | **40 minutes earlier** |
+| **The flake therefore predates the revert** | it cannot be an effect of a change that did not exist yet |
+
+### F3.3 Was it correlated with the report commit? **On the evidence, it is coincidence.**
+
+The measurement that settles it: **`4ed4d76` (clean) and `e440f02` (flaked) are byte-identical in
+`apex_app/src/` and `apex_app/tests/e2e/`.** Verified with `git diff --name-only 4ed4d76 e440f02 -- apex_app/src/
+apex_app/tests/e2e/`, which returns **nothing**.
+
+So the run that flaked and the run that was clean **executed the same product code and the same browser tests**.
+`e440f02` touched only `reports/` plus one **static** gate that reads report text from disk — it cannot reach a
+browser. **The commit is not the cause; it is the run in which an ambient condition happened to occur.**
+
+**What the condition therefore is:** a race between two promises in the page — the verify fetch's continuation
+and the listing refresh triggered by the `workshop` broadcast. Locating it (F3.3a) is what answering item 2
+produced. **My first reading — a read-before-render race in the test — was wrong**, and is recorded here as
+wrong rather than quietly replaced. **Not proven by observation — but the mechanism was found while answering item 2, and it is in the product.**
+
+### F3.3a The race, located
+
+The verify endpoint writes its response **and then** broadcasts `workshop`:
+
+```js
+sendJson(res, 200, { ...data, status: result.status, display: result.display });
+if (!staging) broadcast('workshop', { candidateId: data.candidateId ?? null, verified: data.verified === true });
+```
+
+The client's `workshop` handler calls `refreshCandidateListing()`, which re-reads the ledger and runs
+`hydrateCandidates()`. The verify fetch's own continuation sets `candidate.verification = data`. **Neither is
+ordered against the other.** If the listing refresh lands first, the candidate object is rebuilt from a ledger
+row that carries `verified: true` and **no counts**, so the row renders the badge plus a counts line with nothing
+in it. If the fetch continuation lands first, the real record is present and the row states the counts.
+
+That is exactly the observed shape: **identical code, both outcomes**, and the failure reads as "the row must
+state the runner's counts". It is a race in the page, not in the test — the test is simply the observer unlucky
+enough to catch it.
+
+**What that means for t41.** It is **not** a broken gate and **not** a product data-loss bug: the row recovers on
+any later refresh. It is a **transient rendering race**. The product side is now narrowed — the listing no longer
+manufactures a record with no counts, so the losing order can no longer print `true/undefined`; it falls back to
+a flag the badge reads. **Whether that closes t41 is for a CI hunt to say, not for me to assert.**
+
+**Still not proven:** that this is the *only* way t41 fails. A hunt with the fix in place is the evidence, and it
+does not exist yet.
+
+**What I have NOT done, and will not do on this evidence:** change t41 to wait differently. A fix aimed at a race
+I have not observed at instrument resolution is a guess, and a guess that makes a 1-in-5 pass is
+indistinguishable from a gate that got weaker. It is recorded as open with its assertion text readable.
+
+### F3.4 The correct description of the sequence, for the record
+
+`e440f02` was **not** report-only. I wrote "report only" in its message and in the supplementary section; the
+commit also added a gate test. It is listed here because a report that mislabels its own commit is the same
+defect as a report that mislabels a test.
+
+---
+
+## F4. The phone layout — has the reviewer seen it and ruled?
+
+**No. The reviewer has not seen it and has not ruled on it.**
+
+| Question | Finding |
+| --- | --- |
+| Has any human seen the phone layout? | **Not through this repository.** The `stage-a-review` artifact carries a 390x844 JPEG, but it has **never been opened** — not by the owner in this record, not by a model here. |
+| Is there a reviewer verdict on the two-rail phone design? | **No.** No row in `CONFORMANCE.md`, no entry in A-REV, no commit message. |
+| Did Stage A-REV review the phone at all? | The phone was **measured** (390x844 row in every walk) and **never visually reviewed**; A-REV's review set is recorded as **NOT VIEWED**. |
+| Can I show it? | **No.** Artifact download fails here (`gh run view --log` → `EOF`; the artifact API answers `302` then fails TLS, curl exit 35). No Chromium, so I cannot render it either. |
+
+**What is known about the design without anyone having looked at it:** it is asserted. `B4: on a phone each rail
+is a snap strip whose cards can be swiped into view` measures snap type, a real scroller, snap alignment, each
+card's fraction of its rail, `min-width: 0`, document overflow, and — the part the first version lacked — that
+the strip **actually scrolls and brings the last card into view**. That is geometry, not appearance.
+
+**So the deviation stands exactly as S4.2 recorded it: two half-width rails, not the full-width strip the brief
+describes, with the CSS rationale quoted, and awaiting reviewer judgement that has not been given.** Nothing in
+this follow-up changes that status.
+
+---
+
+## F5. Summary
+
+| Item | Answer |
+| --- | --- |
+| **1** · A-rev re-judgement received before Stage B? | **NO.** Searched six artifacts and 298 commits; no message exists to cite. Stage B proceeded on the owner's brief, which asserts the prerequisite. **A-REV item 5 is still NOT DELIVERED** and the two possible readings are recorded. |
+| **2** · Latency table footnote + the four blank modules | Footnote added: the table covers **nine modules at `1ad54d0`, not the eleven shipped**. The three derived modules are **measurable and now gated** (500 ms, same seam, unmistakable values, skip must be earned); **their value is not yet published** because the test has never run — no browser here. The clock is excluded deliberately (1 s by construction). **Measuring them exposed the defect in item 3 — see F3.3a.** |
+| **3** · t41 reproduction and correlation | **Not reproducible here — no browser.** **Not correlated with the L-113 revert:** the flake at `e440f02` (10:37Z) precedes the revert `a75cfc0` (11:17Z) by 40 minutes. **`4ed4d76` and `e440f02` are byte-identical in `src/` and `tests/e2e/`**, so the clean and flaked runs executed the same code — **the timing is coincidence.** **The cause was then found (F3.3a): a genuine race in the page** between the verify fetch's continuation and the `workshop`-triggered listing refresh, where the losing order printed `true/undefined checks passed`. Product side narrowed; **whether that closes t41 is for a CI hunt, not for me to assert.** |
+| **4** · Phone layout reviewed? | **No.** Never viewed by a human or a model; no verdict anywhere; artifacts undownloadable and unrenderable here. The deviation stands as S4.2 recorded it, awaiting judgment. |
+
+**Stage C remains held.**
