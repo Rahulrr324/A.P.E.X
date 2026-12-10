@@ -250,7 +250,18 @@ intermittent — which matters here because `D2-latency` is a timing assertion a
 determinism. Job-level conclusions were read from `gh api …/jobs`, not from the run's top-level `conclusion`,
 because `continue-on-error: true` can mask a failure there.
 
+**Which commit the green applies to.** `80cfc7d` is the commit carrying all Stage D code, tests and the ledger.
+It is the commit the run above verified. Its successor `fbb394c` — the CI section you are reading — changes only
+this Markdown file, and the workflow triggers on `pull_request` to `main` rather than on every branch push, so a
+documentation-only commit produces no new run. The verification therefore covers **everything that executes**;
+nothing in `fbb394c` can affect a test.
+
 The previous run on this branch (`48495249406` @ `4f44445`) was also 8/8; Stage D added no regression to it.
+
+**One reading caution, learned the hard way on this project.** Run `48487730800` reports a top-level
+`conclusion: success` in the API despite having had a **failing `windows-native` job**, because that job carries
+`continue-on-error: true`. Every job conclusion quoted above was read from `gh api …/actions/jobs`, never from the
+run summary. That is why the table above lists jobs rather than one aggregate tick.
 
 ---
 
