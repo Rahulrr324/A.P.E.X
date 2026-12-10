@@ -397,12 +397,31 @@ describe('074: Batch F integrated acceptance', () => {
     // shell and a 2-second timeout. It runs no caller-supplied command and it deliberately returns no
     // environment variable and no raw command line. Its parsers and its exclusions are pinned in
     // tests/process-port-inspector.test.js.
+    // [STAGE C1, 2026-11-19] A sixth reviewed exception, and only for one file: the daemon spawns THE
+    // APPLICATION ITSELF as a detached child - `spawn(process.execPath, [<this cli.js>, 'daemon', 'run',
+    // ...])`. That is the entire purpose of a daemon: a process that outlives the terminal that started it.
+    // It takes no caller-supplied command - the executable is `process.execPath` and the argument vector is
+    // a literal - it runs no shell, and the only value threaded through is a port number validated as an
+    // integer 0-65535. The pid file it writes is read back and probed before anything is reported as
+    // running. Pinned in tests/stage-c-daemon-autostart.test.js.
+    //
+    // [STAGE C2/C5, 2026-11-19] A seventh reviewed exception, and only for one file: the OS adapters for
+    // autostart and toast. Both exist SOLELY to reach the operating system - a registry write cannot be done
+    // any other way - and both are inert unless a transport is explicitly constructed with a real runner.
+    // The autostart `reg` calls take a fixed verb from a literal set, a key path that a test overrides into a
+    // sandbox, and a value that is the quoted APEX command. The toast call is PowerShell with a FIXED script
+    // whose only variable inputs arrive as environment variables, so no caller text is ever parsed as
+    // PowerShell. That last property is the reason a toast body cannot become command execution, and it is
+    // pinned in tests/stage-c-c4-semantics.test.js (C4.5) rather than left to this comment.
     const processSpawnAllowlist = new Set([
       path.join(APP_ROOT, 'src', 'ui', 'desktop-shell.js'),
       path.join(APP_ROOT, 'src', 'perception', 'host-workspace-sensor.js'),
       path.join(APP_ROOT, 'src', 'workshop', 'sandbox.js'),
       path.join(APP_ROOT, 'src', 'capabilities', 'git-executive.js'),
       path.join(APP_ROOT, 'src', 'perception', 'process-port-inspector.js'),
+      path.join(APP_ROOT, 'src', 'daemon', 'daemon.js'),
+      path.join(APP_ROOT, 'src', 'daemon', 'autostart.js'),
+      path.join(APP_ROOT, 'src', 'daemon', 'toast.js'),
     ]);
     for (const file of appSources) {
       const text = fs.readFileSync(file, 'utf8');

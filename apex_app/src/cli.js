@@ -20,6 +20,7 @@ import { collectHealth, renderHealth } from './health.js';
 import { DOCTOR_BUDGET_MS, DOCTOR_SCHEMA, createDoctor } from './system/doctor.js';
 import { MAX_WORLD_LIMIT } from './world/world-state.js';
 import { runRuntimeCommand } from './runtime/cli.js';
+import { runDaemonCommand, runAutostartCommand } from './daemon/cli.js';
 import { runIntegrationCommand } from './integrations/cli.js';
 import { runDocumentCommand } from './documents/cli.js';
 import { runReasoningCommand } from './reasoning/cli.js';
@@ -1994,6 +1995,17 @@ export async function main(argv, {
 
     if (command === 'runtime') {
       return runRuntimeCommand({ app, args, out, err, parseFlags, rejectUnexpected });
+    }
+
+    // STAGE C1: the daemon. `daemon run` is internal (it is what the detached child executes) and is not
+    // listed in help, so the owner-facing surface is start/stop/status.
+    if (command === 'daemon') {
+      return runDaemonCommand({ app, args, out, err, parseFlags, rejectUnexpected });
+    }
+
+    // STAGE C2: autostart. OPT-IN ONLY - there is no code path that calls this on startup.
+    if (command === 'autostart') {
+      return runAutostartCommand({ app, args, out, err, parseFlags, rejectUnexpected });
     }
 
     if (command === 'source') {

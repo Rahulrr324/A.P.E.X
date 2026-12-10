@@ -25,7 +25,12 @@ export const PUSH_WINDOW_MS = 60 * 60 * 1000;
 export const DISMISSALS_TO_SUPPRESS = 2;
 export const SUPPRESSION_TTL_MS = 6 * 60 * 60 * 1000;
 
-const CRITICAL_CLASSES = Object.freeze(['safety', 'lockdown', 'degraded']);
+// STAGE C4.1: the classes that bypass the cap, the cooldown and quiet hours.
+//
+// The brief names two specifically - "critical alerts (Lockdown, integrity failure)" - and 'integrity' was
+// missing from this list entirely. A class list that omits the brief's own example is how an alarm gets held
+// overnight by quiet hours, so the brief's examples are now in it by name.
+const CRITICAL_CLASSES = Object.freeze(['safety', 'lockdown', 'degraded', 'integrity']);
 
 function text(value, label, max = 120) {
   if (typeof value !== 'string' || value.trim().length === 0) throw new TypeError(`${label} must be a non-empty string`);
@@ -100,8 +105,16 @@ export class PushGovernor {
     const signatureText = text(signature, 'signature', 160);
     const moment = this.#at(at);
     const stamp = new Date(moment).toISOString();
-    const isCritical = critical === true || (alertClass !== null && CRITICAL_CLASSES.includes(alertClass));
     const cls = alertClass === null || alertClass === undefined ? null : text(alertClass, 'alertClass', 40);
+    // THE CLASS IS CHECKED AFTER NORMALISATION, AND THE ORDER HERE IS THE DEFECT THIS FIXES.
+    //
+    // This line used to read `critical || CRITICAL_CLASSES.includes(alertClass)` and ran BEFORE `cls` was
+    // computed. Two consequences, both observed: a critical class arrived as a raw argument whose casing and
+    // padding were not normalised, so ' Lockdown ' was not critical; and 'integrity' - the brief's own example
+    // of a critical alert - was not in the list at all, so an integrity failure spent a non-critical slot and
+    // was REFUSED once the hourly budget was full. A critical alert that the cap can refuse is not a critical
+    // alert. Found by the Stage C semantics pass (C4.1), not by a report reading its own code.
+    const isCritical = critical === true || (cls !== null && CRITICAL_CLASSES.includes(cls.toLowerCase()));
 
     const record = (admitted, reason, extra = {}) => {
       this.sequence += 1;

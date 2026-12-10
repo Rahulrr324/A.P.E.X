@@ -1341,6 +1341,52 @@ export const SCENE_CLIENT = `'use strict';
   }
   window.__apexScene.setState = setState;
 
+  // --- the daemon badge ------------------------------------------------------------------------
+  //
+  // STAGE C1. Before this the badge read "daemon: not running" and never changed: a status indicator
+  // connected to nothing, which is worse than no indicator because it reads as a fact. It now asks the
+  // server, which reads the pid file and probes the pid.
+  //
+  // Three states are rendered, and the third is the one that matters:
+  //   running  -> "daemon: running (pid N, uptime T)"
+  //   stopped  -> "daemon: not running"
+  //   unknown  -> "daemon: unknown" when the route fails. Never "not running" for a failed request: that
+  //               would state a fact the page does not have.
+  var daemonEl = document.getElementById('scene-daemon');
+  function uptimeWords(ms) {
+    if (ms === null || ms === undefined) return '';
+    var total = Math.floor(ms / 1000);
+    var h = Math.floor(total / 3600);
+    var m = Math.floor((total % 3600) / 60);
+    var sec = total % 60;
+    if (h > 0) return h + 'h ' + m + 'm';
+    if (m > 0) return m + 'm ' + sec + 's';
+    return sec + 's';
+  }
+  function renderDaemon(state) {
+    if (!daemonEl) return;
+    if (state === null) {
+      daemonEl.setAttribute('data-daemon', 'unknown');
+      daemonEl.textContent = 'daemon: unknown';
+      return;
+    }
+    if (state.running === true) {
+      daemonEl.setAttribute('data-daemon', 'running');
+      daemonEl.textContent = 'daemon: running (pid ' + state.pid + ', uptime ' + uptimeWords(state.uptimeMs) + ')';
+      return;
+    }
+    daemonEl.setAttribute('data-daemon', 'stopped');
+    daemonEl.textContent = 'daemon: not running';
+  }
+  function pollDaemon() {
+    fetch('/api/daemon', { credentials: 'same-origin' })
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .then(function (state) { renderDaemon(state); })
+      .catch(function () { renderDaemon(null); });
+  }
+  pollDaemon();
+  window.setInterval(pollDaemon, 5000);
+
   // --- the clock ------------------------------------------------------------------------------
   var clockEl = document.getElementById('scene-clock');
   function tickClock() {

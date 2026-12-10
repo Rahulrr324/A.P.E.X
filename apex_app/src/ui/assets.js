@@ -6298,6 +6298,15 @@ function renderCandidates() {
     const pick = document.createElement('input');
     pick.type = 'checkbox';
     pick.dataset.selectCandidate = candidate.candidateId;
+    // SELECTION REQUIRES A REAL RECORD, AND THAT IS NOT THE BADGE'S PREDICATE.
+    //
+    // The badge shows "verified" for a ledger flag, because the ledger is the authority on whether a
+    // candidate has been verified at some point. Selection is different: the apply gate on the server
+    // refuses any candidate whose RECORD does not carry verified === true (applier.js), so offering the
+    // checkbox for a ledger-only row would promise an action the server is guaranteed to refuse. The two
+    // conditions are deliberately allowed to differ, and this comment exists because they DID differ here
+    // by accident first: the badge learned to read the flag and this line did not, so a row could render
+    // "verified" with a disabled checkbox and no explanation.
     const candidateVerified = candidate.verification && candidate.verification.verified === true;
     pick.disabled = !candidateVerified || Boolean(candidate.applied) || Boolean(candidate.busy);
     pick.checked = candidateVerified && !candidate.applied ? Boolean(candidate.selected) : false;

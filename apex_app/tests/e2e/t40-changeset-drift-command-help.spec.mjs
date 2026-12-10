@@ -226,9 +226,23 @@ test('T-40: a two-file changeset is atomic, disk drift is measured and blocks th
     await expect(data.candidate, 'T-40 data-candidate').toContainText('base ' + dataBase.slice(0, 12), { timeout: 20_000 });
     // The selection checkboxes are offered for both, and the batch control is still refused because
     // nothing is selected.
-    await expect(greeting.candidate.locator(`[data-select-candidate="${greeting.candidateId}"]`)).toBeEnabled();
-    await expect(data.candidate.locator(`[data-select-candidate="${data.candidateId}"]`)).toBeEnabled();
-    await expect(page.locator('#ws-apply-changeset')).toBeDisabled();
+    // C0 / L-117: THESE THREE ASSERTIONS ARE THE ONES T-40 FAILS ON, AND UNTIL NOW THEY NAMED NOTHING.
+    //
+    // Run 48369807595 reported only `expect(locator).toBeEnabled() failed` - no element, no candidate, no
+    // reason. Two hypotheses are live and the failure text cannot distinguish them:
+    //   (a) the row still shows "verified" but its verification record was replaced by a listing row for
+    //       an instant, so the checkbox is disabled while the badge is not - a rendering race;
+    //   (b) the row re-mounted mid-read, so the locator pointed at a detached element.
+    // The labels below separate those, and the row text is carried into the message so the next failure
+    // shows what the owner would have seen rather than only that an expectation failed.
+    const greetingRow = await greeting.candidate.innerText().catch(() => '(row gone)');
+    const dataRow = await data.candidate.innerText().catch(() => '(row gone)');
+    await expect(greeting.candidate.locator(`[data-select-candidate="${greeting.candidateId}"]`),
+      `T-40 greeting-candidate selectable (row: ${greetingRow.replace(/\s+/g, ' ').slice(0, 120)})`).toBeEnabled();
+    await expect(data.candidate.locator(`[data-select-candidate="${data.candidateId}"]`),
+      `T-40 data-candidate selectable (row: ${dataRow.replace(/\s+/g, ' ').slice(0, 120)})`).toBeEnabled();
+    await expect(page.locator('#ws-apply-changeset'),
+      'T-40 batch control must be refused while nothing is selected').toBeDisabled();
     run.preflight = {
       greetingCandidateId: greeting.candidateId,
       dataCandidateId: data.candidateId,

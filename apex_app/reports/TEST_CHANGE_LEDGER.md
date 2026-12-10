@@ -1457,3 +1457,103 @@ would trace. The `viewBox`, the SVG count and the Core's box are unchanged, so n
 
 **Verification.** `npm test` **4710 / 4708 / 0 / 2**; scene gates **155 / 155** — the 149 pre-existing gates still
 pass, including every Core geometry, overlap, contrast, fps and CSP gate. **Visual verification: NONE.**
+
+### L-119 · the toast boundary: text is scrubbed before it leaves the process, and a failed toast is never silent
+
+**Why.** C5 and C4.5 require that toast text never carries file contents, tokens or secrets, and that a failed
+toast shows "toast unavailable" rather than passing silently. Neither existed: there was no toast transport at all.
+
+**What changed.** `src/daemon/toast.js` — a `ToastTransport` seam with a fixture adapter and a real PowerShell
+adapter (the Windows notification API, no dependency), and a `scrubToastText` that runs BEFORE the transport sees
+the text. That ordering is the point: a transport is the boundary that leaves the process, so scrubbing inside it
+would be too late.
+
+**Six secret shapes are redacted**, not one: bearer/token assignments, key-shaped assignments, 24+ hex blobs, 32+
+base64 blobs, and `scheme://user:pass@host`. **Scrubbing runs again after truncation**, because a secret
+straddling the cut would otherwise leave a readable prefix.
+
+**A failed toast is structurally impossible to hide.** `notify()` catches a transport that throws, and every
+failure carries `unavailableLabel: 'toast unavailable'` and the reason. A caller cannot forget to render it,
+because it is set on the result rather than left to the caller to decide.
+
+**Tests.** `tests/stage-c-c4-semantics.test.js` C4.5 — six secret shapes, the truncation-straddle case, a
+throwing transport, and a transport that fails cleanly. Each asserts the label and the reason.
+
+### L-120 · the push governor's critical bypass was unreachable, and 'integrity' was not critical
+
+**Why.** The owner required C4's semantics be checked rather than its existence. C4.1 asks that the critical
+bypass be REACHABLE — "a test drives a critical alert past the cap and shows it arrives".
+
+**It did not arrive.** With the hourly cap full, `admit({ alertClass: 'integrity' })` was REFUSED with
+`3 non-critical pushes were already surfaced`. Two causes, both real:
+
+1. `isCritical` was computed from the RAW `alertClass` argument and **before** the normalised `cls` existed, so a
+   class differing in case or padding (`' Lockdown '`) was not treated as critical.
+2. `'integrity'` — the brief's own example of a critical alert — **was not in `CRITICAL_CLASSES` at all**. An
+   integrity failure therefore spent a non-critical slot and could be held by the cap, by the cooldown, or by
+   quiet hours: an alarm silenced overnight by a rule meant for notices.
+
+**What changed.** `src/perception/push-governor.js` — `'integrity'` added to `CRITICAL_CLASSES` by name, and
+`isCritical` now derives from the normalised class. The existing behaviour for `safety`, `lockdown` and `degraded`
+is unchanged; their tests still pass (8/8 in `tests/perception-push.test.js`).
+
+**Tests.** `C4.1 ALREADY MET: a critical alert ARRIVES past a full cap` drives the cap to zero and asserts the
+alarm arrives, that it is recorded as critical, and that it did not consume a non-critical slot.
+`C4.1 ALREADY MET: a critical alert does NOT consume a non-critical slot` covers the budget arithmetic.
+
+**Not changed, deliberately:** dedup still searches only ADMITTED pushes, so a repeat of a condition the cap
+itself refused is reported as a cap refusal rather than a duplicate. Both are correct refusals; the acceptance
+walk now asserts that distinction instead of assuming it.
+
+### L-121 · the "since this morning" baseline had only half the rule
+
+**Why.** C4.6 / C6 require the baseline to be the LATER of local 00:00 and the last acknowledged briefing, with
+the baseline shown in the answer. `briefingDelta` used the last acknowledged checkpoint as its ONLY reference
+point.
+
+**The two cases that make the difference.** An owner who acknowledges at 09:00, leaves for two days and returns
+at 11:00 gets two days of change reported against a question about this morning. An owner who acknowledges at
+06:00 and returns at 09:00 gets the checkpoint — correct — but with nothing acknowledging midnight when no
+checkpoint exists.
+
+**What changed.** `src/daemon/briefing.js` — `briefingBaseline()` returns `max(localMidnight, lastAcknowledged)`
+**and names which rule won**, so the answer says "since local midnight" or "since the briefing you acknowledged
+at 06:04" rather than a bare timestamp. `localMidnight()` is built from LOCAL date components, not by subtracting
+milliseconds, so a DST-length day still yields the real midnight.
+
+**Not a rewrite.** `briefingDelta` is untouched; this composes the briefing-on-return the brief asks for and
+reuses the existing delta as one of its inputs conceptually. No existing briefing test changed.
+
+**Tests.** `C6.6` in `tests/stage-c-c4-semantics.test.js` — both directions of the "later of" rule, the DST
+component check, the baseline appearing in the rendered text, and the withholding rule for an item with no `why`
+or no `evidence`.
+
+### L-122 · two reviewed spawn exceptions for the daemon, and why they were not widened silently
+
+**Why.** `tests/acceptance-batch-f.test.js` asserts that no source file outside a reviewed allowlist links
+`node:child_process`. Three Stage C modules did: `daemon.js` (spawns the detached child), `autostart.js` (the
+`reg` adapter), `toast.js` (the PowerShell adapter). The suite caught it — which is the rule working.
+
+**What changed.** The allowlist gained exactly those three files, each with its justification recorded next to the
+row: the daemon spawns `process.execPath` with a literal argument vector and a validated port and no shell; the
+autostart adapter takes a fixed verb, a sandbox-overridable key path and the quoted APEX command; the toast adapter
+runs a FIXED PowerShell script whose only variable inputs arrive as environment variables, so no caller text is
+ever parsed as PowerShell.
+
+**Why this is safe to do rather than an exception in name only.** Each new entry has a test that pins the
+property that makes it safe: the daemon's single-instance and loopback behaviour (C1), the sandbox-key argument
+vector (C2), and the injection-proof toast payload (C4.5). An allowlist entry without such a test would be a
+widening; these three are not.
+
+### L-123 · the T-40 assertions now name their element
+
+**Why.** C0. Run `48369807595` failed with `expect(locator).toBeEnabled() failed` — no element, no candidate, no
+row text. L-107 added labels across T-40 but missed the three assertions that actually fail.
+
+**What changed.** `tests/e2e/t40-changeset-drift-command-help.spec.mjs` — the two selectable-checkbox assertions
+and the batch-control assertion now carry labels AND the candidate's rendered row text, so the next failure
+distinguishes "the row said verified but the checkbox was disabled" (a rendering race) from "the row re-mounted
+under the locator" (a detached element).
+
+**Not changed:** T-40's logic. The cause is still unproven; this makes the next occurrence informative.
+**Status: OPEN, as required — not closed by non-recurrence.**

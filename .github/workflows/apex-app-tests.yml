@@ -216,6 +216,94 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+  windows-native:
+    # STAGE C7 — the Windows job the brief asks for.
+    #
+    # Three things can only be exercised on Windows, and this job exercises them against SANDBOX paths so a
+    # hosted runner never gains a login entry or writes to its own Run key:
+    #   1. the autostart adapter writes an HKCU Run value - into a THROWAWAY key under the runner's temp dir;
+    #   2. the toast adapter calls PowerShell's notification API;
+    #   3. the daemon starts and stops as a detached process.
+    #
+    # ANYTHING THE RUNNER CANNOT DO IS REPORTED UNVERIFIED, in an annotation, rather than passing silently.
+    # A hosted runner has no interactive desktop session, so the toast is expected to fail here - and the
+    # point of the step is that the failure is RECORDED as unverified rather than mistaken for a pass.
+    name: Windows native adapters (toast, autostart, daemon)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install development dependencies only
+        working-directory: apex_app
+        run: npm ci --ignore-scripts
+      - name: Autostart against a THROWAWAY registry key (never the real Run key)
+        shell: pwsh
+        working-directory: apex_app
+        env:
+          APEX_DATA_DIR: ${{ runner.temp }}\apex-win-autostart
+          APEX_AUTOSTART_PATH: HKCU\Software\APEX-CI-Sandbox-${{ github.run_id }}\Run
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:APEX_DATA_DIR | Out-Null
+          $key = $env:APEX_AUTOSTART_PATH
+          node src/cli.js autostart status
+          node src/cli.js autostart enable
+          # The value must exist in the SANDBOX key and the value must be the quoted command.
+          $value = (reg query $key /v APEX) 2>&1
+          if ($LASTEXITCODE -ne 0) { Write-Error "::error title=C2 autostart::the sandbox Run value was not written"; exit 1 }
+          Write-Output "sandbox registry value: $value"
+          node src/cli.js autostart status
+          node src/cli.js autostart disable
+          # And it must be GONE after disable.
+          reg query $key /v APEX 2>&1 | Out-Null
+          if ($LASTEXITCODE -eq 0) { Write-Error "::error title=C2 autostart::the value survived disable"; exit 1 }
+          # Prove the REAL Run key was never touched by this step: it must not name APEX anywhere.
+          $real = (reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" 2>&1) -join "`n"
+          if ($real -match 'APEX') { Write-Error "::error title=C2 autostart::the REAL Run key contains APEX"; exit 1 }
+          Write-Output "the real Run key does not mention APEX"
+          reg delete $key /f 2>&1 | Out-Null
+      - name: Toast through the real PowerShell adapter
+        shell: pwsh
+        working-directory: apex_app
+        run: |
+          node -e "
+          import('./src/daemon/toast.js').then(async (m) => {
+            const t = m.powershellTransport();
+            console.log('supported:', t.isSupported());
+            const r = await m.createNotifier({ transport: t }).notify({ title: 'APEX CI', body: 'a toast from the windows runner' });
+            console.log(JSON.stringify(r));
+            // A hosted runner has no interactive desktop. That is EXPECTED and is reported as unverified.
+            if (!r.delivered) {
+              console.log('::warning title=C5 toast UNVERIFIED::the runner has no interactive desktop, so the toast was not shown: ' + r.reason);
+            } else {
+              console.log('toast delivered on the runner');
+            }
+          });
+          "
+      - name: Daemon start, status, single instance and graceful stop
+        shell: pwsh
+        working-directory: apex_app
+        env:
+          APEX_DATA_DIR: ${{ runner.temp }}\apex-win-daemon
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:APEX_DATA_DIR | Out-Null
+          node src/cli.js daemon start
+          if ($LASTEXITCODE -ne 0) { Write-Error "::error title=C1 daemon::start failed on Windows"; exit 1 }
+          node src/cli.js daemon status
+          # A second start must not create a second daemon.
+          node src/cli.js daemon start
+          $files = Get-ChildItem $env:APEX_DATA_DIR
+          Write-Output ("data dir: " + ($files.Name -join ', '))
+          node src/cli.js daemon stop
+          if ($LASTEXITCODE -ne 0) { Write-Error "::error title=C1 daemon::stop failed on Windows"; exit 1 }
+          if (Test-Path (Join-Path $env:APEX_DATA_DIR 'daemon.pid')) { Write-Error "::error title=C1 daemon::the pid file survived a graceful stop"; exit 1 }
+          Write-Output "daemon start/status/stop verified on windows-latest"
+
   test:
     name: Node.js test suite
     runs-on: ubuntu-latest

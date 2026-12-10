@@ -8,6 +8,7 @@ import path from 'node:path';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { UI_CLIENT, UI_CSS, UI_PAGE } from './assets.js';
+import { readDaemonState, DAEMON_SCHEMA } from '../daemon/daemon.js';
 import { BoundedEventHistory, canQueueEventFrame, EVENT_HEARTBEAT_MS, HEARTBEAT_SCHEMA, MAX_EVENT_FRAME_BYTES, OWNER_POLL_MS, STATE_EVENT_HISTORY_LIMIT, STATE_EVENT_OWNERS, STATE_EVENT_SCHEMA } from './event-contract.js';
 import { collectHealth } from '../health.js';
 import { buildBriefing } from '../briefing/index.js';
@@ -3278,6 +3279,36 @@ export function createUiServer({
         scheduleOwnerRefresh();
       } catch (err) {
         sendJson(res, 400, { error: err.message });
+      }
+      return;
+    }
+    // STAGE C1: the daemon strip reads REAL state.
+    //
+    // The badge in the strip said "daemon: not running" as a hardcoded string. That is the same class of
+    // defect as a stub response: a status indicator that cannot be wrong because it is not connected to
+    // anything. It now reads the pid file the daemon writes and probes whether that pid is alive.
+    //
+    // `running` here is what the FILE says, which is what the CLI reports. The page cannot distinguish
+    // "this server is the daemon" from "a daemon exists elsewhere" - both are the same machine and the same
+    // data dir - and it does not try. What it must never do is imply a daemon it has not checked for.
+    if (method === 'GET' && url.pathname === '/api/daemon') {
+      try {
+        const state = readDaemonState(app.dataDir);
+        sendJson(res, 200, {
+          schema: DAEMON_SCHEMA,
+          running: state.running,
+          stale: state.stale,
+          pid: state.pid,
+          startedAt: state.startedAt,
+          port: state.port,
+          uptimeMs: state.running && state.startedAt
+            ? Math.max(0, Date.now() - Date.parse(state.startedAt))
+            : null,
+        });
+      } catch (err) {
+        // A daemon view that fails is reported as unavailable, not as "not running": those are different
+        // facts and only one of them is known.
+        sendJson(res, 503, { error: `the daemon state is unavailable: ${err.message}` });
       }
       return;
     }
