@@ -1588,3 +1588,52 @@ asserts which mechanism is chosen and with what argument vector, which is the po
 **CONFIRMED.** Run `48493142781` @ `c585c39`: **`windows-native` ✅ success, all three steps passing** — autostart
 (step 5), toast (step 6), and **daemon start/status/single-instance/graceful-stop (step 7)**. The repair that the
 first run demanded is the repair the second run validated. The whole run was 8/8 jobs green.
+
+### L-125 · Stage D: the language layer's tests, and the six defects writing them exposed
+
+**What D0 froze.** `tests/corpus/dev.json` (40 phrases), `tests/corpus/heldout.json` (61), `HASHES.txt` — committed
+as `dc0c427` **before any matcher code existed**, so the corpus could not have been written to match the
+implementation. The hash gate (`D0-hash`) fails the whole stage if either file changes by one byte.
+
+**Tests added (42).** `tests/stage-d-acceptance.test.js` (20) covers the corpus pass rate, the hard gate, the
+Tier-0 floor, conversation state, clarification shape and latency. `tests/stage-d-replies.test.js` (22) covers
+template counts, seeding, the wit ban, evidence, and the no-fake-intelligence rules.
+
+**The defects the tests found.** Each of these was written into the module, ran, and was caught by a test rather
+than by review:
+
+1. **A hedged irreversible act executed.** `understand()` consulted Tier 0 first and trusted it unconditionally.
+   The exact grammar is prefix-based, so `lockdown maybe` and `lockdown?` both routed as `safety.lockdown` and
+   **executed** — the one thing D3 forbids. Tier 0 is a floor on *reach*, not an exemption from the safety rule;
+   a state-changing route now has to clear the same gate as a fuzzy one.
+2. **The question mark was being deleted before it was tested for.** `isQuestionAbout` checked
+   `normalize(u).endsWith('?')`, but `normalize` strips `?` — a tautology that never fired. It now reads the raw
+   line.
+3. **`needs-model` looked like a runnable capability.** A request for a poem returned `capabilityId:
+   "model.required"` and sat in `candidates` beside real commands. It is now `null`: the absence of a capability
+   is not a capability.
+4. **"xyzzy" got a confident answer.** At 0.182 against `explain why` it cleared no bar but still reached the
+   needs-model branch and was answered with a sentence about the Gateway. `CONFIDENCE_FLOOR` (0.34) now returns
+   "nothing is close to that" instead.
+5. **Slot order swallowed the argument.** `agenda.create` declares `title` before `time`, and `title` consumes
+   everything left, so `remind me to review the deploy at 3pm` produced **no time slot at all** — a reminder with
+   nothing in it. Extraction is now ordered by slot *kind*, free text last.
+6. **Paths were lowercased.** `git diff README.md` yielded `readme.md`, and `apex_app/src/...` yielded
+   `app/src/...` because `indexOf` matched inside `apex_app`. A path is case-sensitive on disk; it is now read
+   from the original text.
+7. **Two `now` contracts in one module.** `createConversationState` assumed epoch ms, so a caller injecting a
+   `Date` got string concatenation and the state **never expired**. Both are accepted now.
+8. **A false "Done".** `replyForIntent` reported a parsed reminder as `action-done` — *"Done: Add a commitment."*
+   — for a reminder nothing had created. `ACTION_PROPOSED` and `LOCKDOWN_PROPOSED` were added; `ACTION_DONE` is
+   reserved for a caller that actually ran the work.
+9. **A reply type with no templates.** `NOT_HERE` existed in the enum and was used by `replyForIntent`, and the
+   whole sweep test failed on it. The enum key was also `NOTHING_CLOSE` while every reference said `NOT_HERE`.
+
+**Tests changed (2 assertions, both narrowed, none weakened).** `D2-floor` now exempts corpus lines whose
+expectation *contradicts* the Tier-0 route — `lockdown maybe` routes at Tier 0 only because the prefix grammar
+is loose, and preserving that would mean preserving the bug in (1). `D3-typo` no longer lists `lock down now`,
+which is a **registered synonym**, not a near-miss.
+
+**The one heldout miss is a charter conflict, not a bug.** The corpus expects `engae lockdown` to execute an
+irreversible lockdown; the charter says typo-adjacent state-changing phrases must clarify. The charter wins, the
+corpus is **not** edited, and `D2-heldout` asserts the failure is exactly that one and for exactly that reason.
