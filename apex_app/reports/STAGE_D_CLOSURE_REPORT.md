@@ -144,17 +144,25 @@ rail.
 
 ### The rules, each tested
 
+Two suites cover the rail. **`[node]`** means `tests/stage-d-attention-rail.test.js` (ranking, without a browser);
+**`[browser]`** means `tests/e2e/d5-attention-rail.spec.mjs` (that it reaches the screen). Four ids exist in both,
+because the same claim is worth asserting at both layers; the scope is named so no PASS is ambiguous.
+
 | Rule | Result | Test |
 |---|---|---|
-| Max 3 items, severity first | **PASS** — 7 breaches → 3 shown, 4 reported as held back | `D5-rail-limit` |
-| Each item carries why + evidence | **PASS** | `D5-rail-breach` |
-| Items dismissible → governor's 2-dismiss suppression | **PASS** — dismissal 1 records, 2 creates `rule-1` (revocable, 6h) | `D5-rail-dismiss` |
-| Toast failure shown as "toast unavailable" **on the item** | **PASS** | `D5-rail-toast` |
-| Empty state **collapses**, no empty box | **PASS** — `collapsed: true`, panel `hidden` | `D5-rail-empty` |
-| No raw API paths or JSON in owner text | **PASS** | `D5-rail-no-raw` |
-| Lockdown shown as **critical** | **PASS**, and not dismissible | `D5-rail-lockdown` |
-| A breach produces an item with **no click** | **PASS** — `requiresClick: false` | `D5-rail-breach` |
-| One unreadable producer does not blind the rail | **PASS** — others still shown, the broken one named | `D5-rail-degraded` |
+| Max 3 items, severity first | **PASS** — 7 breaches → 3 shown, 4 reported as held back | `D5-rail-limit` `[node]`, `[browser]` |
+| Each item carries why + evidence | **PASS** | `D5-rail-breach` `[node]`, `[browser]` |
+| Items dismissible → governor's 2-dismiss suppression | **PASS** — dismissal 1 records, 2 creates `rule-1` (revocable, 6h) | `D5-rail-dismiss` `[browser]` |
+| Toast failure shown as "toast unavailable" **on the item** | **PASS** | `D5-rail-toast` `[node]` |
+| The rail's toast string is the adapter's own | **PASS** | `D5-rail-toast-string` `[node]` |
+| Empty state **collapses**, no empty box | **PASS** — `collapsed: true`, panel `hidden` | `D5-rail-empty` `[browser]` |
+| No raw API paths or JSON in owner text | **PASS** | `D5-rail-no-raw` `[node]`, `[browser]` |
+| Lockdown shown as **critical** | **PASS**, and not dismissible | `D5-rail-lockdown` `[node]`, `[browser]` |
+| A breach produces an item with **no click** | **PASS** — `requiresClick: false` | `D5-rail-breach` `[node]`, `[browser]` |
+| One unreadable producer does not blind the rail | **PASS** — others still shown, the broken one named | `D5-rail-degraded` `[node]` |
+| Ordering is severity, not arrival | **PASS** — critical sorts above warning | `D5-rail-severity` `[node]` |
+| Schema and collapse on an empty input | **PASS** | `D5-rail-schema` `[node]` |
+| A suppressed class hides; a **critical** one never does; a revoked rule stops suppressing | **PASS** | `D5-rail-suppress` `[node]` |
 
 **The dismissal feeds the governor, not a second ledger.** `POST /api/attention/dismiss` invokes
 `perception.dismiss_alert` **through the controller**, so the same ECP gate, the same audit record and the same
@@ -196,7 +204,14 @@ Working tree clean at the report commit; no untracked files, nothing stashed.
 ### `git log -n 8`
 
 ```
-@@LOG@@
+794e105 Stage D closure: wire the gate into the live path, build the attention rail
+51ba3dc Stage D report: state which commit CI verified, and why the report commit has no run
+fbb394c Stage D report: CI 48551085417 8/8 success on 80cfc7d, no flakes over 5 runs
+80cfc7d Stage D: deterministic language layer - registry, matcher, replies, acceptance
+dc0c427 D0: the corpus, frozen before any matcher code exists
+4f44445 Report: windows-native green on 48493142781, all three steps
+c585c39 L-124: process.kill(pid,0) terminates on Windows - the C7 job found it
+9cffc21 STAGE C: daemon, autostart, scheduler, toast, briefing - on owner waiver
 ```
 
 ### main hash

@@ -156,6 +156,19 @@ describe('Stage D - D4: APEX never fakes intelligence', () => {
   it('D4-needs-model: a model-needing request says what APEX can do NOW and names the Gateway', () => {
     const reply = needsModelReply('write me a poem about the sea');
     assert.match(reply.text, /Gateway/i, 'the reply does not name the Gateway');
+    // STAGE D CLOSURE ITEM 5: the capability must be described as NOT AVAILABLE YET.
+    //
+    // "needs the Gateway" reads as a missing dependency the owner could go and switch on. The Gateway is Stage G
+    // and does not exist, so the reply has to say the capability is absent, not merely unconfigured. Every variant
+    // is checked, not just the one this seed draws, or a rewording of the other two could slip past.
+    for (let i = 0; i < 12; i += 1) {
+      const variant = needsModelReply('write me a poem about the sea', { seed: `seed-${i}` });
+      assert.match(variant.text, /not available yet/i,
+        `a needs-model variant does not say "not available yet": ${variant.text}`);
+    }
+    // And it must not imply the capability exists today.
+    assert.doesNotMatch(reply.text, /\bneeds the Gateway\b/i,
+      'the reply still frames the Gateway as a missing setting rather than an unbuilt stage');
     // It must name real capabilities it does have. Checking for the verbs that exist in the registry rather
     // than for a magic phrase, so rewording the sentence does not silently break the promise.
     assert.match(reply.text, /sense|read|brief|playbook/i, 'the reply does not say what APEX can do now');

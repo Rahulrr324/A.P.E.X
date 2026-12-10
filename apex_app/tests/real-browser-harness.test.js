@@ -209,8 +209,15 @@ describe('T-31 browser suite wiring', () => {
     // STAGE A1 (2026-12-01): the scene walk joins the list, and joining it here is the point of this
     // assertion rather than an inconvenience of it. A spec that exists but is never wired is a red
     // test - and the reverse happened once already: t47-scene.spec.mjs was written, was NOT added to
-    // testMatch, and Playwright reported "No tests found" on CI. Sixteen specs.
-    assert.match(config, /testMatch: \['\*\*\/t31-real-browser\.spec\.mjs', '\*\*\/t32-hud-experience\.spec\.mjs', '\*\*\/t33-executive-loop\.spec\.mjs', '\*\*\/t34-mission-dag-and-briefing\.spec\.mjs', '\*\*\/t35-stepdown-handoff-doctor\.spec\.mjs', '\*\*\/t36-cold-boot-unseeded\.spec\.mjs', '\*\*\/t37-neural-council-router\.spec\.mjs', '\*\*\/t38-values-workspace-trace\.spec\.mjs', '\*\*\/t39-workshop-apply-rollback\.spec\.mjs', '\*\*\/t40-changeset-drift-command-help\.spec\.mjs', '\*\*\/t41-sandbox-test-and-evolution-bridge\.spec\.mjs', '\*\*\/t43-workstation-git-telemetry\.spec\.mjs', '\*\*\/t44-standing-orders-agenda\.spec\.mjs', '\*\*\/t45-playbooks-watchpoints-overlay\.spec\.mjs', '\*\*\/t46-experience\.spec\.mjs', '\*\*\/t47-scene\.spec\.mjs', '\*\*\/t48-identity-states\.spec\.mjs'\]/);
+    // testMatch, and Playwright reported "No tests found" on CI. Eighteen specs.
+    //
+    // This assertion is an EXACT match on the whole array, which is deliberate: a loose `includes` check would
+    // pass while a second spec was silently dropped. The cost is that every addition has to be made in two
+    // places, and that is the point - the list is a contract, not a hint.
+    //
+    // STAGE D CLOSURE: `d5-attention-rail.spec.mjs` is the eighteenth. It walks the attention rail and the
+    // command bar's clarification path in a real browser.
+    assert.match(config, /testMatch: \['\*\*\/t31-real-browser\.spec\.mjs', '\*\*\/t32-hud-experience\.spec\.mjs', '\*\*\/t33-executive-loop\.spec\.mjs', '\*\*\/t34-mission-dag-and-briefing\.spec\.mjs', '\*\*\/t35-stepdown-handoff-doctor\.spec\.mjs', '\*\*\/t36-cold-boot-unseeded\.spec\.mjs', '\*\*\/t37-neural-council-router\.spec\.mjs', '\*\*\/t38-values-workspace-trace\.spec\.mjs', '\*\*\/t39-workshop-apply-rollback\.spec\.mjs', '\*\*\/t40-changeset-drift-command-help\.spec\.mjs', '\*\*\/t41-sandbox-test-and-evolution-bridge\.spec\.mjs', '\*\*\/t43-workstation-git-telemetry\.spec\.mjs', '\*\*\/t44-standing-orders-agenda\.spec\.mjs', '\*\*\/t45-playbooks-watchpoints-overlay\.spec\.mjs', '\*\*\/t46-experience\.spec\.mjs', '\*\*\/t47-scene\.spec\.mjs', '\*\*\/t48-identity-states\.spec\.mjs', '\*\*\/d5-attention-rail\.spec\.mjs'\]/);
     assert.match(config, /testIgnore: \['\*\*\/apex-browser\.spec\.mjs'\]/);
     const spec = fs.readFileSync(path.join(appRoot, 'tests', 'e2e', 't31-real-browser.spec.mjs'), 'utf8');
     assert.match(spec, /chromium\.launch\(\{ executablePath: resolution\.executable, headless: true \}\)/);
