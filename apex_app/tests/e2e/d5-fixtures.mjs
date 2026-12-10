@@ -71,5 +71,9 @@ export async function startD5Ui({ port = 0, breaches = 1, severity = 'critical' 
     await fsp.rm(root, { recursive: true, force: true }).catch(() => {});
   };
 
-  return { app, ui, base, headers, get, post, stop, created, dataDir };
+  // `token` is returned so a browser walk can open the deck the way the owner does:
+  // `${base}/?token=...`. Without it the server serves the token-gated landing page, the DOM has no deck in it,
+  // and every selector assertion fails while the HTTP assertions pass - which is exactly what happened on CI run
+  // 48590916997, in the first D5 test, and it took reading the spec's own goto to see it.
+  return { app, ui, base, token: D5_TOKEN, headers, get, post, stop, created, dataDir };
 }

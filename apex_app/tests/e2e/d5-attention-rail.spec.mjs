@@ -94,15 +94,29 @@ test('D5-rail-breach: a fixture watchpoint breach shows an item with no click', 
     expect(first.evidence.startsWith('/api/')).toBe(true);
     expect(first.why.length).toBeGreaterThan(0);
 
-    await page.goto(`${fixture.base}/?token=${encodeURIComponent(fixture.app ? '' : '')}`, { waitUntil: 'domcontentloaded' }).catch(() => {});
-    // The deck is served with the token it was started with; the browser is driven through the real page.
-    await page.goto(fixture.base, { waitUntil: 'networkidle' }).catch(() => {});
+    // THE DECK IS TOKEN-GATED. Opening the bare origin serves the landing page, which has no deck and therefore
+    // no rail - the first version did that and every selector assertion failed while the HTTP assertions passed.
+    // The walk opens the same URL the owner uses.
+    await page.goto(`${fixture.base}/?token=${encodeURIComponent(fixture.token)}`, { waitUntil: 'domcontentloaded' });
+
+    // The rail is `hidden` in the server-rendered page - the empty state collapses - and the client reveals it
+    // only after its own read says there is something to show. So the walk waits for the panel to become visible
+    // first, then for the item, then asserts the item's own attributes. Asserting on the item before the reveal
+    // would be testing the hidden skeleton, which is not what the owner sees.
+    const panel = page.locator('#attention-panel');
+    await expect(panel).toBeVisible({ timeout: 30000 });
 
     const railRegion = page.locator('[data-attention-item]');
     // The rail renders one element per shown item, and the item carries its severity so the DOM claim and the
     // HTTP claim can be compared rather than trusted separately.
-    await expect(railRegion.first()).toHaveAttribute('data-severity', 'critical', { timeout: 15000 });
+    await expect(railRegion.first()).toBeVisible({ timeout: 30000 });
+    await expect(railRegion.first()).toHaveAttribute('data-severity', 'critical', { timeout: 30000 });
     await expect(railRegion.first()).not.toHaveAttribute('data-requires-click', 'yes');
+    // The severity WORD is shown, not only the colour: a rail legible only to a reader who can distinguish hues
+    // is not legible.
+    await expect(railRegion.first()).toContainText('CRITICAL');
+    // And the evidence is on the item, in words.
+    await expect(railRegion.first()).toContainText(/Read from .* route/i);
     run.rail = { count: rail.body.count, first: { kind: first.kind, severity: first.severity, requiresClick: first.requiresClick } };
 
     await page.screenshot({ path: path.join(reportDir, 'rail-breach.png'), fullPage: false });
@@ -199,7 +213,7 @@ test('D5-rail-empty: an empty rail collapses instead of showing an empty box', a
     expect(rail.body.collapsed).toBe(true);
 
     const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
-    await page.goto(fixture.base, { waitUntil: 'networkidle' }).catch(() => {});
+    await page.goto(`${fixture.base}/?token=${encodeURIComponent(fixture.token)}`, { waitUntil: 'domcontentloaded' });
     // The region is hidden, not merely empty: a collapsed rail must occupy no space.
     const region = page.locator('#attention-rail');
     if (await region.count() > 0) {
