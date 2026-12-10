@@ -415,3 +415,46 @@ close only when a human looks and rules. They stay in this section until then.
 **No Stage D release, and no default-route cutover, until a visual re-pass has happened and ruled on UNV-1, UNV-2
 and the overall scene feel.** The cutover retires 138 gates; it does not happen on a look nobody has verified.
 This is the owner's instruction and it is recorded here as a condition on later stages, not as a note.
+
+---
+
+## §10 · CORPUS PROVENANCE — `heldout.json` is CONTAMINATED, and only citable with that label
+
+**Recorded 2026-11-19 on the owner's instruction. The file is not edited; its status is.**
+
+| Field | Value |
+| --- | --- |
+| File | `tests/corpus/heldout.json` (61 phrases, 19 capabilities) |
+| sha256 | `a6f14768e9c7de59536131fb4186a5829b690c93b91d7d4a7c5afdf46ad18967` |
+| Frozen at | `dc0c427` — committed **before any matcher code existed** |
+| Authorship | **same-author**: written by the same author as `dev.json`, in the same session |
+| Status | **CONTAMINATED** |
+| Ledger row | **L-126** |
+
+### Why it is contaminated
+
+It was frozen correctly and it has never been edited — the D0 hash gate proves that, byte for byte. Contamination
+happened **after** the freeze, in D2: the heldout failures were **read**, and their root causes were **fixed**. Once
+a failing case has been looked at and repaired, it is no longer a test of generalization; it is a test of a fix that
+was written to satisfy it.
+
+The specific repairs made after reading heldout failures include the word-level scorer (which fixed `verify the
+workshopp`-class typos generally) and the `needs-model`/`CONFIDENCE_FLOOR` boundary. Each was a correct fix, and each
+means the phrase that prompted it can no longer be counted as evidence that the layer generalizes.
+
+### The citation rule
+
+**The 60/61 (98.4%) heldout figure may be quoted ONLY with all three labels attached:**
+
+> **"60/61 — same-author, CONTAMINATED (failures were read and their causes fixed during D2), optimistic."**
+
+Stated without those labels it overstates what was measured. It is not an independent pass rate and it is not
+evidence that the layer understands a stranger's phrasing. It remains valuable as a **regression** figure — the
+behaviour on those phrases is pinned, and it must not get worse.
+
+### What would replace it
+
+`tests/corpus/owner.txt` — the owner-supplied set, scored by `tools/score-owner-set.mjs` against answers the owner
+supplies separately, and **not tuned against once received**. Until that file exists, the honest report line is:
+
+> **owner set: NOT RECEIVED**

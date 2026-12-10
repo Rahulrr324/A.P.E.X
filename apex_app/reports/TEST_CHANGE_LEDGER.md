@@ -1637,3 +1637,80 @@ which is a **registered synonym**, not a near-miss.
 **The one heldout miss is a charter conflict, not a bug.** The corpus expects `engae lockdown` to execute an
 irreversible lockdown; the charter says typo-adjacent state-changing phrases must clarify. The charter wins, the
 corpus is **not** edited, and `D2-heldout` asserts the failure is exactly that one and for exactly that reason.
+
+### L-126 · Stage D closure: heldout contamination, the live gate wiring, and the attention rail
+
+**Changed tests: one narrowed, two added, none deleted, no assertion removed.**
+
+| Test / file | Change | Why |
+| --- | --- | --- |
+| `tests/t37-command-router.test.js` "imports no model client" | **Import allowlist widened from `['../util.js']` to `['../util.js', './understanding-gate.js']`**, and the no-network/no-model substring loop now also runs against the gate's source | The router gained the safety gate on its dispatch path. The assertion's *purpose* — no model, no network on the dispatch path — is unchanged and now covers **more** code, not less. |
+| `tests/stage-d-live-command.test.js` (**new**, 11 tests) | Added | Drives the REAL `/api/command/dispatch` endpoint over HTTP and asserts the ECP latch state, not the receipt text. |
+| `tests/stage-d-replies.test.js` `D4-needs-model` | Assertion **strengthened** (§5 wording) | A reply mentioning a model must now say "not available yet". |
+| `tests/e2e/d5-attention-rail.spec.mjs` (**new**) + `tests/e2e/d5-fixtures.mjs` | Added | The rail's browser walk. |
+| `tools/score-owner-set.mjs` (**new**) | Added | The owner-set harness. |
+
+**Nothing was deleted and no assertion was weakened.** The one edit to an existing assertion moved it from "this
+module has exactly one import" to "this module has exactly these two imports", and added a second scan of the new
+module's source for the same forbidden strings.
+
+#### 1 · heldout is CONTAMINATED — recorded, not hidden
+
+`tests/corpus/heldout.json` was frozen at `dc0c427` before any matcher code existed, and its hash still matches, so
+the **file** is untouched. The **set** is contaminated all the same: in D2 the heldout failures were read and their
+root causes fixed. A case that was looked at and repaired is no longer a measure of generalization. It is now
+labelled **same-author, CONTAMINATED, optimistic** in `CONFORMANCE.md` §10 and in the report, and its 60/61 is
+citable only with those labels. `owner.txt` is the replacement, and it has not arrived: **NOT RECEIVED**.
+
+#### 2 · the language layer was connected to nothing
+
+The Stage D report described `understand()` and `replyForIntent()`. Neither was called by the running application.
+`dispatch()` called `routeLine()` directly, so **"lockdown maybe" executed an irreversible lockdown through the live
+command bar** — the exact failure the layer was built to prevent, sitting one layer above where it was prevented.
+
+`src/cognition/understanding-gate.js` is the junction, and `dispatch()` now consults it before routing. The scope is
+deliberately narrow, and **six existing tests defined where the edge is**:
+
+* a **state-changing guess** that D3 would not clear → blocked, clarified (`lockdown maybe`, `lockdown?`, `lockdwn`);
+* a **follow-up with no referent** → blocked, answered honestly (`undo that` → "There is nothing to undo");
+* **everything else proceeds to `routeLine` exactly as before.** A first attempt blocked every line the registry did
+  not name, which also blocked `mode cinematic`, `toggle overlay`, `show playbooks` and the T-29 pipeline fallback —
+  reach **removed**, which the charter forbids outright. `T-37` caught it in six places.
+
+Tier 0 remains the floor: `lockdown`, `lockdown the sensor is compromised`, `summarise the workspace notes` and every
+other previously-routing line still route, and a normally-routed receipt is byte-identical apart from a new
+`understanding: null` field.
+
+**Verified over real HTTP, against the authoritative ECP, not against a receipt sentence:**
+
+| line | routeKind | latch before → after |
+| --- | --- | --- |
+| `lockdown maybe` | `clarify` | false → **false** |
+| `lockdown?` | `clarify` | false → **false** |
+| `lockdwn` | `clarify` | false → **false** |
+| `lockdown` | `safety` | false → **true** (unchanged behaviour) |
+
+#### 3 · the attention rail
+
+It did not exist. Two `<aside class="rail">` containers held Missions and Sentinel — layout, not attention — and the
+governor's budget is a rate limiter, not a ranking. The owner overruled the deferral and was right: every producer
+has existed since Stage C.
+
+`src/ui/attention-rail.js` ranks across **watchpoint breaches, standing-order triggers, pending approvals, the
+lockdown latch and degraded surfaces**: max 3 by severity, each with why + evidence, dismissible, empty state
+collapsed. `GET /api/attention` reads it; `POST /api/attention/dismiss` invokes `perception.dismiss_alert` **through
+the controller**, so the governor's own ECP gate, audit record and 2-dismiss suppression rule apply, and the rail
+keeps no second dismissal ledger. Measured: dismissal 1 records, dismissal 2 creates `rule-1` (revocable, 6h), the
+item disappears and the rail collapses.
+
+**The toast string is duplicated rather than imported, deliberately.** `src/daemon/toast.js` imports
+`node:child_process` to render a toast; importing it into a UI module for one constant would put a process-spawning
+module on the browser's dependency graph for a value that never changes. `D5-rail-toast-string` imports both and
+compares them, so the two cannot drift.
+
+#### 4 · one more backtick, one more scene gate
+
+Twice in this closure a backtick inside a comment broke a template literal — in `src/ui/assets.js` this time, caught
+by the T-41 scene gate as `Invalid regular expression flags` from the "UI client template literal must parse as
+JavaScript" assertion. The regex escape `/^\/api\//` was also being eaten by the template. Both were replaced with
+plain string operations. The gate exists for exactly this and it worked.

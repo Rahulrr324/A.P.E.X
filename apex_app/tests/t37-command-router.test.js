@@ -109,9 +109,21 @@ test('T-37 router: the module imports no model client and makes no network call'
     assert.equal(source.toLowerCase().includes(forbidden), false,
       `the router must not contain "${forbidden}"`);
   }
-  // Its only imports are the string helper; there is no network, model or store module in the graph.
+  // Its imports are pinned by an ALLOWLIST, so a new one has to be argued for here rather than appearing
+  // silently. Stage D closure added `./understanding-gate.js`, which is the deterministic safety gate that sits
+  // in front of `routeLine`: it imports the registry and the local intent matcher and nothing else. The
+  // forbidden-substring loop above still runs first and still covers the whole router source, so a network or
+  // model client cannot arrive through the gate either.
+  const ALLOWED = ['../util.js', './understanding-gate.js'];
   const imports = [...source.matchAll(/^import\s.*from\s+'([^']+)'/gm)].map((match) => match[1]);
-  assert.deepEqual(imports, ['../util.js'], `the router should import only the string helper, found ${imports.join(', ')}`);
+  assert.deepEqual(imports, ALLOWED, `the router may import only ${ALLOWED.join(', ')}, found ${imports.join(', ')}`);
+
+  // The gate's own source is held to the same no-network rule, because it is now on the dispatch path.
+  const gateSource = fs.readFileSync(new URL('../src/cognition/understanding-gate.js', import.meta.url), 'utf8');
+  for (const forbidden of ['ollama', 'openai', 'anthropic', 'localhost:', 'http://', 'https://', 'fetch(']) {
+    assert.equal(gateSource.toLowerCase().includes(forbidden), false,
+      `the understanding gate must not contain "${forbidden}"`);
+  }
 });
 
 // ------------------------------------------------------------------- the dispatch (live) ---

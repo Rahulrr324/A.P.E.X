@@ -19,6 +19,7 @@
 //      presentation mode is refused while the latch is engaged, because a mode is not a permission
 //      and the deck should not look calm while the system is stopped.
 import { truncate } from '../util.js';
+import { createUnderstandingGate } from './understanding-gate.js';
 
 export const ROUTER_SCHEMA = 'apex.command.router/1';
 export const RECEIPT_SCHEMA = 'apex.command.receipt/1';
@@ -144,7 +145,7 @@ function argumentOf(line, prefix) {
 
 // The receipt. It is a plain object with exactly the fields the brief named, so the UI cannot invent
 // a status the route did not report and a test can assert each one.
-function receipt({ routeKind, actionInvoked = null, route = null, targetView = null, ecpDecision = 'not_applicable', verified = false, summary, detail = null, input = null, result = null, target = null }) {
+function receipt({ routeKind, actionInvoked = null, route = null, targetView = null, ecpDecision = 'not_applicable', verified = false, summary, detail = null, input = null, result = null, target = null, understanding = null }) {
   return {
     schema: RECEIPT_SCHEMA,
     routeKind,
@@ -159,6 +160,9 @@ function receipt({ routeKind, actionInvoked = null, route = null, targetView = n
     input,
     result,
     at: new Date().toISOString(),
+    // How the line was understood, when the gate was the thing that decided. `null` on a normal route, so a
+    // receipt that routed normally is byte-identical to what it was before this stage.
+    understanding,
     // A dispatch is a routing decision, never an authorization. Stated on every receipt.
     authorizesExecution: false,
   };
@@ -217,10 +221,18 @@ function outcomeOf(step) {
 
 // The executable router. Every route that names a capability calls `controller.runAction`, which means
 // the registry authorizes it and the ECP decides it - exactly as if the owner had used the form.
-export function createCommandRouter({ controller, app = null, now = () => new Date() } = {}) {
+export function createCommandRouter({ controller, app = null, now = () => new Date(), gate = null } = {}) {
   if (!controller || typeof controller.runAction !== 'function') {
     throw new TypeError('a command router needs the controller');
   }
+
+  // STAGE D CLOSURE: the understanding gate sits IN FRONT of routeLine.
+  //
+  // Before this, `dispatch()` called `routeLine()` directly and the exact grammar is prefix-based, so
+  // "lockdown maybe" matched the `lockdown` phrase and executed an irreversible act. The gate applies the D3
+  // rule first and only lets a line through when it is safe to route. `routeLine` is still what routes it, so
+  // Tier 0 remains the floor: no line that worked before stops working, and no receipt changes shape.
+  const understanding = gate ?? createUnderstandingGate({ now: () => (now() instanceof Date ? now() : new Date(now())) });
 
   async function dispatchAction(name, input, operationId) {
     const step = await controller.runAction(name, input, 'user', operationId ?? null);
@@ -248,6 +260,40 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
   }
 
   async function dispatch(rawLine, { operationId = null } = {}) {
+    // ---- THE GATE ----
+    const inspected = understanding.inspect(rawLine);
+    if (inspected.proceed === false) {
+      // NOTHING IS EXECUTED. The receipt reports a clarification, with the numbered options the owner answers by
+      // number. `routeKind: 'clarify'` is a new kind so a client cannot mistake it for a routed command.
+      const reply = inspected.reply ?? {};
+      return receipt({
+        routeKind: 'clarify',
+        actionInvoked: null,
+        targetView: null,
+        ecpDecision: 'not_applicable',
+        verified: false,
+        summary: String(reply.text ?? 'I am not sure what you meant.').slice(0, 300),
+        detail: null,
+        input: {},
+        understanding: {
+          schema: 'apex.command.understanding/1',
+          intent: inspected.understanding?.intent ?? null,
+          capabilityId: inspected.understanding?.capabilityId ?? null,
+          proposed: inspected.understanding?.proposed ?? null,
+          confidence: inspected.understanding?.confidence ?? 0,
+          tier: inspected.understanding?.tier ?? null,
+          needsClarification: inspected.understanding?.needsClarification === true,
+          reason: inspected.understanding?.reason ?? null,
+          // The options are what makes a clarification answerable. A question with no options cannot be answered.
+          options: (reply.options ?? []).map((option) => ({
+            number: option.number, label: option.label, capabilityId: option.capabilityId ?? null,
+          })),
+          pending: reply.pending === true,
+          tone: reply.tone ?? null,
+        },
+      });
+    }
+
     const route = routeLine(rawLine);
     const id = operationId ?? `dispatch-${Math.random().toString(36).slice(2, 10)}`;
 
@@ -668,8 +714,21 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
       capability: capabilityOf('cognition.run'),
     });
 
+    // STAGE D CLOSURE: THE HELP PALETTE READS THE REGISTRY.
+    //
+    // The rows above are derived from the router's own PHRASES/PREFIXES tables, which is what the bar actually
+    // matches. These entries are the LANGUAGE LAYER's view - phrases, synonyms, risk class, evidence route and
+    // whether the capability needs a model - read from `src/language/registry.js` through the gate, so the help
+    // cannot describe a capability the matcher does not have, or omit one it does. A `needsModel` entry is shown
+    // so the owner is not left guessing why a line it recognises will not run.
+    const registry = typeof understanding?.capabilities === 'function' ? understanding.capabilities() : [];
+
     return Object.freeze({
       schema: 'apex.command.catalog/1',
+      // The same capabilities the intent layer knows, for the palette's "what can this understand" section.
+      // Read-only, like everything else here.
+      understandingSchema: understanding?.schema ?? null,
+      capabilities: registry,
       // Listed so the `mode` row's argument slot can be read without guessing at the vocabulary.
       modes: [...PRESENTATION_MODES],
       commands: rows,
@@ -694,6 +753,9 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
     schema: ROUTER_SCHEMA,
     routeLine,
     dispatch,
+    // The gate, so the help palette can read the registry and the UI can carry a pending question across a
+    // refresh without holding it in browser memory.
+    understanding,
     catalog,
     modes: () => [...PRESENTATION_MODES],
     routes: () => ({ phrases: PHRASES.length, prefixes: PREFIXES.length }),

@@ -332,6 +332,16 @@ export const UI_PAGE = `<!doctype html>
     </section>
   </section>
   <aside class="rail right" data-depth-plane="z3" aria-label="Sentinel and approvals">
+    <!-- STAGE D CLOSURE: THE ATTENTION RAIL.
+         First in the rail because it is the answer to "what needs me now", and it is the only element here that
+         RANKS across domains rather than reporting one. It is hidden on the server-rendered page: the empty state
+         collapses, so the rail must not occupy space before the first read has said there is something to show.
+         Nothing in it is a link to chase - an item states what is true, why, and where it was read from. -->
+    <section class="panel attention" id="attention-panel" hidden aria-labelledby="attention-heading">
+      <h2 id="attention-heading">Needs you</h2>
+      <p id="attention-status" class="workspace-status" role="status" aria-live="polite"></p>
+      <ul id="attention-rail" class="attention-items"></ul>
+    </section>
     <section class="panel">
       <h2>Sentinel</h2>
       <ul id="sentinel" class="work"></ul>
@@ -1794,6 +1804,35 @@ body { display: flex; flex-direction: column; min-height: 0; }
 }
 .command-bar #chat-text { min-height: 2.1rem; max-height: 4.5rem; }
 .command-bar #activity, .command-bar #dispatch-receipt { font-size: .7rem; }
+/* STAGE D CLOSURE: the numbered clarification. Buttons, because a question the owner has to retype is a
+   question that costs them more than it costs APEX. Sized to stay inside the command bar (no clipping) and
+   spaced so the numbers read as a list rather than a row of words. */
+.attention-items { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; min-width: 0; }
+.attention-item { display: grid; gap: .2rem; padding: .5rem .55rem; border-left: 3px solid var(--line, #3a4250);
+  background: color-mix(in srgb, var(--panel, #14161c) 88%, transparent); min-width: 0; overflow-wrap: anywhere; }
+/* Severity is the only colour that carries meaning here, and it is paired with a WORD in the head so the
+   rail is legible to a reader who cannot distinguish the hues. */
+.attention-item[data-severity="critical"] { border-left-color: var(--danger, #ff6b6b); }
+.attention-item[data-severity="high"] { border-left-color: var(--warn, #ffb020); }
+.attention-item[data-severity="medium"] { border-left-color: var(--accent, #78b4ff); }
+.attention-head { display: flex; gap: .4rem; align-items: baseline; margin: 0; min-width: 0; }
+.attention-severity { font-size: .6rem; letter-spacing: .08em; opacity: .85; flex: 0 0 auto; }
+.attention-title { font-weight: 600; font-size: .78rem; min-width: 0; }
+.attention-why { margin: 0; font-size: .72rem; opacity: .9; }
+.attention-toast { color: var(--warn, #ffb020); }
+.attention-dismiss { font: inherit; font-size: .65rem; justify-self: start; cursor: pointer; padding: .2rem .5rem;
+  border: 1px solid var(--line, #3a4250); border-radius: 4px; background: transparent; color: inherit; }
+.attention-dismiss:hover, .attention-dismiss:focus-visible { border-color: var(--accent, #78b4ff); }
+.attention-dismiss:focus-visible { outline: 2px solid var(--accent, #78b4ff); outline-offset: 1px; }
+.attention-dismiss[disabled] { opacity: .55; cursor: default; }
+.dispatch-options { margin: .35rem 0 0; padding-left: 1.1rem; display: grid; gap: .3rem; min-width: 0; }
+.dispatch-options li { min-width: 0; }
+.dispatch-option { font: inherit; font-size: .7rem; text-align: left; cursor: pointer; padding: .3rem .55rem;
+  border: 1px solid var(--line, #3a4250); border-radius: 4px; background: var(--panel, transparent);
+  color: inherit; max-width: 100%; overflow-wrap: anywhere; }
+.dispatch-option:hover, .dispatch-option:focus-visible { border-color: var(--accent, #78b4ff); }
+.dispatch-option:focus-visible { outline: 2px solid var(--accent, #78b4ff); outline-offset: 1px; }
+.dispatch-options-caption { margin: .2rem 0 0; opacity: .78; }
 
 /* Presentation modes: palette emphasis only. They never change authorization or state. */
 /* T-46 STEP 3: five modes, five properties each. The palette alone was not enough - a mode that only
@@ -2664,6 +2703,9 @@ ${CLIENT_CONTRACT_SOURCE}\nconst els = {
   missions: document.getElementById('missions-list'),
   taskgraph: document.getElementById('taskgraph'),
   sentinel: document.getElementById('sentinel'),
+  attentionPanel: document.getElementById('attention-panel'),
+  attentionRail: document.getElementById('attention-rail'),
+  attentionStatus: document.getElementById('attention-status'),
   approvals: document.getElementById('approvals'),
   briefings: document.getElementById('briefings'),
   briefingStatus: document.getElementById('briefing-status'),
@@ -4507,6 +4549,34 @@ function renderDispatchReceipt(receipt) {
   els.dispatchReceipt.hidden = false;
   els.dispatchReceipt.dataset.verified = receipt.verified === true ? 'yes' : 'no';
   els.dispatchReceipt.dataset.route = String(receipt.routeKind || 'unknown');
+
+  // STAGE D CLOSURE: A CLARIFICATION MUST BE ANSWERABLE IN THE UI.
+  //
+  // The gate returns numbered options when a line needs clarifying. Rendering them as text the owner has to
+  // retype would put the burden back on them, so each one is a button that submits its own number to the same
+  // dispatch endpoint the bar uses. The click path and the typed path are the same path - there is no second,
+  // unaudited way to run something.
+  const options = Array.isArray(receipt.understanding?.options) ? receipt.understanding.options : [];
+  if (options.length > 0) {
+    const list = el('ol', 'dispatch-options');
+    list.dataset.pending = receipt.understanding?.pending === true ? 'yes' : 'no';
+    for (const option of options) {
+      const item = el('li', null, null);
+      const button = el('button', 'dispatch-option', String(option.label ?? option.capabilityId ?? ''));
+      button.type = 'button';
+      button.dataset.answer = String(option.number);
+      button.title = 'Answer ' + option.number + ': ' + String(option.label ?? '');
+      button.addEventListener('click', () => { void dispatchCommand(String(option.number)); });
+      item.append(button);
+      list.append(item);
+    }
+    const caption = el('p', 'meta dispatch-options-caption',
+      options.length === 1
+        ? 'One reading. Type 1 or press it to continue - nothing has run.'
+        : 'Type ' + options.map((o) => o.number).join(' or ') + ' to choose. Nothing has run.');
+    els.dispatchReceipt.append(el('dt', null, 'Clarify'), el('dd', null, ''));
+    els.dispatchReceipt.lastChild.append(caption, list);
+  }
 }
 
 // The one place the deck submits a line. The router decides; this only reports what it decided and
@@ -4520,6 +4590,9 @@ async function dispatchCommand(line) {
   if (receipt.routeKind === 'mode' && receipt.target && receipt.ecpDecision !== 'deny') {
     applyMode(receipt.target);
   }
+  // A receipt that clarified carries a pending question; the rail may have changed too (an approval refused, a
+  // latch engaged), so it is re-read rather than assumed.
+  void refreshAttention();
   if (receipt.targetView) setView(receipt.targetView);
   // T-44 Packages 1 and 2: a receipt may name the panel inside the view it wants looked at. The view
   // switch is what paints the screen; this is what puts the owner in front of the thing the command was
@@ -8001,6 +8074,9 @@ async function refresh() {
   // T-45 Package 3: the playbooks and the watchpoints, and the strip that quotes both.
   void refreshPlaybooks();
   void refreshWatchpoints();
+  // STAGE D CLOSURE: the attention rail reads several producers, so it is refreshed after them rather than
+  // before - a rail built from a half-loaded page would report a quiet machine that was merely unread.
+  void refreshAttention();
   renderPerception(perceptionResult);
   // T-33 Step 3: the graph and the perception reading the Workshop stages a sheet from.
   state.perception = perceptionResult.ok === true ? perceptionResult.value : null;
@@ -8956,6 +9032,131 @@ function renderWatchpoints(view) {
 
     item.append(head, row, buttons);
     els.watchpointsList.append(item);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// STAGE D CLOSURE: THE ATTENTION RAIL.
+//
+// It renders what the attention route already decided - it does not rank anything itself. The ranking lives on the
+// server so the HTTP view and the screen cannot disagree, and so a test can assert the rail without a browser.
+//
+// Two rules that are structural rather than cosmetic:
+//   * THE EMPTY STATE COLLAPSES. When there is nothing, the panel is hidden. An empty box labelled "Needs you"
+//     is a lie about the state of the machine, and it is exactly the furniture this stage was told to avoid.
+//   * AN ITEM IS A STATEMENT, NOT A LINK. It names what is true, why, and the route it was read from. Nothing is
+//     clickable except the dismissal, because a rail that makes the owner click to find out whether they need to
+//     care has not done the ranking for them.
+// ---------------------------------------------------------------------------------------------
+const ATTENTION_SEVERITY_LABEL = Object.freeze({
+  critical: 'CRITICAL', high: 'HIGH', medium: 'MEDIUM', low: 'LOW',
+});
+
+function renderAttention(view) {
+  if (!els.attentionPanel || !els.attentionRail) return;
+  const items = Array.isArray(view?.items) ? view.items : [];
+  els.attentionRail.replaceChildren();
+
+  // THE COLLAPSE. No items means no panel: not a heading, not a placeholder, not whitespace.
+  if (view?.collapsed === true || items.length === 0) {
+    els.attentionPanel.hidden = true;
+    els.attentionRail.replaceChildren();
+    if (els.attentionStatus) els.attentionStatus.textContent = '';
+    return;
+  }
+
+  els.attentionPanel.hidden = false;
+  if (els.attentionStatus) {
+    const hidden = Number(view?.hiddenByLimit ?? 0);
+    els.attentionStatus.textContent = hidden > 0
+      ? 'Showing ' + items.length + ' of ' + (items.length + hidden) + '.'
+      : '';
+  }
+
+  for (const item of items) {
+    const li = el('li', 'attention-item');
+    li.dataset.attentionItem = '';
+    li.dataset.severity = String(item.severity ?? 'medium');
+    li.dataset.kind = String(item.kind ?? '');
+    li.dataset.position = String(item.position ?? '');
+    // A statement, never a click target. The attribute exists so a test can assert the absence.
+    li.dataset.requiresClick = item.requiresClick === true ? 'yes' : 'no';
+
+    const head = el('p', 'attention-head');
+    head.append(el('span', 'attention-severity', ATTENTION_SEVERITY_LABEL[item.severity] ?? String(item.severity).toUpperCase()));
+    head.append(el('span', 'attention-title', String(item.title ?? '')));
+    li.append(head);
+
+    li.append(el('p', 'attention-why', String(item.why ?? '')));
+
+    // The measurement, when there is one. "12 sockets against a limit of 0" is actionable; "breached" is not.
+    if (item.measured !== null && item.measured !== undefined) {
+      const unit = item.unit ? ' ' + String(item.unit) : '';
+      const limit = item.threshold !== null && item.threshold !== undefined ? ' (limit ' + item.threshold + unit + ')' : '';
+      li.append(el('p', 'meta attention-measure', 'Measured ' + String(item.measured) + unit + limit));
+    }
+
+    // The evidence route, shown as the surface it names rather than as a raw path.
+    const evidence = el('p', 'meta attention-evidence');
+    // A plain string operation, not a regex: this code lives inside a template literal, and a regex escape
+    // sequence is eaten by the template before the browser ever sees it (the scene gate "the UI client template
+    // literal must parse as JavaScript" is what caught that, as "Invalid regular expression flags").
+    const rawEvidence = String(item.evidence ?? '');
+    const namedSurface = rawEvidence.startsWith('/api/') ? rawEvidence.slice(5) : rawEvidence;
+    evidence.textContent = 'Read from ' + (namedSurface || 'an unnamed') + ' route';
+    li.append(evidence);
+
+    // ITEM 4: a toast that could not be displayed is STATED ON THE ITEM. Hiding it would let a broken desktop
+    // notification look like a quiet day.
+    if (item.toast === 'toast unavailable') {
+      li.append(el('p', 'meta attention-toast', 'Toast unavailable: this notice could not be shown on the desktop.'));
+    }
+
+    if (item.dismissible === true && item.alertClass) {
+      const dismiss = el('button', 'attention-dismiss', 'Dismiss');
+      dismiss.type = 'button';
+      dismiss.dataset.dismissClass = String(item.alertClass);
+      dismiss.title = 'Dismiss this class of notice. The second dismissal suppresses it for six hours.';
+      li.append(dismiss);
+    }
+
+    els.attentionRail.append(li);
+  }
+
+  for (const button of els.attentionRail.querySelectorAll('.attention-dismiss')) {
+    button.addEventListener('click', () => { void dismissAttentionItem(button.dataset.dismissClass, button); });
+  }
+}
+
+async function dismissAttentionItem(alertClass, button) {
+  if (!alertClass) return;
+  button.disabled = true;
+  try {
+    const result = await api('/api/attention/dismiss', { method: 'POST', body: { alertClass } });
+    const rule = result?.result?.rule ?? null;
+    if (els.attentionStatus) {
+      els.attentionStatus.textContent = rule
+        ? 'Dismissed twice: this class is now suppressed until it expires, and the rule can be revoked in Sentinel.'
+        : 'Dismissal recorded. A second dismissal suppresses this class.';
+    }
+  } catch (error) {
+    button.disabled = false;
+    if (els.attentionStatus) els.attentionStatus.textContent = 'The dismissal was not recorded: ' + String(error?.message || error);
+    return;
+  }
+  await refreshAttention();
+}
+
+async function refreshAttention() {
+  if (!els.attentionPanel) return;
+  try {
+    const view = await api('/api/attention');
+    renderAttention(view);
+  } catch (error) {
+    // A rail that cannot be read says so rather than vanishing, because "I could not tell" and "nothing needs
+    // you" are different answers about the owner's machine.
+    els.attentionPanel.hidden = false;
+    if (els.attentionStatus) els.attentionStatus.textContent = 'The attention rail could not be read: ' + String(error?.message || error);
   }
 }
 

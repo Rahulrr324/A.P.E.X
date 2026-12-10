@@ -41,6 +41,8 @@ export const REPLY_TYPE = Object.freeze({
   REFUSED: 'refused',
   NEEDS_MODEL: 'needs-model',
   NOT_HERE: 'not-here',
+  NOTHING_TO_UNDO: 'nothing-to-undo',
+  NOTHING_TO_REPEAT: 'nothing-to-repeat',
   ALERT: 'alert',
   ERROR: 'error',
   DEGRADED: 'degraded',
@@ -100,16 +102,34 @@ export const TEMPLATES = Object.freeze({
     { id: 'rf-2', text: 'Refused. {reason}', tone: TONE.NEUTRAL, needs: ['reason'] },
     { id: 'rf-3', text: 'Not doing that. {reason}', tone: TONE.NEUTRAL, needs: ['reason'] },
   ],
+  // A FOLLOW-UP WITH NO REFERENT. "undo that" when nothing has run is not a line APEX failed to parse - it is a
+  // request with nothing behind it, and saying "nothing in the registry matches that" would send the owner looking
+  // for a synonym when the answer is that there is nothing to undo. These are the honest replies.
+  [REPLY_TYPE.NOTHING_TO_UNDO]: [
+    { id: 'nu-1', text: 'There is nothing to undo. {reason}', tone: TONE.NEUTRAL, needs: ['reason'] },
+    { id: 'nu-2', text: 'Nothing to undo. {reason}', tone: TONE.NEUTRAL, needs: ['reason'] },
+    { id: 'nu-3', text: 'I have nothing to take back. {reason}', tone: TONE.NEUTRAL, needs: ['reason'] },
+  ],
+  [REPLY_TYPE.NOTHING_TO_REPEAT]: [
+    { id: 'nr-1', text: 'There is nothing to repeat yet. {reason}', tone: TONE.NEUTRAL, needs: ['reason'] },
+    { id: 'nr-2', text: 'Nothing has run, so there is nothing to do again. {reason}', tone: TONE.NEUTRAL, needs: ['reason'] },
+    { id: 'nr-3', text: 'I have no previous operation to repeat. {reason}', tone: TONE.NEUTRAL, needs: ['reason'] },
+  ],
   [REPLY_TYPE.NOT_HERE]: [
     { id: 'nh-1', text: 'That is not something I can run yet. {reason}', tone: TONE.NEUTRAL, needs: ['reason'] },
     { id: 'nh-2', text: 'Nothing in the registry matches that closely. {reason}', tone: TONE.NEUTRAL, needs: ['reason'] },
     { id: 'nh-3', text: 'I would be guessing, so I will not. {reason}', tone: TONE.NEUTRAL, needs: ['reason'] },
   ],
+  // ITEM 5 (STAGE D CLOSURE): A REPLY THAT MENTIONS A MODEL MUST SAY THE CAPABILITY IS "NOT AVAILABLE YET".
+  //
+  // The Gateway is Stage G; it does not exist. The earlier wording said "needs the Gateway", which reads as a
+  // missing dependency the owner could go and switch on. It is not built yet, and a reply that implies otherwise
+  // is the same class of dishonesty as claiming work that did not happen. Each template states the absence in
+  // those words, names what APEX CAN do now, and never suggests the capability is one setting away.
   [REPLY_TYPE.NEEDS_MODEL]: [
-    // NO WIT HERE. This reply is the one that admits a limit; a joke in it reads as evasion.
-    { id: 'nm-1', text: 'That needs a model, and I do not have one connected. Right now I can sense the host, read the repository, brief you and run the playbooks. Connect the Gateway and I will be able to do this.', tone: TONE.NEUTRAL },
-    { id: 'nm-2', text: 'I cannot do that without a model. What I can do now: workspace and host readings, git status and diffs, the briefing, and the playbooks. This one needs the Gateway.', tone: TONE.NEUTRAL },
-    { id: 'nm-3', text: 'This one is beyond me as built: it needs the Gateway. What I can do without it is sense, read, brief and run playbooks.', tone: TONE.NEUTRAL },
+    { id: 'nm-1', text: 'That capability is not available yet: it needs a model, and the Gateway that would provide one is a later stage and is not built. What works now is sensing the host, reading the repository, the briefing, and the playbooks.', tone: TONE.NEUTRAL },
+    { id: 'nm-2', text: 'Not available yet. I have no model connected and the Gateway is not built, so this one has to wait for Stage G. Today I can sense, read, brief and run playbooks.', tone: TONE.NEUTRAL },
+    { id: 'nm-3', text: 'I cannot do that, and it is not a setting: the model capability is not available yet because the Gateway has not been built. What I can do without it is sense, read, brief and run playbooks.', tone: TONE.NEUTRAL },
   ],
   [REPLY_TYPE.ALERT]: [
     { id: 'al-1', text: 'Alert: {summary}', tone: TONE.ALERT, needs: ['summary'] },
@@ -281,6 +301,17 @@ export function replyForIntent(intent, data = {}, options = {}) {
 
   if (intent?.intent === 'needs-model') {
     return needsModelReply(intent.utterance, { seed: options.seed ?? null });
+  }
+
+  // A FOLLOW-UP IS ANSWERED AS A FOLLOW-UP. Checked before the generic "no capability" branch, because "undo
+  // that" with nothing recorded is not an unknown command - it is a known command with nothing to act on, and
+  // those are different sentences to the owner.
+  if (intent?.intent === 'follow-up' && (intent?.capabilityId === null || intent?.capabilityId === undefined)) {
+    const undo = /\bundo\b/i.test(String(intent?.utterance ?? '')) || intent?.resolvedFrom?.kind === 'undo';
+    return generateReply(undo ? REPLY_TYPE.NOTHING_TO_UNDO : REPLY_TYPE.NOTHING_TO_REPEAT, {
+      reason: intent?.reason ?? 'nothing has run in this conversation',
+      evidence: null,
+    }, { seed: options.seed ?? null });
   }
 
   if (intent?.capabilityId === null || intent?.capabilityId === undefined) {

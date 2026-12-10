@@ -23,6 +23,7 @@ import { Outcome } from '../outcomes.js';
 import { evolutionBoundaries } from '../evolution/lab.js';
 import { IMMUTABLE_BOUNDARY_CODE, governanceBoundaryPolicy } from '../evolution/governance-boundary.js';
 import { hudStatus } from './hud.js';
+import { ATTENTION_SCHEMA, buildAttentionRail } from './attention-rail.js';
 import { readWorkspaceGit, defaultGitRunner } from '../perception/host-workspace-sensor.js';
 import { createDoctor } from '../system/doctor.js';
 // STAGE A1 (2026-12-01): the new scene, served at /scene behind staged replacement.
@@ -4147,6 +4148,80 @@ export function createUiServer({
     // The four writes go through the engine, which refuses bad metrics and thresholds with a named 400,
     // an unknown id with 404, and every one of them with 423 while Lockdown is engaged. The evaluation is
     // a write because it records the readings it took.
+    // =============================================================================================
+    // STAGE D CLOSURE - THE ATTENTION RAIL.
+    //
+    // Reads the producers that already exist (watchpoint breaches, standing-order triggers, pending approvals,
+    // the lockdown latch, degraded surfaces) and ranks them: max 3, severity first. It writes nothing.
+    //
+    // The dismissal route is the write, and it feeds the GOVERNOR'S OWN suppression - `perception.dismiss_alert`
+    // is invoked through the controller so the same ECP gate, the same audit record and the same 2-dismiss rule
+    // apply as if the owner had dismissed from the Sentinel panel. The rail does not keep its own dismissal
+    // ledger, because a second ledger is a second truth.
+    // =============================================================================================
+    if (method === 'GET' && url.pathname === '/api/attention') {
+      try {
+        const perception = app.perception && typeof app.perception.state === 'function'
+          ? (() => { try { return app.perception.state({ limit: 1 }); } catch { return null; } })()
+          : null;
+        const situation = typeof app.situation?.state === 'function'
+          ? (() => { try { return app.situation.state({ limit: 1 }); } catch { return null; } })()
+          : null;
+        const view = buildAttentionRail({
+          watchpoints: app.watchpoints ?? null,
+          standingOrders: app.standingOrders ?? null,
+          situational: situation,
+          ecp: app.ecp ?? null,
+          // The toast transport reports its own availability; a build without the daemon has none.
+          toastAvailable: app.toast?.available === true,
+          dismissals: Array.isArray(perception?.governor?.rules) ? perception.governor.rules : [],
+        });
+        sendJson(res, 200, view);
+      } catch (err) {
+        // A rail that throws is a rail that shows nothing. It reports itself as degraded instead, because "I
+        // could not tell" and "nothing needs you" are different answers.
+        sendJson(res, 200, {
+          schema: ATTENTION_SCHEMA, collapsed: false, count: 1, totalBeforeLimit: 1, hiddenByLimit: 0,
+          suppressed: 0, maxItems: 3, degradedSurfaces: ['the attention rail'],
+          toastAvailable: false,
+          items: [{
+            position: 1, kind: 'degraded', severity: 'medium', title: 'The attention rail could not be built',
+            why: 'Some producer could not be read.', measured: null, threshold: null, metric: null, unit: null,
+            evidence: '/api/attention', capabilityId: null, dismissible: false, alertClass: 'degraded_surface',
+            toast: 'toast unavailable', requiresClick: false,
+          }],
+          error: err.message,
+        });
+      }
+      return;
+    }
+
+    if (method === 'POST' && url.pathname === '/api/attention/dismiss') {
+      const body = await readJson(req, UI_LIMITS.maxBodyBytes);
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+        sendJson(res, 400, { error: 'the body must be a JSON object' });
+        return;
+      }
+      const extra = Object.keys(body).filter((key) => key !== 'alertClass');
+      if (extra.length) { sendJson(res, 400, { error: `unknown field: ${extra[0]}` }); return; }
+      if (typeof body.alertClass !== 'string' || body.alertClass.trim().length === 0) {
+        sendJson(res, 400, { error: 'alertClass is required' });
+        return;
+      }
+      try {
+        // Through the controller, so the ECP gate and the audit record are the ones every other write uses.
+        const step = await app.controller.runAction(
+          'perception.dismiss_alert', { alertClass: body.alertClass.trim() }, 'user',
+          `attention-dismiss-${randomUUID()}`,
+        );
+        sendJson(res, 200, { ok: true, alertClass: body.alertClass.trim(), result: step?.result?.data ?? null });
+        broadcast('attention', { dismissed: body.alertClass.trim() });
+      } catch (err) {
+        sendJson(res, err.status ?? 400, { error: err.message });
+      }
+      return;
+    }
+
     if (method === 'GET' && url.pathname === '/api/watchpoints') {
       try {
         const engine = app.watchpoints;
