@@ -231,7 +231,36 @@ Both are asserted by the scene gates; the T-41 gate caught a real error in this 
 
 ### `npm test` totals
 
-@@TESTTOTALS@@
+```
+# tests 4838
+# suites 745
+# pass 4836
+# fail 0
+# cancelled 0
+# skipped 2
+# todo 0
+EXIT=0
+```
+
+**4838 tests, 4836 pass, 0 fail, 2 skipped.** The 2 skips are the pre-existing ones. Delta from the Stage D report
+(4817 → 4838) = **+21**: 11 live-command, 10 attention-rail. The browser walk skips here because this machine has no
+browser binary; it runs on CI.
+
+Local totals for the pieces, run individually because a browser walk and a 25-minute suite do not belong in one
+command:
+
+| Suite | Result |
+|---|---|
+| Full `npm test` | **4838 / 4836 / 0 fail / 2 skipped, exit 0** |
+| Scene gates (`stage-a-scene-gates`) | **155/155** |
+| Batch F spawn gate | **13/13** |
+| Scene collected (`stage-a-scene-collected`) | **14/14** |
+| T-37 command router | **18/18** |
+| Stage D replies | **22/22** |
+| Stage D acceptance | **20/20** |
+| D5 live command | **11/11** |
+| D5 attention rail | **10/10** |
+| Real-browser harness wiring | **10/10** |
 
 ### Tests deleted / assertions removed
 
@@ -242,7 +271,9 @@ Both are asserted by the scene gates; the T-41 gate caught a real error in this 
 | `tests/t37-command-router.test.js` | import allowlist widened **and** the no-network scan extended to cover the new module | L-126 |
 | `tests/stage-d-live-command.test.js` | **new**, 11 | L-126 |
 | `tests/stage-d-attention-rail.test.js` | **new**, 10 | L-126 |
-| `tests/stage-d-replies.test.js` | `D4-needs-model` **strengthened** | L-126 |
+| `tests/stage-d-replies.test.js` | `D4-needs-model` **strengthened** — every variant must say "not available yet"; the old "needs the Gateway" framing is rejected | L-126 |
+| `tests/real-browser-harness.test.js` | exact `testMatch` list **updated to 18 specs** | L-126 |
+| `playwright.config.mjs` | `testMatch` gained the new spec | L-126 |
 | `tests/e2e/d5-attention-rail.spec.mjs`, `d5-fixtures.mjs` | **new** | L-126 |
 | `tools/score-owner-set.mjs` | **new** | L-126 |
 

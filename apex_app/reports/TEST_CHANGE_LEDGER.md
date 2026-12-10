@@ -1646,7 +1646,10 @@ corpus is **not** edited, and `D2-heldout` asserts the failure is exactly that o
 | --- | --- | --- |
 | `tests/t37-command-router.test.js` "imports no model client" | **Import allowlist widened from `['../util.js']` to `['../util.js', './understanding-gate.js']`**, and the no-network/no-model substring loop now also runs against the gate's source | The router gained the safety gate on its dispatch path. The assertion's *purpose* — no model, no network on the dispatch path — is unchanged and now covers **more** code, not less. |
 | `tests/stage-d-live-command.test.js` (**new**, 11 tests) | Added | Drives the REAL `/api/command/dispatch` endpoint over HTTP and asserts the ECP latch state, not the receipt text. |
-| `tests/stage-d-replies.test.js` `D4-needs-model` | Assertion **strengthened** (§5 wording) | A reply mentioning a model must now say "not available yet". |
+| `tests/stage-d-replies.test.js` `D4-needs-model` | Assertion **strengthened** (§5 wording) | A reply mentioning a model must now say "not available yet" across **every** variant, and must not use the old "needs the Gateway" framing. |
+| `tests/real-browser-harness.test.js` testMatch assertion | Exact-list assertion **updated to 18 specs** | The list is a contract: a spec that exists but is never wired is a suite that silently measures nothing. |
+| `tests/stage-a-scene-collected.test.js` — no change needed | **passed unmodified** after `playwright.config.mjs` gained the spec | A1 caught the unregistered spec first, which is what it is for. |
+| `playwright.config.mjs` | `testMatch` gained `**/d5-attention-rail.spec.mjs` | Same reason. |
 | `tests/e2e/d5-attention-rail.spec.mjs` (**new**) + `tests/e2e/d5-fixtures.mjs` | Added | The rail's browser walk. |
 | `tools/score-owner-set.mjs` (**new**) | Added | The owner-set harness. |
 
