@@ -30,6 +30,7 @@
 | **Local suite** | **4817 tests / 4815 pass / 0 fail / 2 skipped** | — |
 | **Scene gates** | **155/155** — zero regression | — |
 | **Batch F spawn gate** | **pass** — no new `src/` file imports `node:child_process` | — |
+| **CI run `48551085417` @ `80cfc7d`** | **8/8 jobs success** | — |
 
 **"Same-author, optimistic" is load-bearing, not a courtesy.** The dev set was written first and the heldout set
 second, by the same author, in the same session. 98.4% measures *internal consistency*, not generalization to a
@@ -226,6 +227,30 @@ false *"Done: Add a commitment."* for a reminder nothing had created.
 **Provenance.** Every number above was produced on this branch. Test ids were read out of the test files with
 `grep` before being written into this report — 20 ids in `stage-d-acceptance.test.js`, 22 in
 `stage-d-replies.test.js`, all 42 verified present.
+
+---
+
+## CI — CONFIRMED
+
+**Run `48551085417` @ `80cfc7d`, branch `arena/c4691a2f-a-p-e-x`: 8/8 jobs success.**
+
+| Job | Result |
+|---|---|
+| Node.js test suite | ✅ success — full suite, source/gate check, and real-browser verification (system Edge/Chromium, headless) |
+| Windows native adapters (toast, autostart, daemon) | ✅ success |
+| Flake hunt · run 1 of 5 | ✅ success |
+| Flake hunt · run 2 of 5 | ✅ success |
+| Flake hunt · run 3 of 5 | ✅ success |
+| Flake hunt · run 4 of 5 | ✅ success |
+| Flake hunt · run 5 of 5 | ✅ success |
+| Flake table | ✅ success |
+
+**No flakes.** Five independent full-suite runs on the same commit, all green, so none of the 42 new tests is
+intermittent — which matters here because `D2-latency` is a timing assertion and `D4-seeded` depends on
+determinism. Job-level conclusions were read from `gh api …/jobs`, not from the run's top-level `conclusion`,
+because `continue-on-error: true` can mask a failure there.
+
+The previous run on this branch (`48495249406` @ `4f44445`) was also 8/8; Stage D added no regression to it.
 
 ---
 
