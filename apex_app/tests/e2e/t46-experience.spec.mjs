@@ -866,7 +866,15 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     // During the deliberate outage the browser MUST log a resource failure; that is the outage being observed.
     // Only resource-load failures are excused. A JS error, or a CSP violation, is never excused - the pattern is
     // exactly the network-failure wording and nothing wider.
-    const isResourceFailure = /^Failed to load resource: net::ERR_(CONNECTION_REFUSED|CONNECTION_RESET|EMPTY_RESPONSE)/.test(text);
+    // STAGE D CLOSURE, 2026-12-10: the THIRD shape of the same failure.
+    //
+    // CI run 48594866497, flake hunt 5 of 5, failed this walk with
+    // `console errors: Failed to load resource: net::ERR_SOCKET_NOT_CONNECTED`. That is the walk's own outage
+    // again: it stops the server, and a request that was open when the socket went away surfaces under this
+    // wording rather than CONNECTION_RESET. L-100 closed the requestfailed door; the next pass closed the
+    // CONNECTION_REFUSED/CONNECTION_RESET doors; this closes the third. It is still exactly the network-failure
+    // wording and nothing wider - a JS error or a CSP violation is never excused.
+    const isResourceFailure = /^Failed to load resource: net::ERR_(CONNECTION_REFUSED|CONNECTION_RESET|EMPTY_RESPONSE|SOCKET_NOT_CONNECTED)/.test(text);
     if (serverDownAt !== null && serverUpAt === null && isResourceFailure) {
       consoleErrorsDuringOutage.push({ text, url: message.location()?.url ?? null });
       return;

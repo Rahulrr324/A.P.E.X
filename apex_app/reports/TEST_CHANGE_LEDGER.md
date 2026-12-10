@@ -1650,6 +1650,7 @@ corpus is **not** edited, and `D2-heldout` asserts the failure is exactly that o
 | `tests/real-browser-harness.test.js` testMatch assertion | Exact-list assertion **updated to 18 specs** | The list is a contract: a spec that exists but is never wired is a suite that silently measures nothing. |
 | `tests/stage-a-scene-collected.test.js` — no change needed | **passed unmodified** after `playwright.config.mjs` gained the spec | A1 caught the unregistered spec first, which is what it is for. |
 | `playwright.config.mjs` | `testMatch` gained `**/d5-attention-rail.spec.mjs` | Same reason. |
+| `tests/e2e/t46-experience.spec.mjs` | The outage-window console filter gained **`ERR_SOCKET_NOT_CONNECTED`** | The **third** shape of one failure. `L-100` closed the `requestfailed` door; the next pass closed `CONNECTION_REFUSED` and `CONNECTION_RESET`; run `48594866497` flake hunt 5 failed on `SOCKET_NOT_CONNECTED`, which is the walk's own deliberate outage surfacing under another wording. The pattern is still exactly the network-failure wording - a JS error or CSP violation is never excused. |
 | `tests/e2e/d5-attention-rail.spec.mjs` (**new**) + `tests/e2e/d5-fixtures.mjs` | Added | The rail's browser walk. |
 | `tools/score-owner-set.mjs` (**new**) | Added | The owner-set harness. |
 
