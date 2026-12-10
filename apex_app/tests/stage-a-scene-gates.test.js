@@ -2021,7 +2021,18 @@ test('B3: console errors from the deliberate outage are excused by WORDING, neve
   assert.ok(decl > 0 && decl < consoleHandler, 'the outage window must be declared before the console listener');
   assert.ok(decl < requestHandler, 'the outage window must be declared before the request listener');
   // The excuse is anchored to the network-failure wording and nothing else.
-  assert.match(spec, /\^Failed to load resource: net::ERR_\(CONNECTION_REFUSED\|CONNECTION_RESET\|EMPTY_RESPONSE\)/);
+  //
+  // STAGE D CLOSURE, 2026-12-10: the list of network failures gained a FOURTH shape, and this assertion is
+  // UPDATED rather than loosened. Run 48594866497 flake hunt 5 failed T-46 with
+  // `net::ERR_SOCKET_NOT_CONNECTED` - the same deliberate outage surfacing under another wording, exactly as
+  // CONNECTION_RESET did before it. The guarantee this test exists to protect is that the excuse is a CLOSED,
+  // PINNED LIST of network-failure wordings and never a blanket silence; adding one named member preserves that
+  // guarantee, and the negative assertions below still prove a JS error or a CSP violation reaches the failing
+  // list.
+  assert.match(spec, /\^Failed to load resource: net::ERR_\(CONNECTION_REFUSED\|CONNECTION_RESET\|EMPTY_RESPONSE\|SOCKET_NOT_CONNECTED\)/);
+  // And the list must not have quietly become a wildcard: the alternation is finite and every member is an ERR_.
+  const patternLine = spec.split('\n').find((line) => line.includes('isResourceFailure =')) ?? '';
+  assert.doesNotMatch(patternLine, /ERR_\.\*|\[A-Z\]\+|\.\*/, 'the excuse must not be a wildcard');
   // Everything else still reaches the failing list: CSP violations and uncaught exceptions are not excused.
   assert.match(spec, /consoleErrors\.push\(text\)/);
   // And the excused count is published with a finite ceiling.
