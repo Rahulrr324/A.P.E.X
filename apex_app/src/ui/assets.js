@@ -4592,7 +4592,13 @@ async function dispatchCommand(line) {
   }
   // A receipt that clarified carries a pending question; the rail may have changed too (an approval refused, a
   // latch engaged), so it is re-read rather than assumed.
-  void refreshAttention();
+  //
+  // DEBOUNCED, and this is not premature optimisation. The first version fired an unconditional read on every
+  // dispatch. On the CI runner that coincided with T-39's apply walk exceeding its 3-minute budget while the
+  // browser was mid-assertion, and T-39 had passed on the four preceding runs. The read costs ~6 ms server-side,
+  // but it is another request racing a page that is already busy, and no rail needs updating more than once a
+  // second. A trailing debounce keeps the rail current and stops it competing with the thing being measured.
+  scheduleAttentionRefresh();
   if (receipt.targetView) setView(receipt.targetView);
   // T-44 Packages 1 and 2: a receipt may name the panel inside the view it wants looked at. The view
   // switch is what paints the screen; this is what puts the owner in front of the thing the command was
@@ -9145,6 +9151,18 @@ async function dismissAttentionItem(alertClass, button) {
     return;
   }
   await refreshAttention();
+}
+
+let attentionRefreshTimer = null;
+
+// At most one refresh per second, and always the LAST one requested: a burst of dispatches produces one read
+// rather than one read each.
+function scheduleAttentionRefresh() {
+  if (attentionRefreshTimer !== null) return;
+  attentionRefreshTimer = setTimeout(() => {
+    attentionRefreshTimer = null;
+    void refreshAttention();
+  }, 1000);
 }
 
 async function refreshAttention() {
