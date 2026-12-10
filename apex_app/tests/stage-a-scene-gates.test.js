@@ -26,6 +26,7 @@ import {
 } from '../src/ui/layout-gates.js';
 import {
   RING_LAYERS,
+  DEPTH_CURVE,
   STATE_WORDS,
   stateWordFor,
   TICK_COUNT,
@@ -2355,4 +2356,91 @@ test('T-41: no continuation writes a candidate captured before its own await', (
   }
   // The helper itself must fall back rather than return undefined for a vanished candidate.
   assert.match(client, /function liveCandidate\(candidateId, fallback\) \{\s*return wsState\.candidates\.find\(\(c\) => c\.candidateId === candidateId\) \?\? fallback \?\? null;/);
+});
+
+test('A-REV 5: ring depth is monotonic with radius, and every layer carries one', () => {
+  // STAGE A-REV ITEM 5. The Core used to be five flat rings: opacity was hand-picked per layer (.9, .75,
+  // .55) and nothing tied it to position, so "depth" was three constants that happened to descend. Depth is
+  // now a declared property and everything visual is derived from it.
+  //
+  // This gate pins the two facts that make the lens legible:
+  //   1. depth increases strictly as radius decreases - the widest ring is nearest the eye;
+  //   2. no two layers share a depth, so no two rings render at the same distance.
+  const byDepth = [...RING_LAYERS].sort((a, b) => a.depth - b.depth);
+  assert.deepEqual(byDepth.map((r) => r.depth), [0, 1, 2, 3, 4], 'depths must be exactly 0..4, no gaps or ties');
+  for (let i = 1; i < byDepth.length; i += 1) {
+    assert.ok(byDepth[i].r < byDepth[i - 1].r,
+      `depth ${byDepth[i].depth} (r=${byDepth[i].r}) must be smaller than depth ${byDepth[i - 1].depth} `
+      + `(r=${byDepth[i - 1].r}): a deeper ring is a tighter ring, or the lens is inverted`);
+  }
+  // Depth is carried into the DOM, so a stylesheet (or a test) can address a ring by its distance rather
+  // than by its hand-written id. `data-depth` is an ATTRIBUTE: no inline style, so no CSP exposure.
+  const page = scenePageWith();
+  assert.equal((page.match(/class="ring-layer" data-layer="[a-z-]+" data-speed="[-0-9.]+" data-depth="\d"/g) ?? []).length,
+    RING_LAYERS.length, 'every ring layer must carry data-depth');
+  assert.equal((page.match(/class="core-ring [a-z-]+ depth-\d"/g) ?? []).length, RING_LAYERS.length,
+    'every ring circle must carry its depth class');
+});
+
+test('A-REV 5: the stylesheet agrees with DEPTH_CURVE, so the curve is one number and not two guesses', () => {
+  // The failure this prevents: someone edits DEPTH_CURVE, the CSS keeps the old constants, and the gate
+  // suite stays green while the screen shows a different lens than the code claims.
+  for (const step of DEPTH_CURVE) {
+    const rule = new RegExp(`\\.core-ring\\.depth-${step.depth} \\{ opacity: ${step.opacity}; stroke-width: ${step.strokeWidth}; \\}`);
+    assert.match(SCENE_CSS, rule,
+      `the stylesheet must state depth-${step.depth} exactly as DEPTH_CURVE does `
+      + `(opacity ${step.opacity}, stroke-width ${step.strokeWidth})`);
+  }
+  // And the curve must actually descend. A flat curve is the defect item 5 named.
+  const opacities = DEPTH_CURVE.map((s) => s.opacity);
+  for (let i = 1; i < opacities.length; i += 1) {
+    assert.ok(opacities[i] < opacities[i - 1], 'each step back must be dimmer than the one before it');
+  }
+  const widths = DEPTH_CURVE.map((s) => s.strokeWidth);
+  for (let i = 1; i < widths.length; i += 1) {
+    assert.ok(widths[i] < widths[i - 1], 'each step back must be thinner than the one before it');
+  }
+});
+
+test('A-REV 5: the bloom exists, is clipped inside the Core, and is not animated', () => {
+  // The bloom is a blurred copy of the rings painted UNDER them. Three properties matter and each has a
+  // reason:
+  //   - CLIPPED to a circle of r=50: a halo that escapes the Core's disc would paint outside the element
+  //     box, and no box gate in this suite could see it. Paint that can leave its own box is not measured
+  //     by anything here, so it is not allowed to exist.
+  //   - Painted BEFORE the ring layers in document order, so a ring's stroke stays crisp on top of its
+  //     own halo rather than dissolving into it.
+  //   - NOT ANIMATED. The rings are driven by one rAF loop (A2). A filter that re-rasterises every frame
+  //     is how a 60fps scene becomes a 20fps scene on a software renderer, and the fps gate would fail
+  //     for a reason nobody would trace back to a blur.
+  const page = scenePageWith();
+  assert.match(page, /<g class="core-bloom" clip-path="url\(#core-bloom-clip\)" filter="url\(#core-bloom-filter\)"/);
+  assert.match(page, /<clipPath id="core-bloom-clip"><circle cx="50" cy="50" r="50"\/><\/clipPath>/);
+  assert.equal((page.match(/class="bloom-ring depth-\d"/g) ?? []).length, RING_LAYERS.length,
+    'every ring must have a bloom counterpart, or the halo is uneven across the lens');
+  // Document order: the bloom group precedes the first ring layer.
+  const bloomAt = page.indexOf('<g class="core-bloom"');
+  const firstRingAt = page.indexOf('<g class="ring-layer"');
+  assert.ok(bloomAt > 0 && firstRingAt > bloomAt, 'the bloom must be painted beneath the rings');
+  // The filter appears ONCE as a definition and once as a reference - never inside a keyframe.
+  assert.ok(!/@keyframes[^}]*core-bloom/.test(SCENE_CSS), 'the bloom must not be animated');
+  // No inline styles: the bloom is styled entirely by the stylesheet, so the CSP gate stays satisfied.
+  assert.equal((page.match(/\sstyle=/g) ?? []).length, 0);
+  for (const step of DEPTH_CURVE) {
+    assert.match(SCENE_CSS, new RegExp(`\\.bloom-ring\\.depth-${step.depth} \\{ opacity: ${step.bloomOpacity};`),
+      `bloom depth-${step.depth} must use the curve's value`);
+  }
+});
+
+test('A-REV 5 BROKEN FIXTURE: an inverted depth curve FAILS the monotonicity check', () => {
+  // A gate that has only ever seen passing data is untested. This rebuilds the check against a lens whose
+  // nearest ring is the TIGHTEST one - a plausible mistake if someone sorts by radius in the wrong
+  // direction - and asserts the same predicate rejects it.
+  const inverted = [...RING_LAYERS].map((l, i) => ({ ...l, depth: RING_LAYERS.length - 1 - i }));
+  const byDepth = [...inverted].sort((a, b) => a.depth - b.depth);
+  let threw = false;
+  for (let i = 1; i < byDepth.length; i += 1) {
+    if (!(byDepth[i].r < byDepth[i - 1].r)) { threw = true; break; }
+  }
+  assert.equal(threw, true, 'the monotonicity predicate must reject an inverted lens');
 });

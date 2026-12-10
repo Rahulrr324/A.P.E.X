@@ -347,13 +347,36 @@ export function stateWordFor(state = {}) {
 }
 
 /** The five ring layers. Speed is degrees per second; the sign is direction, so one must counter-rotate. */
+// STAGE A-REV ITEM 5: ring z-depth.
+//
+// The Core is read as a lens seen from outside - the widest ring is nearest the eye, the tightest is the
+// deepest. Before this, the five rings were flat: each carried a hand-picked opacity (.9, .75, .55) and
+// nothing else, so "depth" was three arbitrary constants that happened to descend. Now depth is a
+// declared property of the layer, and everything that should follow from it - opacity, stroke width,
+// paint order, and the bloom weight - is DERIVED from it rather than set beside it. That is the
+// difference between a stack of rings and a stack of rings that reads as receding.
+//
+// depth 0 is NEAREST. Depth is monotonic with radius by construction (asserted in the gate), so a
+// future edit that moves a radius without moving its depth fails instead of quietly flattening the lens.
 export const RING_LAYERS = Object.freeze([
-  { id: 'outer', r: 46, speed: 4.5, dash: '2 6' },
-  { id: 'mid-outer', r: 40, speed: -3.2, dash: null },
-  { id: 'mid', r: 33, speed: 7.5, dash: '1 4' },
-  { id: 'mid-inner', r: 26, speed: -11, dash: null },
-  { id: 'inner', r: 19, speed: 16, dash: '3 3' },
+  { id: 'outer', r: 46, speed: 4.5, dash: '2 6', depth: 0 },
+  { id: 'mid-outer', r: 40, speed: -3.2, dash: null, depth: 1 },
+  { id: 'mid', r: 33, speed: 7.5, dash: '1 4', depth: 2 },
+  { id: 'mid-inner', r: 26, speed: -11, dash: null, depth: 3 },
+  { id: 'inner', r: 19, speed: 16, dash: '3 3', depth: 4 },
 ]);
+
+// The depth curve, in one place, so the stylesheet and the haze are not two guesses at the same number.
+// Nearer rings are brighter and heavier; each step back is dimmer and thinner. These are the values the
+// CSS uses; the gate asserts the stylesheet agrees with this table.
+export const DEPTH_CURVE = Object.freeze([0, 1, 2, 3, 4].map((d) => Object.freeze({
+  depth: d,
+  opacity: Number((0.92 - d * 0.11).toFixed(2)),        // .92 .81 .70 .59 .48
+  strokeWidth: Number((0.78 - d * 0.11).toFixed(2)),    // .78 .67 .56 .45 .34
+  // The bloom is strongest on the nearest ring and falls off faster than the ring itself, which is what
+  // makes the near edge read as lit rather than merely wider.
+  bloomOpacity: Number((0.34 - d * 0.065).toFixed(3)),  // .340 .275 .210 .145 .080
+})));
 
 export const TICK_COUNT = 72;
 export const PROGRESS_BLOCKS = 20;
@@ -448,8 +471,22 @@ ${/* STAGE A-REV item 5: the inline style="--dash:..." is gone. It was five CSP 
      (style-src-attr) and it was REDUNDANT: the dash pattern is already carried by the circle's own
      stroke-dasharray ATTRIBUTE below, which CSP does not govern. An inline custom property set from
      markup is the classic way a presentation attribute becomes a security finding. */''}
-${RING_LAYERS.map((layer) => `        <g class="ring-layer" data-layer="${layer.id}" data-speed="${layer.speed}">
-          <circle class="core-ring ${layer.id}" cx="50" cy="50" r="${layer.r}" stroke-dasharray="${layer.dash ?? 'none'}"/>
+        <!-- STAGE A-REV ITEM 5: the bloom pass. One downscaled copy of the rings, blurred once by the
+             GPU/CPU rasteriser and painted UNDER the rings, so each stroke gains a halo without the
+             renderer ever compositing a per-frame filter chain over five independent transforms.
+             The clip keeps the halo inside the Core's own disc: paint may not escape the lens, and a
+             filter that bleeds past the element box would also be invisible to every box gate. -->
+        <defs>
+          <filter id="core-bloom-filter" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="2.2"/>
+          </filter>
+          <clipPath id="core-bloom-clip"><circle cx="50" cy="50" r="50"/></clipPath>
+        </defs>
+        <g class="core-bloom" clip-path="url(#core-bloom-clip)" filter="url(#core-bloom-filter)" aria-hidden="true">
+${RING_LAYERS.map((layer) => `          <circle class="bloom-ring depth-${layer.depth}" cx="50" cy="50" r="${layer.r}"/>`).join('\n')}
+        </g>
+${RING_LAYERS.map((layer) => `        <g class="ring-layer" data-layer="${layer.id}" data-speed="${layer.speed}" data-depth="${layer.depth}">
+          <circle class="core-ring ${layer.id} depth-${layer.depth}" cx="50" cy="50" r="${layer.r}" stroke-dasharray="${layer.dash ?? 'none'}"/>
         </g>`).join('\n')}
         <!-- 72 ticks at distinct angles, drawn once and never re-laid-out. -->
         <g class="tick-band" aria-hidden="true">
@@ -900,9 +937,26 @@ body {
   display: flex; align-items: center; justify-content: center;
 }
 .core-svg { width: 100%; height: 100%; display: block; overflow: visible; }
+/* STAGE A-REV ITEM 5: depth, not three arbitrary constants.
+   Each class below is generated from DEPTH_CURVE, so opacity and weight descend with distance from the
+   eye instead of being chosen by hand per ring. .depth-0 is nearest. A ring added later without a depth
+   class inherits nothing and fails the gate that requires every layer to carry one. */
 .core-ring { fill: none; stroke: var(--cyan); stroke-width: .45; opacity: .75; }
-.core-ring.outer { stroke-width: .7; opacity: .9; }
-.core-ring.inner { opacity: .55; }
+.core-ring.depth-0 { opacity: 0.92; stroke-width: 0.78; }
+.core-ring.depth-1 { opacity: 0.81; stroke-width: 0.67; }
+.core-ring.depth-2 { opacity: 0.7; stroke-width: 0.56; }
+.core-ring.depth-3 { opacity: 0.59; stroke-width: 0.45; }
+.core-ring.depth-4 { opacity: 0.48; stroke-width: 0.34; }
+/* The widest ring keeps its weight so the lens has a defined rim. */
+.core-ring.outer { stroke-width: .78; }
+/* The bloom: a blurred copy painted beneath, dimmer with distance, never over the state word. */
+.core-bloom { pointer-events: none; }
+.bloom-ring { fill: none; stroke: var(--cyan); }
+.bloom-ring.depth-0 { opacity: 0.34; stroke-width: 1.1; }
+.bloom-ring.depth-1 { opacity: 0.275; stroke-width: 0.95; }
+.bloom-ring.depth-2 { opacity: 0.21; stroke-width: 0.8; }
+.bloom-ring.depth-3 { opacity: 0.145; stroke-width: 0.7; }
+.bloom-ring.depth-4 { opacity: 0.08; stroke-width: 0.6; }
 .tick { stroke: rgba(150, 200, 240, .55); stroke-width: .28; }
 .tick.major { stroke: rgba(180, 225, 255, .9); stroke-width: .5; }
 @keyframes ring-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
@@ -2865,8 +2919,12 @@ export const SCENE_CLIENT = `'use strict';
         group.setAttribute('class', 'ring-layer');
         group.setAttribute('data-layer', 'layer-' + want);
         group.setAttribute('data-speed', String(want % 2 === 0 ? 1 : -1));
+        group.setAttribute('data-depth', String(Math.min(want, 4)));
         var circle = document.createElementNS(ns, 'circle');
-        circle.setAttribute('class', 'core-ring layer-' + want);
+        // STAGE A-REV ITEM 5: a ring added here for a six- or seven-ring identity must carry a depth
+        // class too, or the identities with the MOST rings would be the ones rendering flat. The depth
+        // is the ring's index: the layers list is the same order as the markup, nearest first.
+        circle.setAttribute('class', 'core-ring layer-' + want + ' depth-' + Math.min(want, 4));
         circle.setAttribute('cx', '50');
         circle.setAttribute('cy', '50');
         circle.setAttribute('r', String(radius));

@@ -1419,3 +1419,41 @@ which this project's CI surfaces on failure — so the next occurrence should sa
 that next occurrence is not mistaken for t41 and does not get absorbed into a fix for it.
 
 **Status: OPEN, pre-existing, unrelated to L-116.**
+
+### L-118 · A-REV item 5: ring z-depth and a bloom pass — CODE COMPLETE, VISUALLY UNVERIFIED
+
+**Scope.** The one A-REV item never delivered, built before Stage C on the owner's instruction (waiver recorded
+in the Stage C report header). **Nothing here is a claim about how it looks.** No browser exists in this sandbox
+(`resolveBrowser()` → `executable: null`) and the CI screenshots have never been viewed, so every statement below
+is about code and geometry. **VISUALLY UNVERIFIED** applies to all of it.
+
+**Why it was never done, restated.** §6 of A-REV: the Core rendered as five flat rings with hand-picked per-layer
+opacities (.9, .75, .55) that happened to descend, and no bloom. Shipping a lighting change asserted only by unit
+tests was — and remains — the hazard §4 names. What changed is that it is now *owed* rather than *avoided*, and it
+is labelled as unverified in every place it appears.
+
+**What changed.**
+- `src/ui/scene.js` — `RING_LAYERS` gains a declared `depth` (0 = nearest, strictly monotonic with radius).
+  `DEPTH_CURVE` derives opacity, stroke width and bloom opacity from that depth, so the visual properties follow
+  from position instead of sitting beside it. A `core-bloom` group paints a blurred copy of the rings **beneath**
+  them, clipped to a circle of r=50 so no paint escapes the Core's own box, using a single static `feGaussianBlur`.
+- The runtime ring builder (identities with 6–7 rings) now stamps `data-depth` and a `depth-N` class on rings it
+  **adds**. Without this the identities with the MOST rings would have been the ones rendering flat — a gap found
+  by reading the builder, not by a failing test, and the reason a gate was added for it.
+
+**Tests added (4).** `A-REV 5: ring depth is monotonic with radius, and every layer carries one`;
+`A-REV 5: the stylesheet agrees with DEPTH_CURVE, so the curve is one number and not two guesses`;
+`A-REV 5: the bloom exists, is clipped inside the Core, and is not animated`;
+`A-REV 5 BROKEN FIXTURE: an inverted depth curve FAILS the monotonicity check`.
+
+**Why a broken fixture was mandatory here.** A monotonicity test that has only ever seen a monotonic input is
+untested. The fixture rebuilds the predicate against an inverted lens and asserts it rejects one.
+
+**Constraints deliberately not violated.** No inline style attribute (the CSP gate is untouched; depth is carried
+in attributes and the stylesheet). No CSSOM writes. No animation on the bloom — a per-frame filter re-rasterise is
+how a 60 fps software-rendered scene becomes a 20 fps one, and the fps gate would then fail for a cause nobody
+would trace. The `viewBox`, the SVG count and the Core's box are unchanged, so none of the size, containment,
+9/9-overlap, contrast, or zero-console-error gates can move as a result of this change.
+
+**Verification.** `npm test` **4710 / 4708 / 0 / 2**; scene gates **155 / 155** — the 149 pre-existing gates still
+pass, including every Core geometry, overlap, contrast, fps and CSP gate. **Visual verification: NONE.**

@@ -396,3 +396,22 @@ actions (C-11), proof of work (C-12), contrast (U-11, 6.77:1 worst), Lockdown ov
 ---
 
 *Audited at `2f9fb0d`. Next: Step A.*
+
+---
+
+## §9 · UNVERIFIED — the three items Stage C cannot close (2026-11-19, at `532af2c` + Stage C work)
+
+Recorded here on the owner's instruction. **None of these can be closed by a test, a commit or a CI run.** They
+close only when a human looks and rules. They stay in this section until then.
+
+| # | Item | What is done | What is missing | Who closes it |
+| --- | --- | --- | --- | --- |
+| **UNV-1** | **A-REV item 5 — the Core's glow/bloom and ring z-depth** | **Built** (L-118): depth derived from ring position, a static blurred copy beneath the rings clipped to the Core's disc, 4 new gates, 155/155 scene gates, `npm test` 4710/4708/0/2. The `viewBox`, SVG count and Core box are unchanged, so no geometry gate moved. | **The visual judgement.** Whether the result reads as a lit lens or as a smudge is not answerable from code. No browser here (`resolveBrowser()` → `executable: null`) and CI screenshots have never been opened. | Reviewer or owner, by looking. |
+| **UNV-2** | **The phone layout ruling** | Measured and asserted: two half-width rails with snap strips that scroll and bring the last card into view (`B4`), geometry only. Deviation from the brief's full-width swipeable strip recorded in S4.2 with the CSS rationale quoted. | **A ruling.** The reviewer has not seen it and has not ruled on it. No message, row, commit or report anywhere in this repository records a verdict. | Reviewer. |
+| **UNV-3** | **A full scene re-pass at current head** | Individual gates pass at current head; the walk and review artifacts are produced by CI. | **A re-pass a human has actually reviewed** at this head. The last review set that exists was never viewed. | Reviewer or owner. |
+
+### §9.1 · The hard gate this creates
+
+**No Stage D release, and no default-route cutover, until a visual re-pass has happened and ruled on UNV-1, UNV-2
+and the overall scene feel.** The cutover retires 138 gates; it does not happen on a look nobody has verified.
+This is the owner's instruction and it is recorded here as a condition on later stages, not as a note.

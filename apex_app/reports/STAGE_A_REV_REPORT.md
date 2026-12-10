@@ -173,7 +173,7 @@ green run's numbers against what they should say found every one of these; the c
 | 2 | Modules show real data or collapse | **PASS** | L-82, L-87, L-88; **2/4 shown (git, sensors)**, 4 → 2 painted boxes |
 | 3 | Beams connect the Core to the modules | **PASS** | L-85, L-86; **2 beams, worst endpoint 0 px** |
 | 4 | The input and send button actually do something | **PASS** | L-81; `t47` submission round-trip |
-| 5 | *(see §6 — glow/bloom and ring z-depth)* | **NOT DELIVERED** | — |
+| 5 | *(see §6 — glow/bloom and ring z-depth)* | **DELIVERED — VISUALLY UNVERIFIED** | L-118, 4 gates |
 | 6 | Identity fingerprint compares the real structure | **PASS** | L-84; **21 pairs, min 5 fields differ** |
 
 Item 5 is the one that is not done, and §6 says so plainly. It is the reason this report is a stop rather
@@ -188,7 +188,7 @@ rather than a claim.
 
 | Item | Why |
 | --- | --- |
-| **Item 5: the Core's glow/bloom, and ring z-depth** | **Not done.** This is not a partial delivery and I am not going to describe it as one. The Core renders as flat rings; there is no bloom pass and the ring layers carry no depth ordering beyond paint order. It is the one review item that requires a visual judgement I cannot make in an environment with no browser and no viewable screenshots — and shipping a lighting model asserted only by unit tests would be exactly the kind of green-but-meaningless result §4 is about. |
+| **Item 5: the Core's glow/bloom, and ring z-depth** | **BUILT 2026-11-19 — VISUALLY UNVERIFIED.** Amendment below; the original entry is kept so the record of the gap is not rewritten. <br/><br/>**AMENDMENT (after this report was written):** built as L-118, before Stage C, on the owner's explicit instruction and under a recorded waiver. Ring `depth` is now a declared property with a `DEPTH_CURVE` that derives opacity, stroke width and bloom strength from distance, and a static blurred copy of the rings paints beneath them, clipped to the Core's own disc. **This does not close the item.** The judgement §6 said it needed — whether it *reads* as a lit lens or as a smudge — is still a visual judgement, and no one has made it. It stays on the UNVERIFIED list until a human looks. The reason it was unsafe to ship unverified has not become false; it has been accepted deliberately by the owner. <br/><br/>*(original entry:)* **Not done.** This is not a partial delivery and I am not going to describe it as one. The Core renders as flat rings; there is no bloom pass and the ring layers carry no depth ordering beyond paint order. It is the one review item that requires a visual judgement I cannot make in an environment with no browser and no viewable screenshots — and shipping a lighting model asserted only by unit tests would be exactly the kind of green-but-meaningless result §4 is about. |
 | **Screenshots viewed** | The review set is built and uploaded (`stage-a-review`, 118,218 B). **NOT VIEWED** — the artifact download is blocked in this sandbox and there is no Chromium. |
 | **60 fps on owner hardware** | 59–60 fps on CI under software rendering, labelled `[CI-only (software renderer)]` everywhere. **UNVERIFIED** on the owner's machine. |
 | **Windows / macOS** | Nothing was run on either. |
@@ -267,7 +267,7 @@ No gate was relaxed to make a run green. Ledger L-86…L-88 records what was add
 
 ## 11. What remains open
 
-1. **Item 5 — glow/bloom and ring z-depth.** Not started (§6).
+1. **Item 5 — glow/bloom and ring z-depth.** ~~Not started (§6).~~ **BUILT (L-118) — VISUALLY UNVERIFIED**, awaiting a human visual pass.
 2. **The review set has not been viewed.** Item 5 cannot honestly be closed without looking at the page.
 3. **60 fps on real hardware.** CI-only.
 4. **The cutover.** Still the owner's decision.
