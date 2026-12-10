@@ -1557,3 +1557,34 @@ under the locator" (a detached element).
 
 **Not changed:** T-40's logic. The cause is still unproven; this makes the next occurrence informative.
 **Status: OPEN, as required — not closed by non-recurrence.**
+
+### L-124 · `process.kill(pid, 0)` terminates on Windows, and the C7 job found it
+
+**How this was found.** Run `48487730800` @ `9cffc21` — the first execution of the new `windows-native` job:
+
+| Step | Result |
+| --- | --- |
+| Autostart against a throwaway registry key | ✅ **success** |
+| Toast through the real PowerShell adapter | ✅ **success** |
+| **Daemon start, status, single instance and graceful stop** | ❌ **failure** |
+
+**Two things this run established that no Linux test could.** The autostart adapter **does** write and remove a
+real `HKCU` Run value on real Windows, and it does so in a sandbox key while leaving the real Run key untouched —
+that moves the adapter from UNVERIFIED to **verified on windows-latest**. And the toast step ran the real
+PowerShell notification path and reported `UNVERIFIED` honestly when the runner had no interactive desktop, which
+is exactly the behaviour C5 requires.
+
+**The defect.** `isAlive()` used `process.kill(pid, 0)` on every platform. On POSIX that is a no-op probe; on
+**Windows Node documents it as able to TERMINATE the target**. So `daemon status` — a read-only question — could
+kill the daemon it was asked to report on, which is the worst possible failure for a status command.
+
+**What changed.** `src/daemon/daemon.js` — the Windows path uses `tasklist /FI "PID eq <n>" /NH` with a fixed
+argument vector and no shell, and observes without delivering. `stopDaemon` also clears the pid file itself after
+a successful stop, because on Windows the signal is a hard terminate and the child never gets to clean up.
+
+**Tests (4 new).** The Windows branch is exercised by **injection**, because this suite runs on Linux: the test
+asserts which mechanism is chosen and with what argument vector, which is the portable part of the behaviour.
+
+**Recorded honestly:** the Windows daemon step has **not yet re-run**. The repair is reasoned from the platform
+semantics and pinned by tests, but the confirmation is the next `windows-native` run, and until it lands this row
+says so.

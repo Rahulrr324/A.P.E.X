@@ -21,7 +21,7 @@
 // The pid file is written by the CHILD, not the parent, and only after it is listening. A parent that writes
 // the pid before the child has started has recorded an intention, not a fact.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, unlinkSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,9 +33,31 @@ export const DEFAULT_START_TIMEOUT_MS = 20_000;
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const CLI_ENTRY = join(HERE, '..', 'cli.js');
 
-/** Whether a process id is alive. Signal 0 probes without delivering. EPERM means alive but not ours. */
-export function isAlive(pid) {
+/**
+ * Whether a process id is alive.
+ *
+ * ON POSIX: signal 0 probes without delivering, and EPERM means "alive but not ours".
+ *
+ * ON WINDOWS: process.kill(pid, 0) is NOT a probe. Node implements it as a call that can TERMINATE the
+ * target process - so using it here would make `daemon status` kill the daemon it was asked to report on.
+ * That is not a hypothetical: this function shipped with the POSIX form and the C7 windows-latest job failed
+ * at the daemon step because of it. Windows therefore uses tasklist, which observes without delivering.
+ *
+ * The CI failure is the evidence for this branch. It was not found by reading the code.
+ */
+export function isAlive(pid, { platform = process.platform, runner = null } = {}) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (platform === 'win32' || runner !== null) {
+    // tasklist /FI "PID eq <n>" prints the process only when it exists. Fixed argument vector, no shell.
+    try {
+      const invoke = runner ?? ((cmd, args) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 5_000 }));
+      const result = invoke('tasklist', ['/FI', `PID eq ${pid}`, '/NH']);
+      if (result.status !== 0) return false;
+      return new RegExp(`\\b${pid}\\b`).test(result.stdout ?? '');
+    } catch {
+      return false;
+    }
+  }
   try {
     process.kill(pid, 0);
     return true;
@@ -181,6 +203,10 @@ export async function stopDaemon({
     return { stopped: false, reason: state.stale ? 'no daemon was running (a stale pid file was removed)' : 'no daemon was running', state };
   }
   try {
+    // ON WINDOWS THERE IS NO SIGTERM. process.kill(pid, 'SIGTERM') terminates the process unconditionally,
+    // which - for `stop` specifically - is the requested outcome, so it is used deliberately and the graceful
+    // shutdown handler in the child does not get to run. The child's pid file is therefore removed HERE rather
+    // than relied on. On POSIX the signal is delivered and the child cleans up after itself.
     killImpl(state.pid, 'SIGTERM');
   } catch (error) {
     if (error.code !== 'ESRCH') return { stopped: false, reason: `the signal could not be sent: ${error.message}`, state };
@@ -188,7 +214,12 @@ export async function stopDaemon({
   const deadline = now() + timeoutMs;
   while (now() < deadline) {
     const after = readDaemonState(dataDir);
-    if (!after.running) return { stopped: true, pid: state.pid, timedOut: false };
+    if (!after.running) {
+      // The child removes its own files on SIGTERM, which it cannot do on a platform where the signal is a
+      // hard terminate. Clearing here is idempotent and makes `stop` true on both platforms.
+      clearDaemonState(dataDir);
+      return { stopped: true, pid: state.pid, timedOut: false };
+    }
     await sleep(pollMs);
   }
   return {

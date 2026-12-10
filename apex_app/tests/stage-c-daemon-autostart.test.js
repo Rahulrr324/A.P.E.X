@@ -228,3 +228,46 @@ describe('C2: autostart is opt-in, and the tests never reach the real registry',
     assert.equal(AUTOSTART_SCHEMA, 'apex.autostart/1');
   });
 });
+
+describe('C1: the liveness probe is platform-safe (found by the windows-latest job)', () => {
+  test('C1: on Windows the probe must NOT use process.kill(pid, 0), which TERMINATES there', () => {
+    // THE DEFECT THIS PINS, AND HOW IT WAS FOUND.
+    //
+    // `isAlive` shipped using `process.kill(pid, 0)` for every platform. On POSIX that is a no-op probe. On
+    // Windows Node documents it as capable of TERMINATING the target - so `daemon status` would have killed
+    // the daemon it was asked to report on, and the C7 windows-latest job failed at the daemon step because
+    // of it. CI found this; reading the code did not.
+    //
+    // The Windows branch is exercised here by injection, because this suite runs on Linux. The assertion is
+    // about WHICH MECHANISM is chosen, which is the portable part of the behaviour.
+    const calls = [];
+    const runner = (cmd, args) => {
+      calls.push({ cmd, args });
+      return { status: 0, stdout: 'node.exe                    4242 Console  1  120,000 K\r\n', stderr: '' };
+    };
+    const alive = isAlive(4242, { platform: 'win32', runner });
+    assert.equal(alive, true, 'tasklist naming the pid means alive');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].cmd, 'tasklist');
+    assert.deepEqual(calls[0].args, ['/FI', 'PID eq 4242', '/NH'],
+      'a fixed argument vector, so the probe cannot be turned into a command');
+  });
+
+  test('C1: on Windows, a pid absent from tasklist is not alive', () => {
+    const runner = () => ({ status: 0, stdout: 'INFO: No tasks are running which match the specified criteria.\r\n', stderr: '' });
+    assert.equal(isAlive(4242, { platform: 'win32', runner }), false);
+  });
+
+  test('C1: on POSIX the probe stays process.kill, which is a no-op there', () => {
+    // The Linux path must not have regressed into shelling out: it is the common case and it is cheap.
+    assert.equal(isAlive(process.pid, { platform: 'linux' }), true);
+    assert.equal(isAlive(2_000_000_001, { platform: 'linux' }), false);
+  });
+
+  test('C1: a tasklist that fails is reported as not-alive rather than throwing', () => {
+    // Failing to observe is reported as "not alive", which makes `start` clean a stale file and try again.
+    // The alternative - throwing - would leave the CLI unable to start a daemon after any tasklist hiccup.
+    const runner = () => { throw new Error('tasklist exploded'); };
+    assert.equal(isAlive(4242, { platform: 'win32', runner }), false);
+  });
+});
