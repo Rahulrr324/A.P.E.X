@@ -29,12 +29,13 @@
 
 | | |
 | --- | --- |
-| **Head** | this commit (Stage C) |
-| **Local suite** | **4771 tests, 4769 pass, 0 fail, 2 skipped** |
+| **Head** | `c585c39` |
+| **CI** | **`48493142781` ✅ 8/8 jobs** — including `windows-native` |
+| **Local suite** | **4775 tests, 4773 pass, 0 fail, 2 skipped** |
 | **Scene gates** | **155 / 155** |
-| **New tests this stage** | **69** (Stage C: 17 + 15 + 25 + 4 + 8 T-40 labels) |
+| **New tests this stage** | **73** (Stage C: 21 + 15 + 25 + 4 acceptance + 8 T-40 labels) |
 | **New modules** | 6 files, 1,298 lines under `src/daemon/` |
-| **New ledger rows** | **L-118 … L-123** |
+| **New ledger rows** | **L-118 … L-124** |
 | **Local browser** | **NONE** — `resolveBrowser()` → `executable: null` |
 
 **Every browser number in this report names its run id. Nothing here was measured in a browser on this machine,
@@ -95,7 +96,7 @@ failure distinguishes them. T-40's logic is untouched.
 | --- | --- | --- |
 | OPT-IN only | **PASS** | `createAutostartService()` does **not** enable itself; nothing in `src/app.js` references autostart (verified: empty grep). A fresh install reports `autostart is OFF` |
 | `AutostartTransport` interface | **PASS** | Exactly four methods, asserted: `isSupported`, `isEnabled`, `enable`, `disable` |
-| Real adapter (HKCU Run key) | **UNVERIFIED** | Written and command-line pinned, but **never executed against a real registry**. This machine is Linux and `reg` does not exist |
+| Real adapter (HKCU Run key) | **PASS on windows-latest** | Run `48493142781` step 5 ✅ — it wrote a real `HKCU` Run value into a sandbox key, read it back, removed it, **and asserted the real Run key never mentions APEX**. Run `48487730800` step 5 also passed |
 | Tests NEVER touch the real registry | **PASS** | Every adapter test injects a `runner` that captures arguments. One test asserts **zero** calls addressed the real Run key |
 | Path injectable | **PASS** | Every method takes `{ path }`; the C7 job passes a throwaway key `HKCU\Software\APEX-CI-Sandbox-<run_id>\Run` |
 | Sandbox path override on the runner | **PROVISIONED** | The `windows-native` job sets `APEX_AUTOSTART_PATH` and then **asserts the real Run key does not mention APEX** |
@@ -154,7 +155,7 @@ The owner required the existing implementation be checked for **semantics, not e
 | Requirement | Status |
 | --- | --- |
 | Through `ToastTransport` | **PASS** — `show({title, body})` → `{delivered, reason}` |
-| Real adapter: PowerShell Windows notification API, no dependency | **UNVERIFIED** — written, command shape pinned, **never executed on Windows** |
+| Real adapter: PowerShell Windows notification API, no dependency | **EXECUTED on windows-latest, not displayed.** Run `48493142781` step 6 ✅ ran the real adapter. It reported `delivered: false` with `toast unavailable`, because the runner has no interactive desktop. **The path works; the appearance is UNVERIFIED** |
 | Fixture in CI | **PASS** — `fixtureTransport` with a `failWith` mode so the failure path is exercised, not hoped about |
 | If the toast fails, the Attention item shows "toast unavailable"; never silent | **PASS** — `unavailableLabel` is set on every failure, including a transport that throws. A caller cannot forget it |
 
@@ -185,7 +186,19 @@ The owner required the existing implementation be checked for **semantics, not e
 | Toast through the real PowerShell adapter | Runs it. **If the runner has no interactive desktop the step emits `::warning title=C5 toast UNVERIFIED::`** — a failure recorded as unverified, not mistaken for a pass |
 | Daemon start / status / single instance / graceful stop | The Windows lifecycle, including that the pid file does not survive a graceful stop |
 
-**Status: PROVISIONED, NOT YET RUN.** The job has not executed. Its result is **UNVERIFIED** until a run is polled. Anything the runner cannot do is reported UNVERIFIED in an annotation rather than passing silently.
+**Status: RUN — and it failed the first time, which is the point.**
+
+| Run | Result |
+| --- | --- |
+| `48487730800` | Autostart ✅ · Toast ✅ · **Daemon ❌** |
+| `48493142781` | Autostart ✅ · Toast ✅ · **Daemon ✅** |
+
+**The first run found a real portability defect and the second confirms its repair** — see L-124. `isAlive()` used
+`process.kill(pid, 0)`, which on POSIX is a probe and **on Windows can terminate the target**: `daemon status`
+would have killed the daemon it was reporting on. Windows now uses `tasklist` with a fixed argument vector.
+
+**A job that passes the first time has not been tested. This one failed somewhere real, and the failure is in the
+ledger.**
 
 ---
 
@@ -233,9 +246,9 @@ Charter format: a PASS without a test id is a claim. Each row is a real test tit
 | **C4 Attention rail** — max 3 by severity, why + evidence | **GAP OPEN.** No rail component exists. The governor's budget is not a rail |
 | **A-REV item 5 visuals** | **VISUALLY UNVERIFIED** — built (`efb4274`), never seen |
 | **Phone layout ruling** | **OPEN** — never reviewed, never ruled on |
-| **Autostart real adapter on Windows** | **UNVERIFIED** — never executed against a real registry |
-| **Toast on Windows** | **UNVERIFIED** — never executed |
-| **C7 job** | **PROVISIONED, NOT RUN** |
+| ~~Autostart real adapter on Windows~~ | **VERIFIED** — `48493142781` step 5, on windows-latest, sandbox key, real-Run-key assertion |
+| Toast **display** on Windows | **UNVERIFIED** — the adapter RAN (`48493142781` step 6 ✅) and reported `UNVERIFIED` itself, correctly: a hosted runner has no interactive desktop, so no toast was shown. The code path is exercised; the appearance is not |
+| ~~C7 job~~ | **RUN — ✅ all three Windows steps pass** (`48493142781`) |
 | **T-40** | **OPEN** — cause unproven; the next failure will name its element |
 | **The daemon badge's appearance** | **UNVERIFIED** — the route and polling are proven by `curl`; the rendered badge has not been seen |
 

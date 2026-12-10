@@ -1585,6 +1585,6 @@ a successful stop, because on Windows the signal is a hard terminate and the chi
 **Tests (4 new).** The Windows branch is exercised by **injection**, because this suite runs on Linux: the test
 asserts which mechanism is chosen and with what argument vector, which is the portable part of the behaviour.
 
-**Recorded honestly:** the Windows daemon step has **not yet re-run**. The repair is reasoned from the platform
-semantics and pinned by tests, but the confirmation is the next `windows-native` run, and until it lands this row
-says so.
+**CONFIRMED.** Run `48493142781` @ `c585c39`: **`windows-native` ✅ success, all three steps passing** — autostart
+(step 5), toast (step 6), and **daemon start/status/single-instance/graceful-stop (step 7)**. The repair that the
+first run demanded is the repair the second run validated. The whole run was 8/8 jobs green.
