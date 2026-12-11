@@ -521,6 +521,11 @@ Each check below is new in this correction, except where marked reused.
   the **pre-correction** DESK-0 commit and says nothing about this work. The suite result quoted in §2 above is
   likewise the `24bc06d` result, **reused, not re-run**, and it remains valid because no executable file changed.
 
+  > **SUPERSEDED 2026-12-11 — DO NOT RELY ON THE PARAGRAPH ABOVE.** It was written before the correction commit was
+  > pushed. **CI run `48719513162` has since run against `d5422f1` and the overall conclusion was FAILURE.** See
+  > **§13** below. The paragraph is kept rather than deleted so the record shows what was believed at the time and
+  > when that changed.
+
   **CORRECTION TO THIS SECTION, ADDED AFTER REVIEW.** The first version of §12 said the corrections were "complete"
   while they existed only as **uncommitted working-tree edits**: local and remote HEAD were both `c1900d1`, which
   predates them. A report describing edits that are not on the branch is not evidence, and claiming otherwise was
@@ -560,6 +565,11 @@ Each check below is new in this correction, except where marked reused.
 
 **STOP.** No DESK-1. No cutover. No merge. Nothing pushed. `main` is `fb09e73`.
 
+> **SUPERSEDED 2026-12-11.** "Nothing pushed" was true when written: at that moment the corrections were
+> uncommitted working-tree edits. It became false when the correction commit `d5422f1` was pushed to
+> `arena/c4691a2f-a-p-e-x`. **The statement is retained above, not rewritten, and must not be read as current.**
+> See **§13**.
+
 ---
 
 ## 12.8 · Evidence of delivery
@@ -582,3 +592,124 @@ git show <correction-commit> -- apex_app/design/desk-mockup/desk.css
 described a letterboxed fixed-frame approach that had been abandoned in favour of the `vh` conversion. The comment
 named a `.stage` selector that does not exist. It described a design that was not the one shipped — the same class
 of error as a report claiming uncommitted work is delivered. It is corrected in the committed version.
+
+---
+
+# §13 · CI ON THE CORRECTION COMMIT — `48719513162` FAILED
+
+**Dated 2026-12-11. Additive. No earlier text was deleted or rewritten; the two statements this section corrects
+are retained in place and labelled SUPERSEDED above (§12.5 and the closing line of §12.8).**
+
+## 13.1 · The run, recorded exactly
+
+| Fact | Value |
+|---|---|
+| Run id | **`48719513162`** |
+| Tested commit | **`d5422f1`** — the DESK-0 correction commit |
+| Overall conclusion | **FAILURE** |
+| Node.js test suite | **success** |
+| Windows native adapters (toast, autostart, daemon) | **success** |
+| Flake hunt attempt 1 | **success** |
+| Flake hunt attempt 2 | **success** |
+| Flake hunt attempt 3 | **FAILURE** |
+| Flake hunt attempt 4 | **FAILURE** |
+| Flake hunt attempt 5 | **success** |
+| Flake table | **success** (the job succeeded; it reports flakes) |
+
+**This run is not green. It must not be cited as green, and nothing in this report does so.** The two failing jobs
+are the flake-hunt attempts, and the reason the overall conclusion is FAILURE is that a flake hunt exists precisely
+to fail when a test flakes.
+
+## 13.2 · The flake table, as the run reported it
+
+> `attempts collected: 5 (1, 2, 3, 4, 5) ~ 72 distinct test(s): 2 flaky, 0 always failing, 70 always passing`
+
+| Test | Attempt 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| **T-39** — a verified candidate is applied to the real workspace, a stale one is refused, and a rollback restores the bytes | passed | passed | **failed** | passed | passed |
+| **T-41** — the governance boundary refuses, a failing sandbox test blocks the apply, a passing one allows it, and the trace holds the chain | passed | passed | passed | **failed** | passed |
+
+**70 of 72 tests passed in all five attempts.** T-39 and T-41 are the only two that moved.
+
+### Attempt 3 — T-39
+
+**Failure class: a Playwright strict-mode violation.** The locator resolved to **two elements** where one was
+expected:
+
+> `Error: locator.click: Error: strict mode violation: locator('#ws-candidates li').filter({ has: locator('[data-candidate-id="wsc-9cde1e0e2ed5"]') }).locator('[data-apply-candidate="wsc-9cde1e0e2ed5"]') resolved to 2 elements`
+
+A strict-mode violation is a *test-locator* ambiguity: the selector now matches two nodes. **It is not an assertion
+about product behaviour failing**, and it does not by itself say which of the two nodes is wrong.
+
+### Attempt 4 — T-41
+
+**Failure class: `expect(locator).toContainText(expected)` failed.** The annotation does not carry the locator, the
+expected string or the received string; it is truncated at the matcher name. **The specific assertion is therefore
+UNKNOWN from the available evidence.**
+
+## 13.3 · What this run does and does not establish
+
+**WHAT IT ESTABLISHES**
+
+- **Two previously-recorded open flakes recurred.** T-39 and T-41 were already open: T-39 is **UNV-8** in
+  `reports/STAGE_D_CLOSURE_REPORT.md` (*"OPEN — reproduced once, cause NOT established"*), and T-41 is **OPEN,
+  newly observed, now readable** in `reports/STAGE_B_REPORT.md`. **This run is recurrence evidence**: each test has
+  now been observed failing **twice** — T-39 at `48553582980` and here, T-41 at `48283037706` and here — and both
+  recurrences are on commits other than the first observation. **Two observations is not a diagnosis.**
+- Both failed **exactly once in five attempts**, each in a different attempt, which is the signature of
+  intermittent tests rather than a deterministic break.
+- **Neither failure implicates the DESK-0 corrections.** The correction commit changed **only design documents and
+  this report** — `src/`, `tests/` and `bin/` are untouched, and `desk.js`/`index.html` are byte-identical. The
+  mockup CSS is not served by the application and is imported by no product module.
+
+**WHAT IT DOES NOT ESTABLISH — and this list matters more than the one above**
+
+- **No root cause.** The annotations give a failure class and a locator, not a cause. **Nothing here proves why
+  T-39 found two elements**, or which assertion T-41 failed.
+- **No proof the DESK-0 CSS *or anything else* caused them.** Equally, this run does **not** prove the corrections
+  are innocent — only that they touch nothing on the paths these two tests exercise.
+- **No claim that they are "just flakes".** Per **L-117**, a flake is not closed by non-recurrence, and calling
+  something a flake is not the same as explaining it. **T-39 stays OPEN; T-41 stays OPEN.**
+- **No claim the suite is green at `d5422f1`.** The Node.js suite job passed, but that is one job; the run failed.
+
+## 13.4 · Evidence actually available — and the limit of it
+
+**Raw job logs were NOT available to me.** I attempted to fetch them and the request failed:
+
+> `Get "https://productionresultssa14.blob.core.windows.net/actions-results/…/job-logs.txt?…"` — exit 1, 0 bytes
+> returned.
+
+**Attempts to download the per-attempt artifacts (`flake-hunt-attempt-3`, `flake-table`) failed identically** — the
+artifact download redirects to the same unreachable blob host. The run does attach **8 artifacts** (including
+`flake-hunt-attempt-1`…`5` and `flake-table`, ~125 KB each), but **their contents were not readable here.**
+
+**So: I did not read the raw logs, and I did not read the artifacts.** Everything in §13.2 is taken from the
+**check-run annotations** returned by the GitHub API for the `Flake hunt (run 3 of 5)`, `Flake hunt (run 4 of 5)` and
+`Flake table` jobs. Those annotations are quoted verbatim above. **If a diagnosis is needed, the artifacts are where
+it would come from, and they need to be read on a machine that can reach them.**
+
+## 13.5 · Ledger and test impact
+
+- **No test was changed. No assertion was weakened. No excuse was added.**
+- **Ledger: no new row.** This task changed one report file and nothing else — no test, no gate, no product code.
+  `L-127` remains the last row.
+- **No suite re-run was performed**, and none should be performed to chase a green result. The Node.js job already
+  passed on this commit; re-running would not address why two intermittent tests flaked, and a second green run
+  would not close them under L-117.
+- **No change to T-39 or T-41 is proposed here.** Any such change — including the T-39 strict-mode locator, which
+  is the more tractable of the two — would need **verbatim old/new wording, a ledger row, and its own prompt.**
+
+## 13.6 · UNVERIFIED (added to the list in §12.7)
+
+- **The cause of the T-39 strict-mode violation** — the annotation shows *that* two elements matched, not *why*.
+- **Which T-41 assertion failed, and with what expected/received text** — truncated in the annotation.
+- **The contents of `flake-hunt-attempt-3`, `flake-hunt-attempt-4` and `flake-table`** — the artifacts exist but
+  were not retrievable here.
+- **Whether either flake is reproducible on demand** — one occurrence each in five attempts is not reproducible,
+  and nothing was attempted to force it.
+- **Anything about the DESK-0 mockup's appearance** — unchanged from §12.7: no screenshots, no visual pass, and
+  **CI cannot see a mockup that is not served.**
+
+---
+
+**STOP.** No DESK-1. No merge. No cutover. No test change. `main` is `fb09e73`.
