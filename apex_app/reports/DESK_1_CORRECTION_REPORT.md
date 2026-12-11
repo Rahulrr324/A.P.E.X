@@ -508,6 +508,20 @@ Every id below is copied from the test source; none is inferred.
 | 39 | Progress arc bound to real progress | **NOT DELIVERED** | — | no authoritative source exists |
 | 40 | Sense tiles with real readings | **NOT DELIVERED** | — | no real source; deliberately absent |
 
+### R4a. CI on the review commit
+
+| Run | Commit | Conclusion | Evidence |
+|---|---|---|---|
+| **`48837127541`** | **`ceef7a2`** | **success — 8/8 jobs** | flake table **75 distinct: 0 flaky, 0 always failing, 75 always passing**; `t49-desk.spec.mjs -> 3 passed` |
+| `48817501138` | `defd615` | success — 8/8 jobs | the run that closed the previous pass; same flake table shape |
+| `48805235801` | `ba87b25` | **failure** | mine: `D1-STREAM` attempt 1 (fixed in `5b272bb`); Node suite on AE-07 C |
+| `48813734655` | `5b272bb` | **failure** | Node suite on Batch-F `074 → 3`; all 5 flake hunts green |
+
+**A green run does not close the two Node-suite failures.** Those were two different, unreproducible experience-store
+concurrency tests. The flake-hunt matrix is a **browser** matrix: it does not run the Node suite, so 0 flaky there is
+evidence about the browser suites only. Neither failure is reproduced, diagnosed, or claimed fixed, and this pass was
+instructed not to investigate them. T-39 and T-41 remain **OPEN**.
+
 ## R5. Validation run
 
 | Check | Result |
