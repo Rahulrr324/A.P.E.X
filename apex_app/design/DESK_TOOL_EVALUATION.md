@@ -27,15 +27,118 @@ requires `npm install` or `pip install` *inside the product tree* is disqualifie
 
 ## 1. What was verified, and how
 
-| Claim | Verdict | Basis |
-|---|---|---|
-| **MCP specification version `2026-07-28` exists** | ✅ **VERIFIED** | `modelcontextprotocol/modelcontextprotocol` publishes a release tagged **`2026-07-28`**, published **2026-07-28T16:47:49Z**. A `2026-07-28-RC` preceded it on 2026-05-29. The version string in the persona documents is real, not invented. |
-| **`Windows.Media.Ocr` usable from a non-packaged desktop app** | ❌ **VERIFIED FALSE** | Microsoft's own WinRT reference states: *"APIs in the `Windows.Media.Ocr` namespace are **only supported for desktop apps with package identity**. This means that the app is installed and run from an MSIX package."* The class list that requires package identity explicitly includes `OcrEngine`, `OcrLine`, `OcrResult`, `OcrWord`. There is an **open-then-closed, unimplemented** proposal (`microsoft/WindowsAppSDK#867`) to relax this; it did not land. **The persona document's claim is wrong and must be corrected before it is relied on.** |
-| Windows speech APIs (`Windows.Media.SpeechRecognition`) | ❌ same restriction | The same package-identity list includes `SpeechContinuousRecognitionSession`, `SpeechRecognitionCompilationResult` and their event args. A non-packaged sidecar cannot use them. |
+Each claim below carries **the exact URL, the quoted supporting text, the access date, and the precise scope** of
+what the quote does and does not establish. A claim whose source was not read is labelled **NOT READ**.
 
-**Consequence for design:** the "EYES" sense tile in the mockup cannot be fed by the built-in OCR engine from an
-unpackaged app. If the owner ever wants screen reading it needs a different source, and the persona documents must
-stop claiming otherwise.
+**Access date for every source in this section: 2026-12-11 (UTC).** Both pages were fetched and read in full during
+this correction; neither is quoted from memory or from an earlier summary.
+
+---
+
+### Claim 1 — `Windows.Media.Ocr` cannot be used from a non-packaged desktop app
+
+**Verdict: VERIFIED.** The claim in the persona documents is **false**, and this is the evidence.
+
+**Source 1 (primary), `Windows.Media.Ocr` namespace reference:**
+
+- **URL:** `https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr` (fetched with `?view=winrt-28000`)
+- **Location on page:** `## Remarks`
+- **Quoted text, verbatim:**
+
+  > "APIs in the Windows.Media.Ocr namespace are only supported for desktop apps with _package identity_. This means
+  > that the app is installed and run from an MSIX package. For more information, see Features that require package
+  > identity."
+
+- **Scope:** the sentence is a statement about **the whole `Windows.Media.Ocr` namespace**, so it covers `OcrEngine`,
+  `OcrLine`, `OcrResult` and `OcrWord` together. It says *only supported for* — not discouraged, not degraded.
+
+**Source 2 (corroborating), the package-identity class list:**
+
+- **URL:** `https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-api-desktop-app-support`
+- **Location on page:** section "WinRT APIs not supported in desktop apps" → the list introduced by *"The following
+  classes require package identity… These APIs are supported only in desktop apps that are packaged (that is, that
+  have package identity at runtime)."* → subsection **Windows.Media…**
+- **Quoted text, verbatim (four consecutive entries in that list):**
+
+  > - `Windows.Media.Ocr.OcrEngine`
+  > - `Windows.Media.Ocr.OcrLine`
+  > - `Windows.Media.Ocr.OcrResult`
+  > - `Windows.Media.Ocr.OcrWord`
+
+- **Also on that page, verbatim:** *"APIs that require package identity… Such APIs are supported only in desktop apps
+  that are packaged using MSIX."*
+- **Scope:** this is the enumerated list. It names the OCR classes individually, which is what makes the namespace
+  sentence above verifiable class by class rather than taken on trust.
+
+**What this does NOT establish — stated so the claim is not broadened past its sources:**
+
+- **It does not say a packaged app fails.** It says the opposite: package identity is what makes it work.
+- **It does not establish behaviour on any machine.** Nothing was executed. **The `Windows.Media.Ocr` behaviour was
+  not observed — only documented.** A sidecar that tried it would be the first evidence either way.
+- **It does not say there is no route at all.** A packaged helper process could use it. That route was *not*
+  evaluated here and is not recommended here.
+- **It does not cover the sibling speech namespaces by the same quote.** Those are cited separately below, from the
+  same Source 2, because they appear in the same enumerated list.
+
+**One thing I could not independently confirm, labelled as such:** the earlier version of this document also said
+there was *"an open-then-closed, unimplemented proposal (`microsoft/WindowsAppSDK#867`)"*. **That issue number was
+NOT re-read during this correction and is therefore NOT relied on.** It has been removed from the evidence rather
+than left as an unsourced aside. If the owner wants it, it needs its own citation with its own access date.
+
+---
+
+### Claim 2 — `Windows.Media.SpeechRecognition` carries the same restriction
+
+**Verdict: VERIFIED for the classes named, from Source 2 above, same access date.**
+
+- **URL:** same as Source 2 (the package-identity class list).
+- **Location:** subsection **Windows.Media…**, entries following the OCR block.
+- **Quoted text, verbatim (a representative five of the listed entries):**
+
+  > - `Windows.Media.SpeechRecognition.SpeechContinuousRecognitionSession`
+  > - `Windows.Media.SpeechRecognition.SpeechRecognizer`
+  > - `Windows.Media.SpeechRecognition.SpeechRecognitionResult`
+  > - `Windows.Media.SpeechSynthesis.SpeechSynthesizer`
+  > - `Windows.Media.SpeechSynthesis.SpeechSynthesisStream`
+
+- **Scope:** these classes are in the enumerated package-identity list. **This is a class-level citation, not a
+  namespace-level one** — no namespace-wide sentence was found for speech, so the claim is deliberately narrower:
+  *these classes require package identity*, not *the whole namespace does*.
+
+**What this does NOT establish:** whether every member of those namespaces is listed. The page itself says *"The
+list might not be comprehensive."* That caveat is Microsoft's, and it is reproduced here rather than dropped.
+
+---
+
+### Claim 3 — the MCP specification version `2026-07-28` exists
+
+**Verdict: VERIFIED.** This one the persona documents get **right**.
+
+- **Source:** the GitHub releases API for `modelcontextprotocol/modelcontextprotocol`, read **2026-12-11**:
+  `GET https://api.github.com/repos/modelcontextprotocol/modelcontextprotocol/releases?per_page=5`
+- **Observed values, verbatim from the response:** tag **`2026-07-28`**, `published_at` **`2026-07-28T16:47:49Z`**;
+  a **`2026-07-28-RC`** tagged `2026-05-29T12:51:22Z` precedes it; earlier versions `2025-11-25` and `2025-06-18`
+  were also present.
+- **Scope:** establishes that **a release with that exact version string exists and was published on that date.**
+  It does **not** establish that any particular feature is in it, and **no page of the specification itself was
+  read** — only the release metadata. **If a decision depends on what the spec *says*, this citation is not
+  enough and the specification must be read directly.**
+
+---
+
+### Summary
+
+| Claim | Verdict | Source read | Access date |
+|---|---|---|---|
+| `Windows.Media.Ocr` requires package identity | **VERIFIED** — persona claim is **false** | MS Learn, 2 pages | 2026-12-11 |
+| `Windows.Media.SpeechRecognition` classes require package identity | **VERIFIED** for the listed classes | MS Learn, class list | 2026-12-11 |
+| MCP spec `2026-07-28` exists | **VERIFIED** — persona claim is **true** | GitHub releases API | 2026-12-11 |
+| `microsoft/WindowsAppSDK#867` proposal status | **NOT READ — removed from the evidence** | — | — |
+| Behaviour of any of these APIs on a real machine | **NOT OBSERVED** | — | — |
+
+**Consequence for design:** the "EYES" sense tile in the mockup **cannot be fed by the built-in OCR engine from an
+unpackaged app**, according to Microsoft's documentation. If the owner ever wants screen reading it needs a
+different source. **Whether that is a hard wall or a speed bump is UNVERIFIED** — nobody has run it.
 
 ---
 

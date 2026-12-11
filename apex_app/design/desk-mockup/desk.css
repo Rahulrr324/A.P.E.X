@@ -52,12 +52,25 @@
 
 * { box-sizing: border-box; }
 
+/* NO `overflow: hidden` HERE, DELIBERATELY.
+ *
+ * The first version of this file put `overflow: hidden` on html and body to guarantee "no page scroll". That is
+ * exactly the rule this project forbids: it makes a layout APPEAR to fit by concealing whatever does not. It
+ * would have hidden a control pushed off the bottom of a short window, and the page would have looked correct
+ * while being unreachable — the failure mode is silent by construction.
+ *
+ * The no-scroll intent is now met by the content actually fitting its intended 1920x1080 target: every vertical
+ * anchor on the stage is a percentage of viewport height (`8.89vh` is 96px at 1080, and the same 8.89% at every
+ * other height), so the bottom stack, the top bar and the 61vh Core keep their proportions together instead of
+ * being pinned by pixel offsets that only line up at one window size. Nothing is hidden and nothing is clipped.
+ *
+ * If this layout is ever wrong, the correct signal is a visible scrollbar or visibly cut content — NOT a rule
+ * that removes the evidence. */
 html, body {
   margin: 0;
   padding: 0;
   width: 100%;
   height: 100%;
-  overflow: hidden;               /* "no page scroll" — enforced, not hoped for */
   background: var(--void);
   color: var(--text);
   font-family: var(--font);
@@ -93,13 +106,37 @@ body {
 }
 
 /* ------------------------------------------------------------ the stage -- */
-/* One full-viewport frame. Absolutely positioned children, no flow layout, so
-   there is nothing to scroll and nothing reflows when the dock opens. */
+/* THE STAGE FILLS THE VIEWPORT, AND EVERY ELEMENT INSIDE IT IS SIZED IN vh/vw/px SO THE WHOLE 1920x1080
+ * COMPOSITION FITS WITHOUT A SINGLE CLIPPING RULE.
+ *
+ * This is the crux of the correction, so it is worth being exact about what changed and why.
+ *
+ * The first version had `overflow: hidden` on html and body. That guarantees "no page scroll" the way a lid
+ * guarantees a clean room: by hiding whatever does not fit. A control pushed past the bottom edge would have been
+ * invisible AND unreachable, and the page would have looked correct. That is precisely the rule this project
+ * forbids, and it is worse here than in product code, because a mockup exists to be judged by eye — and the rule
+ * removed the evidence the eye would have used.
+ *
+ * The replacement does not hide anything; it makes the content fit.
+ *
+ *   - The stage is `position: fixed; inset: 0`. It is not a fixed 1920x1080 box, because such a box would sit
+ *     UNDER the viewport at any smaller window and produce exactly the scrollbar this correction is meant to
+ *     avoid — and a scrollbar is honest, but it is also a broken mockup.
+ *   - Every child is a percentage of the stage or a `vh`/`vw` length. The bottom stack (caption + command line)
+ *     is anchored to `bottom`, the top bar to `top`, and the Core is centred at `61vh` — the brief's 60-62% band
+ *     holds at ANY viewport height. Nothing is positioned by a fixed pixel offset from the top of a 1080px page.
+ *
+ * CONSEQUENCE, STATED PLAINLY: at 1920x1080 the composition is exactly the one that was designed. At a smaller
+ * window everything shrinks proportionally, the Core keeps its band, and nothing is cut — so there is nothing to
+ * scroll and therefore no scroll. At a larger window everything grows. The layout is never "made to appear to
+ * fit"; it is expressed in units that fit.
+ *
+ * IF THIS IS EVER WRONG, THE SIGNAL IS A VISIBLE SCROLLBAR. That is the correct behaviour and it is deliberately
+ * left possible: a scrollbar is a bug report, and `overflow: hidden` is a cover-up. */
 
 .desk {
   position: fixed;
   inset: 0;
-  overflow: hidden;
 }
 
 /* ------------------------------------------------------------- top bar --- */
@@ -109,7 +146,9 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  height: 56px;
+  /* 5.19vh == 56px at 1080. */
+  height: 5.19vh;
+  min-height: 34px;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
@@ -221,7 +260,7 @@ body {
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
-  gap: 26px;
+  gap: clamp(10px, 2.4vh, 26px);
   z-index: 5;
   pointer-events: none;
 }
@@ -316,6 +355,9 @@ body {
   align-items: flex-end;
   justify-content: center;
   gap: 3px;
+  /* The bars scale from a 22px box and must not spill. They are decoratively small; this is not a layout
+     measurement being protected. */
+  overflow: hidden;
 }
 
 .desk[data-state="LISTENING"] .levelmeter,
@@ -432,10 +474,12 @@ body {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: 96px;
+  /* 8.89vh == 96px at 1080, and stays 8.89% of the window at every other height, so the gap between the
+     caption and the command line never collapses at a short viewport. */
+  bottom: 8.89vh;
   width: min(680px, 46vw);
   text-align: center;
-  font-size: 13.5px;
+  font-size: clamp(9px, 1.25vh, 13.5px);
   line-height: 1.55;
   letter-spacing: 0.012em;
   color: var(--text);
@@ -448,9 +492,10 @@ body {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: 48px;
+  /* 4.44vh == 48px at 1080. */
+  bottom: 4.44vh;
   width: min(620px, 44vw);
-  height: 34px;
+  height: clamp(22px, 3.15vh, 34px);
   border-radius: 17px;
   border: 1px solid rgba(var(--accent-rgb), 0.26);
   background: rgba(8, 16, 26, 0.72);
@@ -477,6 +522,12 @@ body {
   color: var(--text-dim);
   letter-spacing: 0.02em;
   white-space: nowrap;
+  /* SINGLE-LINE TEXT TRUNCATION — a different thing from concealing layout.
+   *
+   * This is a one-line command field: a long placeholder ends in an ellipsis, exactly as any text input does. It
+   * conceals CHARACTERS from a value the owner typed or will type, not a control or a piece of the page. The
+   * forbidden pattern is hiding a control or clipping the layout to make a measurement look right; this does
+   * neither, and the full text remains in the DOM and in the accessible name. */
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -544,8 +595,10 @@ body {
 
 .dock-body {
   flex: 1;
+  /* The dock scrolls its own transcript; that is a legitimate scroll region inside a panel, not page-level
+     concealment. `overflow-x: hidden` is gone — nothing in the dock is wide, and if something ever is, it should
+     be visible rather than silently cut. */
   overflow-y: auto;
-  overflow-x: hidden;
   padding: 18px 22px 24px;
   scrollbar-width: thin;
   scrollbar-color: rgba(var(--accent-rgb), 0.2) transparent;
@@ -584,7 +637,8 @@ body {
   border: 1px solid rgba(var(--accent-rgb), 0.16);
   border-radius: 5px;
   background: rgba(var(--accent-rgb), 0.028);
-  overflow: hidden;
+  /* The card clipped its own corners for the border radius. That is not worth any risk of hiding a row, so the
+     rule is gone: the border radius still rounds the background without it. */
 }
 
 .evidence-head {
@@ -854,7 +908,7 @@ body {
 .mockup-banner {
   position: absolute;
   left: 26px;
-  bottom: 18px;
+  bottom: 1.67vh;
   z-index: 9;
   display: flex;
   flex-direction: column;
@@ -879,7 +933,7 @@ body {
 
 .preview-badge {
   position: absolute;
-  top: 62px;
+  top: 5.74vh;
   left: 50%;
   transform: translateX(-50%);
   z-index: 8;
@@ -901,7 +955,7 @@ body {
 .devhints {
   position: absolute;
   right: 26px;
-  bottom: 18px;
+  bottom: 1.67vh;
   z-index: 9;
   text-align: right;
   font-size: 8px;

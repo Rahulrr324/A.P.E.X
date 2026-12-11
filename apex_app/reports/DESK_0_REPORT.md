@@ -5,7 +5,7 @@
 > **All four parts are delivered. Nothing is accepted and nothing is enabled.**
 >
 > The mockup exists and runs, the tool evaluation was read from the repositories rather than remembered, the
-> environment probe works and has been run on this machine, and five draft ADRs are written. **No inference code
+> environment probe works and has been run on this machine, and **six** draft ADRs are written. **No inference code
 > and no audio code was added** — DESK-0 is a design stage. `main` is untouched. The suite moved by exactly the
 > twelve tests Part C added and by nothing else.
 >
@@ -86,7 +86,7 @@ no assertion was removed, and no existing test changed its result. `grep -c "^no
 |---|---|
 | No inline handlers (`on*=`), no inline styles (`style="`) | ✅ **0 and 0** — and **0 runtime `.style.` writes**: the level meter was moved from JS-set heights to pure CSS `:nth-child` animation to make that strictly true |
 | Never served, never on a product route | ✅ **verified, not asserted** — no module under `src/` references `design/`, `src/ui/server.js` never mentions it, and it is outside every static route |
-| Void `#05080F`, faint grid, texture, no cards, no page scroll | ✅ `overflow: hidden` on `html, body` |
+| Void `#05080F`, faint grid, texture, no cards, no page scroll | ✅ **`overflow: hidden` was REMOVED from `html, body`** — see §12. The no-scroll result now comes from the composition fitting its target, and every vertical anchor is expressed in `vh` |
 | Core centred, ~60–62% viewport height | ✅ `61vh` square, centred on the **viewport** — it does **not** move when the dock opens |
 | ≥ 5 ring layers | ✅ tick ring, sense tiles, two dashed counter-rotating rings, striped inner ring, progress arc, satellites, centre mark |
 | Fine tick ring ≥ 60 | ✅ **96** |
@@ -212,15 +212,19 @@ Defect 5 is the one that matters: **an omission was being rendered as a finding.
 calling a working directory a sandbox — see ADR-ISOLATION — which is why it is in the ledger at that length.
 
 **`design/BENCH_PLAN.md`** gives the exact owner commands for whisper.cpp (`--print-timings`, real-time factor) and
-llama.cpp (`llama-bench -p 512 -n 128 -r 3`, prompt-eval and generation separately), an empty results template, and
-the rule that **all three runs are reported** and a best-of-three is a number chosen for looking good. **It has not
-been run.**
+for **two distinct llama.cpp model-class plans** — a 1.5B–4B model fully resident on the 4 GB GPU (`-ngl 999`) and
+a 7B–8B model with partial offload (`-ngl <partial>`, with a split-point calibration table) — plus a `-ngl` field
+and a printed `N/M` confirmation in every template, an empty results template, and the rule that **all three runs
+are reported**. **It has not been run, and it states no model speed, model size or latency figure.**
 
 ---
 
 ## 6 · Part D — the draft ADRs
 
-`design/adr/`. **All five are `PROPOSED`, not accepted, and no code implements any of them.**
+`design/adr/`. **SIX ADRs were requested and SIX are present. All six are `PROPOSED`, not accepted, and no code
+implements any of them.** The six are named here so the count cannot be read two ways:
+
+**ADR-INFERENCE · ADR-VOICE · ADR-SELF-CHANGE · ADR-ISOLATION · ADR-CLOUD · ADR-AUTONOMY**
 
 | ADR | Proposes | What the owner must decide |
 |---|---|---|
@@ -228,7 +232,8 @@ been run.**
 | **VOICE** | In-window push-to-talk; global hotkeys **only** via `RegisterHotKey` as toggles; **no keyboard hooks, ever**; mic state always visible; **audio memory-only** | Whether a global hotkey is wanted (**default: no**); the chord; max utterance length |
 | **SELF-CHANGE** | Growth ladder L0–L5 where **APEX never reaches L5**; protected set it may never modify: **ECP, Lockdown, audit, redaction, this ADR set** | Confirm the protected set is complete — **a missing entry is the failure mode, and it is the owner's list** |
 | **ISOLATION** | OS-enforced vs working-directory; **APEX must not say "sandbox"** for the latter; today APEX has working-directory confinement and **nothing else** | Accept the vocabulary rule; whether any real isolation level is wanted |
-| **CLOUD** | Default **OFF**; redacted text only; audit record, file contents, paths, identity, audio never sent; redaction **before** the request is built | Whether cloud is acceptable at all (**recommended: no**); per-request vs session |
+| **CLOUD** | Sits inside the owner's locked **L11** — OFF by default, and if ever enabled, only through the owner's **own custom URL and own keys**. Proposes, on top of L11: redacted text only; audit record, file contents, paths, identity and audio never sent; redaction **before** the request is built | Whether to build it at all; the scope of what may be sent; per-request vs session. **L11 itself is not reopened.** |
+| **AUTONOMY** | Per-**capability** permission levels: **ask every time** (default), **ask once per session**, **auto for reversible**, **never**. Three invariants: **APEX cannot raise its own level**; **the owner can revoke, effective on the next invocation**; some capabilities may **never** leave level 0 (Lockdown, audit, redaction, ADR-SELF-CHANGE's protected set) | Accept per-capability levels at all; which capabilities may be auto and whether reversibility is **demonstrated** rather than asserted; confirm the never-above-0 list; how long a session lasts |
 
 Each ADR lists what it changes in existing rules and what happens if rejected. **Rejection is a valid outcome for
 every one of them**, and each says so in its own words.
@@ -281,7 +286,7 @@ a mockup nothing serves, and a read-only probe with fixture tests.
 | `design/desk-mockup/shots/` | **EMPTY** — screenshots were not produced (no browser binary). |
 | `design/DESK_TOOL_EVALUATION.md` | Part B. Seven repos, read from the API. |
 | `design/BENCH_PLAN.md` | Part C commands and an empty results template. |
-| `design/adr/ADR-{INFERENCE,VOICE,SELF-CHANGE,ISOLATION,CLOUD}.md` | Part D, all PROPOSED. |
+| `design/adr/ADR-{INFERENCE,VOICE,SELF-CHANGE,ISOLATION,CLOUD,AUTONOMY}.md` | Part D — **six** ADRs, all PROPOSED. |
 | `src/system/bench-env.js` | The probe. 337 lines, zero dependencies. |
 | `tests/bench-env.test.js` | 12 fixture tests. |
 | `src/cli.js` | `bench-env` command, help entry, three node imports. |
@@ -315,5 +320,265 @@ a mockup nothing serves, and a read-only probe with fixture tests.
 
 ---
 
-**STOP.** DESK-1 is not started. Nothing is merged. Nothing is cut over. `main` is `fb09e73`. The five ADRs await
+**STOP.** DESK-1 is not started. Nothing is merged. Nothing is cut over. `main` is `fb09e73`. **The six ADRs** await
 the owner's decision, and the mockup awaits the owner's eyes.
+
+---
+
+# §12 · DESK-0 REVIEW CORRECTIONS
+
+**Appended, not rewritten.** Everything above is the original DESK-0 report as it was committed at `24bc06d`; §12
+is the record of the review corrections. **No earlier report and no ledger history was deleted or altered.**
+
+**Verdict:** all six requested corrections are made. **Nothing was pushed, no PR was opened, nothing merged, and
+DESK-1 was not started.** The changes are confined to `design/` and this report, **except one CSS file** — and the
+one file that mattered most, `desk.js`, is **byte-identical to `24bc06d`**.
+
+---
+
+## 12.1 · Branch, HEAD and tree at the start of the corrections
+
+```
+$ git rev-parse --abbrev-ref HEAD
+arena/c4691a2f-a-p-e-x
+
+$ git rev-parse HEAD
+c1900d1b0563dcd62375dc3de2d0dfb1b56f6f49   DESK-0 report: CI 48704470114 8/8, all five flake hunts green
+
+$ git status -sb
+## arena/c4691a2f-a-p-e-x            (clean, no untracked files)
+
+$ git rev-parse main
+fb09e73f2d875fe8697d731c9b9845dd054a0465      ✅ the required hash, untouched
+```
+
+**DESK-0's files were confirmed present at that HEAD before any edit** (`git ls-tree`): all ten files under
+`design/`, plus `src/system/bench-env.js`, `tests/bench-env.test.js`, the ledger and this report. The ADR directory
+contained **5** files — `AUTONOMY` was the missing one, which matched the review. `shots/` was empty.
+
+---
+
+## 12.2 · The six corrections
+
+### 1 · `ADR-AUTONOMY.md` — written, PROPOSED
+
+Covers the four per-capability levels — **ask every time** (the default), **ask once per session**, **auto for
+reversible**, **never** — and three invariants: **APEX cannot raise its own permission level**, **the owner can
+revoke and revocation takes effect on the next invocation**, and a never-above-0 list (Lockdown, audit, redaction,
+ADR-SELF-CHANGE's protected set). Risks, alternatives, and the consequences of acceptance **and** rejection are
+each given their own section. It states in its own words that it is **not an approved policy and not implemented**.
+The report now says **six** ADRs and names all six.
+
+### 2 · `overflow: hidden` removed from `html`/`body`
+
+Removed, **not worked around** — and deliberately **not replaced with another hiding trick**: there is no
+`clip-path` anywhere in the file and no `contain` used to conceal. Two things were done instead:
+
+- **`html, body` no longer clip at all**, and the reason is written into the stylesheet in place of the rule — a
+  control pushed past the edge would otherwise have been invisible *and* unreachable while the page looked correct.
+- **The composition was made to fit its 1920×1080 target**, by expressing the vertical anchors in viewport units.
+  At 1080 these are arithmetically identical to the original pixel values, which is how the design is preserved
+  rather than changed:
+
+| Anchor | Was | Now | At 1080px |
+|---|---|---|---|
+| caption | `bottom: 96px` | `bottom: 8.89vh` | **96.01 px** |
+| command line | `bottom: 48px`, `height: 34px` | `bottom: 4.44vh`, `height: clamp(22px, 3.15vh, 34px)` | **47.95 px**, **34.02 px** |
+| top bar | `height: 56px` | `height: 5.19vh` (min 34px) | **56.05 px** |
+| preview badge | `top: 62px` | `top: 5.74vh` | **61.99 px** |
+| gauge stack | `gap: 26px` | `gap: clamp(10px, 2.4vh, 26px)` | **26 px** |
+| banners | `bottom: 18px` | `bottom: 1.67vh` | **18.04 px** |
+
+**The result, stated as arithmetic rather than as a claim:** the bottom stack occupies y **942–1032** and the top
+bar y **0–56** within a 1080px frame, with the preview badge starting at **62**. Nothing overlaps and nothing
+extends past 1080. At a 700px-tall window the same percentages scale (caption anchor 62.2px, command 31.1px) while
+the Core keeps its **61vh** band — so the spacing shrinks *with* the Core instead of crowding it. **At any height
+where the content does not fit, a scrollbar appears. That is the intended, honest signal.**
+
+**One `overflow: hidden` remains, on `.command-text`** — single-line text truncation with an ellipsis on a command
+field, which hides *characters from a value*, not a control or a piece of layout, and is annotated in place as such.
+Two others were **removed** while auditing (the evidence card's and the dock body's `overflow-x`), because they
+served nothing and could have hidden a row.
+
+**No claim is made that this looks right.** See §12.6.
+
+### 3 · `BENCH_PLAN.md` — the model-size comparison
+
+The LLM section is now **two distinct later-run plans**:
+
+- **Plan A — 1.5B–4B fully resident on the 4 GB GPU**, with `-ngl 999`, a confirmation that the printed `N/M` shows
+  full offload, and a VRAM check to catch a silent spill. A spilled run is explicitly told to be reported under
+  Plan B's interpretation rather than as a resident result.
+- **Plan B — 7B–8B with partial offload**, where **finding the split point is part of the experiment**: a
+  calibration table records every `-ngl` tried, the printed `N/M`, VRAM after load, and whether it spilled —
+  including the ones that failed.
+
+Each plan's template records **model name, quantisation, file size, `-ngl` as requested, `N/M` as printed, context
+size, prompt-eval time and tok/s, generation time and tok/s, time to first token, peak VRAM, peak RAM, three
+runs, and the machine digest.** A separate comparison table exists to be filled only after both have run.
+
+**Every run is `NOT RUN`.** The plan states no model speed, no file size in bytes, and no latency — and says why:
+an illustrative "a 3B does about N tok/s" is a fabricated benchmark with a friendly face. **The STT section is
+untouched and still `NOT RUN`.** The unsupported "Q4_K_M and Q8_0 differ by roughly 2×" claim was **removed**.
+
+### 4 · `ADR-INFERENCE.md` — the numeric budgets withdrawn
+
+`< 50 ms`, `≤ 800 ms` and `≤ 4000 ms` are **gone as claims**, and the document says so in a withdrawal paragraph
+that names the old figures rather than quietly deleting them. "A tier is a ceiling, not an aspiration" is gone.
+
+In their place: the tiers survive **as vocabulary only, with no budget attached**; the owner's **realtime, roughly
+under 1–2 seconds** target is recorded as the owner's *target and not a measurement*; and the three millisecond
+figures appear only inside a table explicitly headed **"UNAPPROVED HYPOTHESES, for the owner to decide after
+DESK-2"**, with `H2` deliberately left blank because proposing a millisecond count for it would repeat the original
+error. **The ADR remains PROPOSED and no code was added.**
+
+### 5 · `DESK_TOOL_EVALUATION.md` — the OCR claim is auditable
+
+§1 was rewritten so every claim carries **the exact URL, the verbatim quoted text, the location on the page, the
+access date, and the scope of what the quote does not establish.** Both sources were **re-read on 2026-12-11**
+rather than quoted from the earlier summary.
+
+- **Primary:** `https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr`, §Remarks — *"APIs in the
+  Windows.Media.Ocr namespace are only supported for desktop apps with package identity. This means that the app is
+  installed and run from an MSIX package."*
+- **Corroborating:** `https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-api-desktop-app-support`
+  — the package-identity class list, which names `OcrEngine`, `OcrLine`, `OcrResult` and `OcrWord` individually.
+
+**The verdict stands as VERIFIED** — not because the earlier document said so, but because the source was read
+again and says so directly. It is now scoped honestly: the citation establishes the **documented** restriction, not
+observed behaviour, and the page's own *"the list might not be comprehensive"* caveat is reproduced.
+
+**One unsourced claim was removed entirely:** the `microsoft/WindowsAppSDK#867` issue number was **not re-read**
+during this correction, so it is now labelled **NOT READ — removed from the evidence** rather than left in as an
+aside. The MCP-spec claim is labelled for exactly what it is — release metadata from the GitHub API, **not** a
+reading of the specification itself.
+
+### 6 · `ADR-CLOUD.md` — aligned with L11
+
+Locked decision **L11** (cloud OFF by default; if ever enabled, the owner's **own custom URL and own keys**) is now
+quoted at the top and the ADR is written **inside** it. Two consequences are drawn: no built-in provider list and
+no "APEX account", and the owner's keys go only to the URL the owner named. **L11 is not reopened.**
+
+The ADR's own additions — the redaction rule, the never-send list, the visible indicator, the per-request
+confirmation — are now labelled **proposals, not owner decisions**, throughout. The **unsupported comparative speed
+claim was removed**: the document now says explicitly that it does **not** claim a hosted model is faster, because
+nothing in this project has measured a local model's latency. Rejection is no longer framed as already decided.
+
+---
+
+## 12.3 · Files changed
+
+| File | Change | Kind |
+|---|---|---|
+| `design/adr/ADR-AUTONOMY.md` | **new** | addition |
+| `design/desk-mockup/desk.css` | `overflow: hidden` removed from `html, body`; 8 anchors converted to viewport units; 2 needless clippings removed; 1 annotated text ellipsis kept | **correction** |
+| `design/BENCH_PLAN.md` | LLM section replaced with Plan A / Plan B + calibration + comparison; false 2× claim removed | **correction** |
+| `design/adr/ADR-INFERENCE.md` | numeric budgets withdrawn; tiers kept as vocabulary; hypotheses table added | **correction** |
+| `design/DESK_TOOL_EVALUATION.md` | §1 rewritten with URLs, verbatim quotes, access dates, scope; `#867` demoted to NOT READ | **correction** |
+| `design/adr/ADR-CLOUD.md` | L11 quoted; extra limits relabelled as proposals; speed claim removed | **correction** |
+| `reports/DESK_0_REPORT.md` | five → six ADRs; AUTONOMY row; Part A/C wording; this §12 appended | addition |
+| `design/desk-mockup/desk.js` | **UNCHANGED** — byte-identical (`9bdf56dd…a1fd1cea0a7e`) | **none** |
+| `design/desk-mockup/index.html` | **UNCHANGED** | **none** |
+
+**No test and no assertion was changed.** No executable product code was touched: `src/`, `tests/` and `bin/` are
+untouched in this correction, so **no targeted test run was required and none was performed.** The full suite was
+**not** re-run, because these edits cannot reach it — `design/` is imported by nothing, which §12.4 re-verifies.
+
+---
+
+## 12.4 · Validation actually performed
+
+Each check below is new in this correction, except where marked reused.
+
+| Check | What it establishes | Result |
+|---|---|---|
+| `git ls-tree` for DESK-0 files at HEAD | The work is here, not on another branch | ✅ all present |
+| Parse `desk.css` with comments stripped, find any rule whose selector is `html`/`body` and whose body declares `overflow` | The forbidden rule is gone, **and no equivalent** | ✅ **NONE** |
+| Same parse, search `clip-path` | No hiding trick replaced it | ✅ **none** |
+| Same parse, dump the `.desk` block | The stage does not clip either | ✅ `position: fixed; inset: 0;` only |
+| Arithmetic of every converted anchor at 1080px | The design is preserved, not altered | ✅ 96.01 / 47.95 / 34.02 / 56.05 / 61.99 px |
+| Arithmetic at a 700px viewport vs the 61vh Core | Spacing shrinks with the Core instead of crowding it | ✅ Core 136.5–563.5, caption top 595.8 |
+| `grep -cE '\son[a-z]+="'` on `index.html` | No inline event handlers | ✅ **0** |
+| `grep -cE 'style="'` on `index.html` | No inline style attributes | ✅ **0** |
+| `grep -cE '\.on[a-z]+\s*='` on `desk.js` | No handlers assigned in JS | ✅ **0** |
+| `grep -nE '\.style\.'` on `desk.js` | No runtime style writes | ✅ **0** |
+| `sha256sum desk.js` vs the recorded pre-correction hash | `desk.js` was not changed | ✅ **identical** |
+| `node --check` on `desk.js` and `desk.css`'s neighbour files | Nothing was broken | ✅ OK |
+| Scan `BENCH_PLAN.md` for invented tok/s or ms figures | No fabricated benchmark | ✅ **none** |
+| Status line of all six ADRs | Every one is PROPOSED | ✅ **6/6** |
+
+**Rendered CSS was checked by parsing, not by eye.** No browser exists in this environment (§12.6).
+
+---
+
+## 12.5 · Ledger, tests, and what CI can say
+
+- **Ledger: no new row.** `L-127` remains the last row, and it already covers DESK-0's two source-tree touches.
+  This correction touched **no test and no product code**, so there is nothing for the ledger to record. **The
+  earlier ledger history was not edited.**
+- **Tests deleted: 0. Assertions removed: 0. Tests modified: 0.**
+- **CI: no run tests the correction commit.** CI's last verdict remains **`48704470114` @ `24bc06d`**, which tested
+  the **pre-correction** DESK-0 commit and says nothing about this work. The suite result quoted in §2 above is
+  likewise the `24bc06d` result, **reused, not re-run**, and it remains valid because no executable file changed.
+
+  **CORRECTION TO THIS SECTION, ADDED AFTER REVIEW.** The first version of §12 said the corrections were "complete"
+  while they existed only as **uncommitted working-tree edits**: local and remote HEAD were both `c1900d1`, which
+  predates them. A report describing edits that are not on the branch is not evidence, and claiming otherwise was
+  wrong. The edits were sound; the claim of delivery was not. They are now committed on this branch, and the commit
+  hash is recorded in §12.8 below, where it can be checked with `git show` rather than taken on trust.
+
+---
+
+## 12.6 · NOT DELIVERED
+
+- **Screenshots — still none.** No Playwright browser, no system Chrome/Chromium/Edge; `resolveBrowser()` returns
+  `null` and downloading a binary is outside the permitted hosts. `design/desk-mockup/shots/` is still empty.
+- **A visual pass — still none.** The layout was verified **by parsing and by arithmetic**. **The `vh` conversion
+  has never been seen rendered.** It is arithmetically identical at 1080px, and that is a different claim from
+  "it looks right".
+- **A browser or headless run of the corrected mockup** — not performed, because there is no browser.
+- **DESK-1** — not started. **Nothing merged, nothing cut over, nothing pushed.**
+
+## 12.7 · UNVERIFIED
+
+- **Mockup appearance** — not looked at, by anyone.
+- **Screenshots** — do not exist.
+- **Bloom** — written, never seen.
+- **Phone layout** — not assessed; the mockup targets 1920×1080.
+- **Scene feel** — requires a human at a screen.
+- **Rail appearance** — from Stage D; driven in a browser on CI, **never judged by eye**.
+- **Toast appearance** — from Stage D; the string is tested, the rendering is not.
+- **Owner-hardware performance** — nothing measured on the owner's machine. Every figure in `BENCH_PLAN.md` is
+  a blank field, including both model-class plans.
+- **The corrected layout at any viewport** — arithmetic only. **The `vh` change in particular is UNVERIFIED
+  visually**, and it is the single change in this correction most likely to look different from the intent.
+- **`Windows.Media.Ocr` behaviour** — documented, **not observed** on any machine.
+- **Every repository claim in the tool evaluation** resting on documentation rather than execution.
+- **The interactive budget (21/15, 21/15, 22/15)** — unchanged, pre-existing, recorded not enforced.
+
+---
+
+**STOP.** No DESK-1. No cutover. No merge. Nothing pushed. `main` is `fb09e73`.
+
+---
+
+## 12.8 · Evidence of delivery
+
+**Added after review, because §12 as first written was not verifiable.** The corrections existed in the working
+tree but had **not been committed or pushed**, so the branch still pointed at `c1900d1` — which contains the
+DESK-0 report and none of the corrections. **That was a real failure of evidence, not a formatting problem**, and it
+is recorded here rather than fixed quietly.
+
+The corrections are now committed on `arena/c4691a2f-a-p-e-x` in a single commit whose hash is printed in the
+review response that accompanies this section. To verify:
+
+```
+git show --stat <correction-commit>
+git show <correction-commit> -- apex_app/design/adr/ADR-AUTONOMY.md
+git show <correction-commit> -- apex_app/design/desk-mockup/desk.css
+```
+
+**One defect was found and fixed while preparing that commit:** an explanatory comment in `desk.css` still
+described a letterboxed fixed-frame approach that had been abandoned in favour of the `vh` conversion. The comment
+named a `.stage` selector that does not exist. It described a design that was not the one shipped — the same class
+of error as a report claiming uncommitted work is delivered. It is corrected in the committed version.

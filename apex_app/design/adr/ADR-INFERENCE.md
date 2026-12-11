@@ -33,22 +33,63 @@ sentence and propose what to do about it. That collides with the no-inference ru
 3. **Closed JSON schema, validated twice.** The sidecar answers in a closed schema; the **registry** validates what
    is proposed and the **ECP** decides whether it may happen. A model's output is *untrusted data*, exactly as an
    unknown user's typed line is.
-4. **Speed tiers T0 / T1 / T2**, declared rather than assumed (below).
+4. **Tier vocabulary T0 / T1 / T2**, as a shared way to *talk* about speed — **with no numbers attached**. Numeric
+   budgets are unapproved hypotheses for the owner to decide after DESK-2 measurement (below).
 5. **Default OFF.** With no sidecar configured the feature does not exist and every test runs against a fake.
 
 ---
 
-## Speed tiers — what the desk promises at each
+## Tiers — vocabulary only, and NO numbers
 
-The desk's replies must be *fast*. That is a product requirement, so it needs a declared budget rather than a hope.
+**THE EARLIER VERSION OF THIS ADR PUT NUMBERS HERE (`< 50 ms`, `≤ 800 ms`, `≤ 4000 ms`) AND CALLED THEM CEILINGS.
+THAT WAS WRONG AND IT HAS BEEN WITHDRAWN.** Those figures were invented for this document. Nothing measured them,
+the owner never agreed to them, and calling them "a ceiling, not an aspiration" would have turned a guess into a
+product requirement — which is the exact failure this project treats as worse than an omission.
 
-| Tier | Meaning | Budget | Desk behaviour |
-|---|---|---|---|
-| **T0 — deterministic** | No model involved. The matcher, the registry, the governor. | **< 50 ms** | Everything that can be answered without inference must be. This is the default and the floor. |
-| **T1 — fast model** | A small local model for classification and phrasing. | **≤ 800 ms to first token** | May replace a T0 answer only when T0 has no answer. Never blocks a T0 path. |
-| **T2 — slow model** | A larger model for synthesis and planning. | **≤ 4000 ms** | Must show a working indicator. Must be interruptible. Must never sit between the owner and Lockdown. |
+**What the owner has actually said:** the target is *realtime* — roughly **under 1–2 seconds** for a reply. That
+is the owner's stated **target**, not a measurement, and this ADR does not convert it into a service-level
+guarantee. It is recorded here so the numbers below have something honest to be compared against later.
 
-**A tier is a ceiling, not an aspiration.** If a model cannot meet T1 it is demoted to T2 and the desk says so.
+### The three tiers, as names for a shape rather than a contract
+
+| Tier | Meaning | Budget |
+|---|---|---|
+| **T0 — deterministic** | No model involved. The matcher, the registry, the governor. | **none stated** |
+| **T1 — model in the reply path** | A local model contributes to an answer the owner waits for. | **none stated** |
+| **T2 — model behind a wait** | A local model works while the desk shows it is working. | **none stated** |
+
+**Why keep the names at all?** Because a conversation needs a word for "the fast one" and "the slow one", and
+because the distinction between *in the reply path* and *behind a wait* is a real design difference that does not
+depend on any millisecond figure. **The names carry no promise.**
+
+### What must happen before any number is attached
+
+1. **DESK-2 measurement.** `design/BENCH_PLAN.md` defines two model classes to run — a 1.5B–4B model fully on the
+   4 GB GPU, and a 7B–8B model with partial offload — measuring prompt-eval and generation separately. **Not one
+   of those runs has happened.**
+2. **The owner reads the results and sets the target**, or declines to set one.
+3. **Only then** does a number appear in a document, and it appears as an *observation on a named machine*, not as
+   a promise made to every owner.
+
+### Suggested tier budgets — UNAPPROVED HYPOTHESES, for the owner to decide after DESK-2
+
+**Everything in this subsection is a hypothesis. None of it is a ceiling, a promise, or a product requirement, and
+none of it may be cited as one.** It is written down only so the owner has a starting point to accept, amend or
+throw away.
+
+| Hypothesis | Suggested figure | Status |
+|---|---|---|
+| H1 — a reply that includes a model should feel immediate | somewhere **under the owner's 1–2 s target**, not a separate number | **UNAPPROVED** — the owner's target is the only figure with the owner's authority behind it |
+| H2 — deterministic (T0) paths should be imperceptible | a figure to be proposed after measurement | **UNAPPROVED, and deliberately blank** — proposing a millisecond count here would be the same error as before |
+| H3 — anything slower than the owner's target should show a working state | yes/no, not a number | **UNAPPROVED** — this is a design opinion, not a measurement |
+
+**If the owner never sets a budget, that is a valid outcome** and the desk ships without one. A product with no
+published latency promise is more honest than one with a published promise it has never measured.
+
+### The one rule that survives without any number
+
+**T0 is the floor.** A line the deterministic path can answer must never be routed through a model. This needs no
+millisecond figure to be true, and it is unchanged from today's behaviour.
 
 ---
 
@@ -83,7 +124,9 @@ that a test does not have.
 ## What the owner must decide
 
 1. **Accept or reject the relaxation.** This is the whole ADR. Everything else is downstream.
-2. **If accepted: which tier is the product's promise?** A T1-only deck and a T2-capable deck are different products.
+2. **If accepted: what latency target does the owner actually want?** The owner has said *realtime, roughly under
+   1–2 seconds*. That is a target and not a measurement, and whether it becomes a published promise is the owner's
+   call — **after DESK-2, not before.**
 3. **Who may start the sidecar?** Owner-only, manually, every session? Or may APEX offer to start an already-
    installed one? *This document recommends: owner-only. A process APEX can start is a process APEX can be tricked
    into starting.*
