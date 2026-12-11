@@ -447,6 +447,22 @@ describe('DESK-1 - the layout geometry is structural, not flow-dependent', () =>
     assert.match(bar, /bottom:/, 'the command bar has no bottom anchor');
   });
 
+  it('lets the staleness mark outrank a failed read as well as a successful one', () => {
+    // The bug attempt 1 of CI found: refresh()'s failure branch was not guarded, so an in-flight read that
+    // settled as an error painted UNAVAILABLE over the watchdog's DEGRADED. Both words are honest, which is
+    // why it was easy to miss - the page flapped between two true statements and a reader saw whichever
+    // landed last. Asserted structurally: the guard precedes BOTH branches.
+    const guard = DESK_CLIENT.indexOf('if (streamDegraded) return;');
+    assert.ok(guard > 0, 'the staleness guard is gone from refresh()');
+    const failureBranch = DESK_CLIENT.indexOf("'the desk state could not be read'");
+    assert.ok(failureBranch > guard, 'the failure branch runs before the staleness guard');
+    // And the failure branch uses the watchdog's own word, so one condition has one name.
+    const failurePaints = DESK_CLIENT.slice(guard, failureBranch);
+    assert.match(failurePaints, /state: 'DEGRADED'/, 'the failure branch does not paint DEGRADED');
+    assert.equal(/UNAVAILABLE'/.test(DESK_CLIENT), false,
+      'a second word for the same condition is still present');
+  });
+
   it('draws no time-driven sweep that could be read as progress', () => {
     // The correction: a ring that rotated with elapsed time read as progress. The only rotation left must be
     // gone, and nothing in the page or client may call the ring progress.

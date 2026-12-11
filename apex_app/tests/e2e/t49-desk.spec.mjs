@@ -236,7 +236,13 @@ test('D1-STREAM: the desk is driven by the live stream and marks itself stale wh
     );
     // DEGRADED, not the last comfortable word. A page that cannot hear the engine does not know it is idle.
     await expect(page.locator('#desk')).toHaveAttribute('data-state', 'DEGRADED');
-    await expect(page.locator('#core-word')).toHaveText('DEGRADED');
+    // Read the word and report what was actually there on failure. Attempt 1 of the first CI run failed this
+    // line as a bare locator timeout, which said nothing about WHY; the cause was an in-flight state read
+    // painting UNAVAILABLE over the watchdog's word. The fix is in the client (one condition, one word), and
+    // this assertion now names the two words instead of timing out opaquely.
+    const word = (await page.locator('#core-word').textContent()) ?? '';
+    const sub = (await page.locator('#core-sub').textContent()) ?? '';
+    expect(word.trim(), `the Core read "${word}" / "${sub}" while the stream was cut`).toBe('DEGRADED');
   } finally {
     await context.close();
   }

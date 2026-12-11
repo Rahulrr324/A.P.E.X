@@ -866,15 +866,25 @@ export const DESK_CLIENT = `'use strict';
 
   function refresh() {
     return api('GET', '/api/desk/state').then(function (result) {
+      // THE STALENESS MARK OUTRANKS *BOTH* OUTCOMES, SUCCESS AND FAILURE.
+      //
+      // The first version guarded only the success path. When the server stopped, an in-flight read could
+      // settle as a failure and paint its own word over the watchdog's - so the page flickered between two
+      // different words for the same condition, and a test that waited for one of them saw whichever landed
+      // last. Both words were honest, which is exactly why the bug was easy to miss: the page was never
+      // lying, it was just unstable, and an unstable marker is one a reader stops believing.
+      //
+      // Now the watchdog owns the word while the stream is cut, and the failure path simply does not paint.
+      // The guard runs at resolution time, so a promise that settles after the mark is dropped either way.
+      if (streamDegraded) return;
       if (!result.ok || !result.body) {
+        // DEGRADED, the same word the watchdog uses, with the detail in the sub-line. One condition, one word.
         paintState({ lock: { state: 'unknown', label: 'Latch unavailable' },
-          core: { state: 'DEGRADED', word: 'UNAVAILABLE', reason: 'the desk state could not be read' },
+          core: { state: 'DEGRADED', word: 'DEGRADED', reason: 'the desk state could not be read' },
           caption: 'The engine is not answering, so nothing here should be trusted as current.' });
         return;
       }
-      // A staleness mark outranks a fresh-looking payload: if the stream is cut, a successful single fetch
-      // does not make the page live again. Only a frame clears the mark (see noteFrame).
-      if (!streamDegraded) paintState(result.body);
+      paintState(result.body);
       paintAttention(result.body.attention);
     });
   }
