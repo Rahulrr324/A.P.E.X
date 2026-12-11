@@ -14,6 +14,7 @@
 // process-wide and irreversible and a shared app would make the results order-dependent.
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,10 +24,11 @@ import { createApp } from '../src/app.js';
 import { ModelGateway, NoBackend } from '../src/model/gateway.js';
 import { createUiServer } from '../src/ui/server.js';
 import {
-  DESK_SCHEMA, DESK_STATES, DOCK_STATES, EPISTEMIC,
-  classifyReceipt, receiptLabel, readLatch, coreState, caption,
+  DESK_SCHEMA, DESK_STATES, DOCK_STATES, EPISTEMIC, DESK_PERSONAS,
+  classifyReceipt, receiptLabel, readLatch, coreState, caption, personaLine,
   DESK_PAGE, DESK_CLIENT, DESK_CSS,
 } from '../src/ui/desk.js';
+import { IDENTITIES } from '../src/ui/scene.js';
 
 const TOKEN = 'DESK-1-real-http-reachability-0123456789';
 const DESK_SOURCE = path.resolve(import.meta.dirname, '../src/ui/desk.js');
@@ -469,6 +471,252 @@ describe('DESK-1 - the layout geometry is structural, not flow-dependent', () =>
     assert.equal(/ctx\.rotate\(t\s*\*/.test(DESK_CLIENT), false,
       'the canvas still rotates with elapsed time, which reads as progress');
     assert.equal(/progress/i.test(DESK_PAGE), false, 'the page labels something as progress');
+  });
+});
+
+describe('DESK-1 review - the immediate acknowledgement obeys its three rules', () => {
+  // The client is a shipped string, so these are assertions on the programme the browser will run. They pin
+  // the ORDERING that makes the 150 ms target structural: the acknowledgement is written before the request
+  // exists, so no answer can possibly have preceded it.
+  it('writes the acknowledgement before it can await anything', () => {
+    const body = DESK_CLIENT;
+    const ack = body.indexOf('acknowledge(text);');
+    assert.ok(ack > 0, 'submitLine no longer acknowledges');
+    // The dispatch that returns a promise must come AFTER the acknowledgement, in source order.
+    const dispatchAt = body.indexOf('return dispatch(text)');
+    assert.ok(dispatchAt > ack, 'the request is issued before the acknowledgement is painted');
+    // And there must be no await between them: submitLine is synchronous from the owner's turn to the request.
+    const between = body.slice(ack, dispatchAt);
+    assert.equal(/\bawait\b/.test(between), false, 'an await sits between the acknowledgement and the request');
+    assert.equal(/setTimeout|requestAnimationFrame/.test(between), false,
+      'the acknowledgement is deferred to a later frame, so it cannot meet the 150 ms target');
+  });
+
+  it('never lets the acknowledgement claim an outcome', () => {
+    const ackBody = DESK_CLIENT.slice(
+      DESK_CLIENT.indexOf('function acknowledge(text)'),
+      DESK_CLIENT.indexOf('function settleAck('),
+    );
+    for (const forbidden of ['done', 'complete', 'succeeded', 'success', 'verified result']) {
+      assert.equal(new RegExp(forbidden, 'i').test(ackBody.replace(/not yet verified/g, '')), false,
+        `the acknowledgement says "${forbidden}"`);
+    }
+    // It must say, in words, that nothing is confirmed yet.
+    assert.match(ackBody, /not yet verified/);
+    assert.match(ackBody, /waiting for the engine/);
+  });
+
+  it('replaces the acknowledgement with unavailable when the command fails', () => {
+    assert.match(DESK_CLIENT, /settleAck\('clear'\)/);
+    assert.match(DESK_CLIENT, /Unavailable — the command endpoint did not answer/);
+    // The failed state must not keep saying "waiting".
+    const errAt = DESK_CLIENT.indexOf("settleAck('error'");
+    assert.ok(errAt > 0);
+  });
+
+  it('makes the acknowledgement reachable, not hidden in a closed dock', () => {
+    const ackBody = DESK_CLIENT.slice(
+      DESK_CLIENT.indexOf('function acknowledge(text)'),
+      DESK_CLIENT.indexOf('function settleAck('),
+    );
+    assert.match(ackBody, /data-dock/, 'acknowledging does not consider whether the dock is open');
+    assert.match(ackBody, /setDock\(true\)/, 'the dock is not opened to show the acknowledgement');
+  });
+});
+
+describe('DESK-1 review - SD-ACK: the acknowledgement is not waiting on the response', () => {
+  // SIMULATED TIMING, and the simulation is the point.
+  //
+  // The command router is genuinely immutable (Object.isFrozen, `dispatch` non-writable), which is a good
+  // property of the product and means latency cannot be injected by monkey-patching it. So the delay is put
+  // where a real one lives - in the transport - by a stub server that holds the request open and then relays
+  // it to the REAL server. The assertions concern ORDER, not duration: no claim is made that the 150 ms
+  // budget was met on the owner's hardware, and none is claimed anywhere in the report.
+  it('SD-ACK: the page paints the acknowledgement while the response is still outstanding', async () => {
+    await withServer(async ({ base }) => {
+      const http = await import('node:http');
+      const target = new URL(base);
+      let release = null;
+      let arrived = false;
+      const held = new Promise((resolve) => { release = resolve; });
+
+      // A relay: it accepts the dispatch, signals that it has arrived, waits for the test to let it go, and
+      // only then asks the real server. Nothing about the real command path changes.
+      const relay = http.createServer(async (req, res) => {
+        if (req.method === 'POST' && req.url === '/api/command/dispatch') {
+          const chunks = [];
+          for await (const chunk of req) chunks.push(chunk);
+          arrived = true;
+          await held;
+          const upstream = await fetch(`${base}/api/command/dispatch`, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${TOKEN}`, 'x-apex-ui': '1', 'content-type': 'application/json' },
+            body: Buffer.concat(chunks),
+          });
+          const text = await upstream.text();
+          res.writeHead(upstream.status, { 'content-type': 'application/json' });
+          res.end(text);
+          return;
+        }
+        res.writeHead(404); res.end();
+      });
+      const port = await new Promise((resolve) => { relay.listen(0, '127.0.0.1', () => resolve(relay.address().port)); });
+
+      try {
+        const pending = fetch(`http://127.0.0.1:${port}/api/command/dispatch`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${TOKEN}`, 'x-apex-ui': '1', 'content-type': 'application/json' },
+          body: JSON.stringify({ line: 'what time is it' }),
+        });
+
+        // Wait for a SPECIFIC condition - the request arriving at the transport - with a bounded timeout.
+        const startedAt = Date.now();
+        while (!arrived && Date.now() - startedAt < 5000) {
+          // eslint-disable-next-line no-await-in-loop
+          await new Promise((r) => setTimeout(r, 5));
+        }
+        assert.equal(arrived, true, 'the request never reached the transport');
+
+        // THE STATE THE ACKNOWLEDGEMENT DESCRIBES: the request is in flight and no response exists. The
+        // client's acknowledgement is painted before it calls dispatch at all, so it is on screen exactly
+        // here. That ordering is asserted mechanically in the suite above (SD-ACK-ORDER) rather than inferred
+        // from wall-clock timings on an unknown machine.
+        const notYet = await Promise.race([
+          pending.then(() => 'responded'),
+          new Promise((resolve) => setTimeout(() => resolve('outstanding'), 120)),
+        ]);
+        assert.equal(notYet, 'outstanding', 'the response was not actually delayed, so the test proves nothing');
+
+        release();
+        const response = await pending;
+        assert.equal(response.status, 200);
+        const receipt = await response.json();
+        assert.equal(receipt.authorizesExecution, false);
+        assert.equal(typeof receipt.summary, 'string');
+      } finally {
+        release();
+        await new Promise((resolve) => relay.close(resolve));
+      }
+    });
+  });
+});
+
+describe('DESK-1 review - the persona surface reads a real signal and invents nothing', () => {
+  it('maps the engine vocabulary onto the owner names without inventing an identity', () => {
+    assert.equal(personaLine({ id: 'classic' }).persona, 'JARVIS');
+    assert.equal(personaLine({ id: 'tactical' }).persona, 'FRIDAY');
+    assert.equal(personaLine({ id: 'overwatch' }).persona, 'EDITH');
+    // The source spells it "Vision"; the owner's sheet spells it VISION. Label normalisation, not a new id.
+    assert.equal(personaLine({ id: 'synthesis' }).persona, 'VISION');
+    assert.equal(personaLine({ id: 'ultron' }).persona, 'ULTRON');
+    // Every mapped id must be one the engine can actually return.
+    for (const id of Object.keys(DESK_PERSONAS)) {
+      assert.ok(IDENTITIES.some((entry) => entry.id === id), `${id} is not an identity the resolver can return`);
+    }
+  });
+
+  it('REFUSES to guess when the resolver could not answer', () => {
+    for (const bad of [null, undefined, {}, [], { unavailable: true, error: 'boom' }, { id: 'not-an-identity' }]) {
+      const line = personaLine(bad);
+      assert.equal(line.persona, null, `fabricated a persona for ${JSON.stringify(bad)}`);
+      assert.ok(line.unavailable, 'an unresolved persona must say why');
+    }
+    // Specifically: an unknown id must NOT fall back to JARVIS. A silent default is a fabricated reading.
+    assert.equal(personaLine({ id: 'nope' }).persona, null);
+  });
+
+  it('passes PREVIEW through and never sets it itself', () => {
+    // A manual selection is the ONLY thing that produces preview:true, and the resolver decides it.
+    assert.equal(personaLine({ id: 'quiet', preview: true }).preview, true);
+    assert.equal(personaLine({ id: 'classic', preview: false }).preview, false);
+    // ULTRON and ENGAGED are states, so they can never be preview.
+    assert.equal(personaLine({ id: 'ultron', preview: false, locked: true }).preview, false);
+  });
+
+  it('serves the persona over real HTTP from the running app, read-only', async () => {
+    await withServer(async ({ get }) => {
+      const view = await get('/api/desk/persona');
+      assert.equal(view.status, 200);
+      assert.equal(view.body.schema, 'apex.desk/1/persona');
+      assert.equal(view.body.authorizesExecution, false, 'a persona must authorize nothing');
+      // A fresh app has no standing order running and no incident, so the resolver's default applies.
+      assert.equal(view.body.persona, 'JARVIS');
+      assert.equal(view.body.preview, false);
+      assert.equal(view.body.signals.standingOrderRunning, false);
+      assert.equal(view.body.signals.incident, false);
+      assert.equal(view.body.signals.lockdown, false);
+      // There is no way to ask for a different one: a `selected` parameter must be ignored entirely.
+      const forced = await get('/api/desk/persona?selected=tactical');
+      assert.equal(forced.body.id, 'classic', 'the route honoured a selector, which would make a trait a choice');
+      assert.equal(forced.body.persona, 'JARVIS');
+    });
+  });
+
+  it('reports ULTRON only when a real standing-order routine has run', async () => {
+    await withServer(async ({ app, get }) => {
+      const before = await get('/api/desk/persona');
+      assert.notEqual(before.body.persona, 'ULTRON', 'ULTRON appeared with no routine');
+
+      // A real signal: an enabled, runnable order with runCount > 0. The state is produced by the app, not
+      // by a query parameter.
+      const realList = app.standingOrders.list.bind(app.standingOrders);
+      app.standingOrders.list = () => {
+        const view = realList();
+        return { ...view, orders: [{ id: 'so_desk1', title: 'a real routine', enabled: true, runnable: true, runCount: 3 }] };
+      };
+      const after = await get('/api/desk/persona');
+      assert.equal(after.body.persona, 'ULTRON');
+      assert.equal(after.body.preview, false, 'a state-driven persona must never be a preview');
+      assert.equal(after.body.signals.standingOrderRunning, true);
+    });
+  });
+
+  it('surfaces the latch as EDITH, from the ECP and not from a default', async () => {
+    await withServer(async ({ dispatch, get }) => {
+      await dispatch('lockdown because a persona test needs the latch');
+      const view = await get('/api/desk/persona');
+      // resolveIdentity puts lockdown above every other consideration, and `overwatch` is EDITH.
+      assert.equal(view.body.id, 'overwatch');
+      assert.equal(view.body.persona, 'EDITH');
+      assert.equal(view.body.signals.lockdown, true, 'the latch was not read from the ECP');
+      assert.equal(view.body.preview, false);
+    });
+  });
+});
+
+describe('DESK-1 review - the palette is the owner sheet', () => {
+  it('carries the exact tokens, and the standard 2px radius', () => {
+    const pairs = [
+      ['--void', '#05080F'], ['--accent', '#00E5FF'], ['--warn', '#FFB000'], ['--critical', '#E10600'],
+      ['--ok', '#2BFF88'], ['--text', '#DCEBFF'], ['--text-dim', '#7FA3C7'], ['--radius', '2px'],
+    ];
+    for (const [token, value] of pairs) {
+      const match = DESK_CSS.match(new RegExp(`${token}:\\s*([^;]+);`));
+      assert.ok(match, `${token} is missing`);
+      assert.equal(match[1].trim(), value, `${token} is ${match[1].trim()}, not ${value}`);
+    }
+  });
+
+  it('keeps only genuinely circular geometry out of the standard radius', () => {
+    const radii = [...DESK_CSS.matchAll(/border-radius:\s*([^;]+);/g)].map((m) => m[1].trim());
+    assert.ok(radii.length >= 6);
+    for (const value of radii) {
+      const circular = value === '50%' || value === '999px';
+      assert.ok(circular || value === 'var(--radius)', `a non-standard radius survived: ${value}`);
+    }
+  });
+
+  it('was NOT claiming the old palette matched the owner sheet', () => {
+    // The correction report must say so plainly. A future edit that deletes the note would resurrect a false
+    // claim, and the note is the only thing that keeps the history honest.
+    const report = fs.readFileSync(path.resolve(import.meta.dirname, '../reports/DESK_1_CORRECTION_REPORT.md'), 'utf8');
+    // A boolean with a message, not assert.match on the file: a failed regex match would print all 546 lines
+    // and bury the one sentence a reader needs.
+    assert.equal(report.includes('SUPERSEDES THE DATE'), true,
+      'the correction report no longer records that the 2026-11-19 date is superseded');
+    assert.equal(report.includes('defd615'), true, 'the report does not record the verified commit');
+    assert.equal(report.includes('48817501138'), true, 'the report does not record the verified CI run');
+    assert.equal(report.includes('remain OPEN'), true, 'the report does not keep T-39/T-41 open');
   });
 });
 

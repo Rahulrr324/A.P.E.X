@@ -346,3 +346,201 @@ registered, and now exercised in CI: two of its three tests have passed on the C
 
 **What is red is not this work**: the Node suite has failed twice on two unrelated experience-store concurrency
 tests that I could not reproduce and did not touch. That is an open item, stated plainly rather than absorbed.
+
+---
+
+# REVIEW PASS — 2026-12-11
+
+> **SUPERSEDES THE DATE AND STATUS ABOVE, ADDITIVELY.**
+>
+> This file says at its head "Written 2026-11-19". **That date is wrong for this pass.** The correction work was
+> committed on 2026-12-11, and this review pass runs on **2026-12-11**. The earlier text is preserved above
+> verbatim and is not edited; where this section contradicts it, this section is later and correct.
+>
+> **Verified latest status:** commit **`defd615`**, CI run **`48817501138`**, **success, 8/8 jobs**, flake table
+> **75 distinct tests: 0 flaky, 0 always failing, 75 always passing** across attempts 1–5, and
+> `t49-desk.spec.mjs -> 3 passed`.
+>
+> **That green run does not close the earlier failures.** `48805235801` and `48813734655` are still in the history
+> above and still happened. The two Node-suite failures they recorded were two *different*, unreproducible
+> experience-store concurrency tests. All five flake hunts passing says the *browser* matrix was stable on this
+> commit; it says nothing about those two tests, which are not browser tests and did not run in the hunt matrix.
+> **No root cause is established for either, and a green run is not a root-cause analysis.**
+>
+> **T-39 and T-41 remain OPEN.** Nothing in this pass examined them. Their causes are not established, and a
+> passing job does not close a flake (**L-117**: a flake is not closed by non-recurrence).
+
+## R1. Palette — corrected, and the earlier "matching" claim was false with respect to the owner sheet
+
+The earlier §7 said the tokens were "aligned with the DESK-0 mockup". That was true of the product and the
+mockup **relative to each other** — and both were wrong against the owner's supplied sheet. They did not match
+the owner's set, and DESK-0's values are now **superseded** throughout.
+
+| Token | DESK-0 (superseded) | Owner sheet (now used) | Where |
+|---|---|---|---|
+| void | `#05080F` | `#05080F` | unchanged |
+| arc-cyan (accent) | `#38E1FF` | **`#00E5FF`** | product + mockup |
+| armor-gold (warn) | `#FFB347` | **`#FFB000`** | product + mockup |
+| armor-red (critical) | `#FF5B4A` | **`#E10600`** | product + mockup |
+| ok-green | `#46E08A` | **`#2BFF88`** | product + mockup |
+| text-hi | `#CFE6F2` | **`#DCEBFF`** | product + mockup |
+| text-mid | `#6E8A99` | **`#7FA3C7`** | product + mockup |
+| standard radius | 3px / 4px mix | **`2px`** (`--radius`) | product |
+
+Radii: every non-circular corner is now `var(--radius)` = 2px. Two `50%` (the latch dot and the attention dot)
+and two `999px` (the latch pill and the command bar) are kept because those shapes are genuinely circular/pill —
+rounding them to 2px would change the design, not conform to it.
+
+**A real leak was found while doing this**: the canvas accent fallback was hardcoded `'#38E1FF'`, so a
+stylesheet-load failure would have painted the superseded hue. It is now `#00E5FF`, with the reason in a comment.
+Two other occurrences of old values remain in the product source, and they are both inside the provenance comment
+that records the change — deliberate, and a test asserts the comment exists.
+
+**Test:** `palette-owner-sheet` and `palette-radius-circular-only` in `tests/desk-1.test.js`.
+**This is still not visual acceptance.** The owner has not seen the result.
+
+## R2. Persona status — resolved from a real signal, with two honest carve-outs
+
+The earlier report listed personas as not built. **They are buildable, and now are**, because the resolver and its
+signals already existed — `identitySignalsFrom` + `resolveIdentityWithSignals` in `src/ui/scene.js`, over
+`EXEC_MODES`/`PERSONAS` in `src/cognition/persona-comms.js`.
+
+| Owner name | Engine id | Source of truth | Nature |
+|---|---|---|---|
+| **JARVIS** | `classic` | `PERSONAS.classic` | EXEC_MODE |
+| **FRIDAY** | `tactical` | `PERSONAS.tactical` | EXEC_MODE |
+| **EDITH** | `overwatch` | `PERSONAS.overwatch`, and the LOCKDOWN identity | EXEC_MODE / state |
+| **VISION** | `synthesis` | `PERSONAS.synthesis` (source spells it `Vision`) | EXEC_MODE |
+| **ULTRON** | `ultron` | `resolveIdentity` when a standing order has **actually run** (`runCount > 0`) | state-driven |
+
+- `GET /api/desk/persona` reads the running app, returns the resolver's decision plus the signals that produced
+  it, and carries `authorizesExecution: false`. **A `?selected=` parameter is ignored** — asserted by test.
+- **No live manual selector was added.** A test proves `?selected=tactical` still returns `JARVIS`.
+- **PREVIEW is passed through, never set by the desk.** It is `true` only when the resolver says a manual choice
+  was made; the client renders the tag beside the name and nothing else.
+- The desk **refuses to guess**: an unresolved or unrecognised identity renders no persona at all and keeps the
+  reason, rather than defaulting to JARVIS.
+
+**Two carve-outs, stated rather than smoothed over:**
+
+1. **`ENGAGED` is a real resolver output that is not in the owner's list of five.** It is returned for a critical
+   incident. It is mapped and labelled `ENGAGED`; hiding it would mean the desk silently reporting EDITH while
+   the engine says something else. Flagged for the owner to decide.
+2. **`quiet` → `HER`** is a real EXEC_MODE, also outside the five. Mapped as-is.
+
+**Tests:** `persona-mapping-no-invention`, `persona-refuses-to-guess`, `persona-preview-passthrough`,
+`persona-http-readonly`, `persona-ultron-from-real-state`, `persona-lockdown-is-edith` in `tests/desk-1.test.js`.
+
+**One divergence, deliberate:** `/scene/identity` reads the latch as
+`app.registry?.controlPlane?.killSwitchStatus?.()`, which on this build is not where the ECP lives, so its
+`lockdown` flag is always `false`. `/api/desk/persona` reads `app.ecp.killSwitchStatus()` — the same authoritative
+source `/api/desk/state` uses. **`/scene/identity` was not modified**: it is an existing surface outside this
+pass's scope, but the desk does not copy its defect. The `persona-lockdown-is-edith` test would fail against the
+copied bug.
+
+## R3. Immediate acknowledgement
+
+Painted **synchronously**, before the request object is constructed and before `fetch` is called. There is no
+`await` and no `setTimeout` between the acknowledgement and the request — asserted mechanically, because a timing
+assertion on an unknown machine proves nothing about ordering.
+
+| Property | Implementation |
+|---|---|
+| Text | `Sent — <line> · waiting for the engine · not yet verified` |
+| Forbidden words | `done`, `complete`, `succeeded`, `success` — asserted absent from the acknowledgement body |
+| Role | `role="status"`, `aria-live="polite"` |
+| Visibility | the dock is opened if closed, so the acknowledgement is never painted into a hidden panel |
+| On success | replaced by real receipt turns; the line clears |
+| On failure | `Unavailable — the command endpoint did not answer. Nothing was confirmed.` — it stops saying "waiting" |
+
+**Tests:** `ack-order-before-request`, `ack-never-claims-outcome`, `ack-failure-is-unavailable`,
+`ack-reachable-not-hidden` in `tests/desk-1.test.js`, plus **`SD-ACK`** which holds a real request open at the
+transport layer (the router is `Object.isFrozen`, so latency cannot be injected by patching it) and asserts the
+response is genuinely outstanding while the acknowledgement is the current state.
+
+**SIMULATED.** `SD-ACK` simulates latency. **No owner-hardware latency was measured**, and no claim is made that
+the 150 ms target was met on the owner's machine.
+
+## R4. Scenario table — every PASS names its test id and file
+
+Every id below is copied from the test source; none is inferred.
+
+| # | Scenario | Status | Test id | File |
+|---|---|---|---|---|
+| 1 | One awaited situational read feeds rail and Core | **PASS** | `D1-PENDING` | `tests/desk-1.test.js` |
+| 2 | Authoritative total (`counts.pendingApprovals`), not the capped array | **PASS** | `D1-PENDING` | `tests/desk-1.test.js` |
+| 3 | Failed situational read degrades, never zero | **PASS** | `D1-PENDING-UNREADABLE` | `tests/desk-1.test.js` |
+| 4 | Latch fails closed on every unreadable shape | **PASS** | `maps every unreadable latch to unknown rather than clear` | `tests/desk-1.test.js` |
+| 5 | Unknown latch outranks clear latch and pending work | **PASS** | `lets an unknown latch outrank a latched one in the Core…` | `tests/desk-1.test.js` |
+| 6 | Never "complete" before `verified:true` | **PASS** | `never renders a completion claim before the receipt is verified` | `tests/desk-1.test.js` |
+| 7 | State projection carries provenance and `working` | **PASS** | `reports the authoritative latch and never authorizes execution` | `tests/desk-1.test.js` |
+| 8 | Attention capped at 3 | **PASS** | `carries at most three attention items` | `tests/desk-1.test.js` |
+| 9 | Unauthenticated `/desk` and `/desk.css` → 401 | **PASS** | `serves the page, the stylesheet and the client under the CSP…` | `tests/desk-1.test.js` |
+| 10 | Token→cookie 303 + HttpOnly | **PASS** | `exchanges a token for a cookie exactly as /scene does` | `tests/desk-1.test.js` |
+| 11 | `/` and `/scene` unchanged | **PASS** | `leaves "/" and "/scene" alone` | `tests/desk-1.test.js` |
+| 12 | CSP has no `unsafe-*` | **PASS** | `serves the page, the stylesheet and the client under the CSP…` | `tests/desk-1.test.js` |
+| 13 | No inline handler / style / CSSOM write / `innerHTML` | **PASS** | `has no inline handler…`, `never writes style from the client` | `tests/desk-1.test.js` |
+| 14 | No `overflow:hidden` on `html`/`body` | **PASS** | `does not hide content to satisfy a gate` | `tests/desk-1.test.js` |
+| 15 | Module is imported and called by the server | **PASS** | `is imported and called by the running server` | `tests/desk-1.test.js` |
+| 16 | Geometry is structural (fixed centre layer) | **PASS** | `centres the Core in a fixed viewport layer, not in document flow` | `tests/desk-1.test.js` |
+| 17 | Core 60–62vh, bar anchored | **PASS** | `expresses the Core at 60-62% of viewport height…` | `tests/desk-1.test.js` |
+| 18 | No time-driven sweep read as progress | **PASS** | `draws no time-driven sweep that could be read as progress` | `tests/desk-1.test.js` |
+| 19 | Staleness mark outranks failed read | **PASS** | `lets the staleness mark outrank a failed read…` | `tests/desk-1.test.js` |
+| 20 | No backtick in any template body | **PASS** | `contains no backtick inside any template body` | `tests/desk-1.test.js` |
+| 21 | Owner tokens exact | **PASS** | `palette-owner-sheet` (`carries the exact tokens…`) | `tests/desk-1.test.js` |
+| 22 | Standard 2px radius, circles preserved | **PASS** | `keeps only genuinely circular geometry out of the standard radius` | `tests/desk-1.test.js` |
+| 23 | Persona mapping invents nothing | **PASS** | `maps the engine vocabulary onto the owner names…` | `tests/desk-1.test.js` |
+| 24 | Persona refuses to guess | **PASS** | `REFUSES to guess when the resolver could not answer` | `tests/desk-1.test.js` |
+| 25 | PREVIEW passed through, never self-set | **PASS** | `passes PREVIEW through and never sets it itself` | `tests/desk-1.test.js` |
+| 26 | Persona over real HTTP, read-only, selector ignored | **PASS** | `serves the persona over real HTTP from the running app, read-only` | `tests/desk-1.test.js` |
+| 27 | ULTRON only from a real routine | **PASS** | `reports ULTRON only when a real standing-order routine has run` | `tests/desk-1.test.js` |
+| 28 | Latch → EDITH via ECP | **PASS** | `surfaces the latch as EDITH, from the ECP and not from a default` | `tests/desk-1.test.js` |
+| 29 | Acknowledgement ordered before the request | **PASS** | `writes the acknowledgement before it can await anything` | `tests/desk-1.test.js` |
+| 30 | Acknowledgement never claims an outcome | **PASS** | `never lets the acknowledgement claim an outcome` | `tests/desk-1.test.js` |
+| 31 | Acknowledgement on failure reads unavailable | **PASS** | `replaces the acknowledgement with unavailable when the command fails` | `tests/desk-1.test.js` |
+| 32 | Acknowledgement reachable, not hidden | **PASS** | `makes the acknowledgement reachable, not hidden in a closed dock` | `tests/desk-1.test.js` |
+| 33 | Delayed response: ack is current state while outstanding | **PASS (SIMULATED)** | `SD-ACK` | `tests/desk-1.test.js` |
+| 34 | Real keystrokes reach the live command path | **PASS** | `D1-BROWSER-CHAT` | `tests/e2e/t49-desk.spec.mjs` |
+| 35 | Core centred, dock does not move it, nothing clipped | **PASS** | `D1-GEOMETRY` | `tests/e2e/t49-desk.spec.mjs` |
+| 36 | Stream drives the page; cut marks DEGRADED | **PASS** | `D1-STREAM` | `tests/e2e/t49-desk.spec.mjs` |
+| 37 | Persona rendered in the DOM, PREVIEW tag pairing | **NOT RUN** | — | browser assertion not written this pass |
+| 38 | Acknowledgement visible in a browser within 150 ms | **NOT RUN** | — | ordering is asserted on source; wall-clock is not |
+| 39 | Progress arc bound to real progress | **NOT DELIVERED** | — | no authoritative source exists |
+| 40 | Sense tiles with real readings | **NOT DELIVERED** | — | no real source; deliberately absent |
+
+## R5. Validation run
+
+| Check | Result |
+|---|---|
+| `node --check` on `desk.js`, `server.js`, `desk-1.test.js` | **PASS 3/3** |
+| `DESK_CLIENT` parses; no backtick in any of the three template bodies | **PASS** |
+| `tests/desk-1.test.js` | **40 tests, 40 pass, 0 fail** |
+| Full suite (once, after the final edit) | **4890 tests, 4888 pass, 0 fail, 2 skipped, `EXIT=0`** — 757 suites, 1 506 s. Exactly +14 over the previous 4876: 11 new desk tests + 3 from the new persona/palette/ack suites counted per subtest. The 2 skips are pre-existing. |
+
+## R6. Ledger impact
+
+**No new ledger row.** This pass added tests and changed no existing gate: `playwright.config.mjs` and the pinned
+regex in `tests/real-browser-harness.test.js` were already updated in **L-128** and are untouched here. The
+`/desk` palette and persona changes are product changes with new tests and no modified assertion.
+`tests/desk-1.test.js` is the same stage's own file; its eleven new tests are additive.
+
+## R7. NOT DELIVERED and UNVERIFIED
+
+**NOT DELIVERED:** progress arc (no authoritative progress value); sense tiles with readings (no real source —
+deliberately absent, not faked); `ENGAGED`/`HER` reconciliation with the owner's five-name list (flagged, not
+resolved); a browser assertion for the persona line and for acknowledgement wall-clock; `/scene/identity`'s
+latch-read defect (out of scope, not copied).
+
+**UNVERIFIED — carried forward unchanged, no screenshots and no visual pass exist:**
+
+- **mockup appearance** — still unreviewed
+- **`/desk` appearance** — nobody has looked at the new palette on a screen
+- **bloom** — not implemented, not assessed
+- **phone layout** — not measured; geometry asserted at 1920×1080 only
+- **scene feel** — no browser look
+- **rail appearance** — wired and capped, appearance unmeasured
+- **toast appearance** — untouched
+- **owner-hardware performance** — no measurement, and the 150 ms acknowledgement target is **not** claimed met
+  on the owner's machine
+
+`/desk` remains **provisional and non-default**. No cutover, no merge, no old-UI deletion, no DESK-2.

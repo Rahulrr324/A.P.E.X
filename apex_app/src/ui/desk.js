@@ -193,6 +193,7 @@ export const DESK_PAGE = `<!doctype html>
       <span class="clock-date" id="clock-date"></span>
     </div>
     <div class="wordmark">APEX</div>
+    <div class="persona" id="persona" data-persona="" data-preview="false"></div>
     <div class="topright">
       <span class="latch-pill" id="latch-pill" data-latch="unknown" role="status" aria-live="polite">
         <span class="dot" aria-hidden="true"></span><span id="latch-text">Latch unavailable</span>
@@ -242,6 +243,7 @@ export const DESK_PAGE = `<!doctype html>
     <div class="dock-body" id="dock-body">
       <p class="dock-empty" id="dock-empty">No turns yet. Type below, or press Tab to close.</p>
       <ol class="turns" id="turns"></ol>
+      <p class="dock-pending" id="dock-pending" data-pending="false" role="status" aria-live="polite"></p>
     </div>
     <form class="dock-compose" id="dock-form" autocomplete="off">
       <label class="sr-only" for="dock-input">Message</label>
@@ -260,25 +262,37 @@ export const DESK_PAGE = `<!doctype html>
 // appear to fit - in particular there is NO `overflow: hidden` on html or body.
 export const DESK_CSS = `/* DESK-1 — /desk stylesheet. PROVISIONAL: no human visual review has happened. */
 :root {
-  /* Token values are the DESK-0 mockup's, copied rather than re-derived, so the provisional page and the
-     reference cannot drift apart on colour or scale. Any value that differs from the mockup is noted at the
-     rule that differs, with the reason. See reports/DESK_1_REPORT.md item 5. */
+  /* THE OWNER'S TOKENS, VERBATIM. These replaced DESK-0's values in the 2026-12-11 review pass, so the
+     provisional page, the design reference and the owner's own sheet now agree.
+
+     The previous values are recorded here rather than lost, because a silent palette change is how a design
+     drifts: accent #38E1FF -> #00E5FF, warn #FFB347 -> #FFB000, critical #FF5B4A -> #E10600,
+     ok #46E08A -> #2BFF88, text #CFE6F2 -> #DCEBFF, text-dim #6E8A99 -> #7FA3C7. The DESK-1 report's
+     claim that the two sets matched was TRUE of the product and the mockup between themselves and FALSE
+     with respect to this sheet; the superseding note in DESK_1_CORRECTION_REPORT.md records that.
+
+     Two values are derived from the owner's set rather than new: --accent-warm is arc-cyan lifted toward
+     text-hi (the Core's centre word needs to sit apart from the ring at the same hue), and the --*-rgb
+     triplets are the same colours in the form rgba() needs. Neither introduces a colour that is not in
+     the sheet. */
   --void: #05080F;
-  --grid: rgba(120, 180, 220, 0.045);
-  --grid-major: rgba(120, 180, 220, 0.075);
+  --grid: rgba(127, 163, 199, 0.045);
+  --grid-major: rgba(127, 163, 199, 0.075);
   --grid-step: 48px;
-  --accent: #38E1FF;
-  --accent-dim: #1B6C82;
-  --accent-warm: #9FF3FF;
-  --accent-rgb: 56, 225, 255;
-  --text: #CFE6F2;
-  --text-dim: #6E8A99;
-  --text-faint: #41545F;
-  --warn: #FFB347;
-  --warn-rgb: 255, 179, 71;
-  --critical: #FF5B4A;
-  --critical-rgb: 255, 91, 74;
-  --ok: #46E08A;
+  --accent: #00E5FF;
+  --accent-dim: #0A7387;
+  --accent-warm: #9BF2FF;
+  --accent-rgb: 0, 229, 255;
+  --text: #DCEBFF;
+  --text-hi: #DCEBFF;
+  --text-dim: #7FA3C7;
+  --text-faint: #4A6280;
+  --warn: #FFB000;
+  --warn-rgb: 255, 176, 0;
+  --critical: #E10600;
+  --critical-rgb: 225, 6, 0;
+  --ok: #2BFF88;
+  --radius: 2px;
   --dock-w: 30%;
   --font: "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif;
   --mono: "Cascadia Mono", Consolas, "SF Mono", "DejaVu Sans Mono", monospace;
@@ -322,7 +336,7 @@ html, body {
   position: fixed; left: 2vw; bottom: 2vh; z-index: 7;
   font-size: clamp(7px, 0.9vh, 10px); letter-spacing: 0.15em; text-transform: uppercase;
   color: var(--warn); border: 1px solid rgba(var(--warn-rgb), 0.55);
-  background: rgba(var(--warn-rgb), 0.10); border-radius: 3px; padding: 2px 7px;
+  background: rgba(var(--warn-rgb), 0.10); border-radius: var(--radius); padding: 2px 7px;
   opacity: 0; transition: opacity 160ms ease; pointer-events: none;
 }
 .stream-note[data-stale="true"] { opacity: 1; }
@@ -338,6 +352,22 @@ html, body {
 .clock-time { font-size: clamp(13px, 2vh, 22px); font-weight: 300; letter-spacing: 0.06em; line-height: 1; }
 .clock-date { font-size: clamp(8px, 1vh, 11px); letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-dim); }
 .wordmark { font-size: clamp(9px, 1.1vh, 12px); letter-spacing: 0.62em; text-indent: 0.62em; text-transform: uppercase; font-weight: 300; }
+
+/* The persona trait, under the wordmark. It is a READING of the machine, not a control: there is no
+   selector here and nothing on this page can choose a persona. A PREVIEW tag appears beside it only when the
+   resolver says the value came from a manual choice, and in that case it is a preview of a presentation and
+   changes no behaviour and authorizes nothing. */
+.persona {
+  grid-column: 1 / -1; justify-self: center; margin-top: -0.3vh;
+  font-size: clamp(6.5px, 0.85vh, 9px); letter-spacing: 0.26em; text-transform: uppercase;
+  color: var(--text-dim); display: flex; align-items: center; gap: 0.5vw; white-space: nowrap;
+}
+.persona[data-persona=""] { display: none; }
+.persona-tag {
+  font-size: clamp(6px, 0.75vh, 8px); letter-spacing: 0.14em; padding: 0 4px;
+  border: 1px solid rgba(var(--warn-rgb), 0.55); color: var(--warn); border-radius: var(--radius);
+}
+.persona-tag[data-hidden="true"] { display: none; }
 .topright { display: flex; align-items: center; justify-content: flex-end; gap: 0.7vw; }
 
 .latch-pill {
@@ -357,7 +387,7 @@ html, body {
 
 .provisional-badge {
   font-size: clamp(6px, 0.8vh, 8px); letter-spacing: 0.18em; text-transform: uppercase;
-  color: var(--text-faint); border: 1px solid rgba(150,170,185,0.22); border-radius: 3px; padding: 1px 5px;
+  color: var(--text-faint); border: 1px solid rgba(127,163,199,0.22); border-radius: var(--radius); padding: 1px 5px;
 }
 
 /* ------------------------------------------------------------------ Core */
@@ -442,10 +472,20 @@ html, body {
 .dock-close, .dock-send {
   font-family: inherit; font-size: clamp(8px, 0.95vh, 10px); letter-spacing: 0.12em; text-transform: uppercase;
   border: 1px solid rgba(var(--accent-rgb), 0.3); background: rgba(var(--accent-rgb), 0.07);
-  color: var(--accent-warm); border-radius: 4px; padding: 0.4vh 0.7vw; cursor: pointer;
+  color: var(--accent-warm); border-radius: var(--radius); padding: 0.4vh 0.7vw; cursor: pointer;
 }
 .dock-body { flex: 1; overflow-y: auto; padding: 1.4vh 1.1vw; }
 .dock-empty { font-size: clamp(9px, 1.05vh, 11px); color: var(--text-faint); font-style: italic; }
+
+/* The acknowledgement line. It occupies its place in the dock at all times and is shown by opacity, so
+   revealing it cannot reflow the transcript underneath it. It is deliberately quiet - a dashed rule rather
+   than a filled chip - because it is a statement about the REQUEST, not a result. */
+.dock-pending {
+  margin: 0.5vh 0 0; font-size: clamp(8px, 0.95vh, 10px); letter-spacing: 0.08em;
+  color: var(--text-dim); border-left: 2px solid var(--accent-dim); padding-left: 8px;
+  opacity: 0; transition: opacity 90ms linear;
+}
+.dock-pending[data-pending="true"] { opacity: 1; }
 .turns { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1.2vh; }
 .turn { display: flex; flex-direction: column; gap: 0.35vh; }
 .turn-role { font-size: clamp(7px, 0.85vh, 9px); letter-spacing: 0.2em; text-transform: uppercase; color: var(--text-faint); }
@@ -454,7 +494,7 @@ html, body {
 
 /* THE EPISTEMIC TAG. The chat must distinguish observed, inferred, assumed and asserted information, and it must
    never say "complete" before the engine verified. The tag is text, not colour alone. */
-.turn-tag { align-self: flex-start; font-size: clamp(6.5px, 0.8vh, 8.5px); letter-spacing: 0.1em; text-transform: uppercase; border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; }
+.turn-tag { align-self: flex-start; font-size: clamp(6.5px, 0.8vh, 8.5px); letter-spacing: 0.1em; text-transform: uppercase; border: 1px solid currentColor; border-radius: var(--radius); padding: 0 4px; }
 .turn-tag[data-epistemic="observed"] { color: var(--ok); }
 .turn-tag[data-epistemic="asserted"] { color: var(--warn); }
 .turn-tag[data-epistemic="inferred"] { color: var(--warn); }
@@ -466,7 +506,7 @@ html, body {
 .clarify-num { color: rgba(var(--accent-rgb), 0.8); font-variant-numeric: tabular-nums; margin-right: 6px; }
 
 .dock-compose { flex: none; display: flex; gap: 0.5vw; padding: 0.9vh 1.1vw; border-top: 1px solid rgba(var(--accent-rgb),0.10); }
-.dock-input { flex: 1; min-width: 0; background: rgba(8,16,26,0.9); border: 1px solid rgba(var(--accent-rgb),0.2); border-radius: 4px; padding: 0.5vh 0.6vw; font-family: inherit; font-size: clamp(9px, 1.05vh, 11.5px); color: var(--text); outline: none; }
+.dock-input { flex: 1; min-width: 0; background: rgba(8,16,26,0.9); border: 1px solid rgba(var(--accent-rgb),0.2); border-radius: var(--radius); padding: 0.5vh 0.6vw; font-family: inherit; font-size: clamp(9px, 1.05vh, 11.5px); color: var(--text); outline: none; }
 
 /* --------------------------------------------------------------- states */
 .desk[data-state="LOCKDOWN"]::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 9; box-shadow: inset 0 0 0 1px rgba(255,91,74,0.55), inset 0 0 90px rgba(255,91,74,0.12); }
@@ -550,7 +590,10 @@ export const DESK_CLIENT = `'use strict';
 
   function accent() {
     var style = window.getComputedStyle(document.documentElement);
-    return style.getPropertyValue('--accent').trim() || '#38E1FF';
+    // The fallback is the owner's arc-cyan. It is only reached if the custom property cannot be read at all,
+    // which would mean the stylesheet did not load - and in that case the canvas should still be the right
+    // hue rather than the previous palette's.
+    return style.getPropertyValue('--accent').trim() || '#00E5FF';
   }
 
   function draw(now) {
@@ -717,11 +760,55 @@ export const DESK_CLIENT = `'use strict';
     });
   }
 
+  // IMMEDIATE ACKNOWLEDGEMENT.
+  //
+  // Paint order is the whole requirement. The acknowledgement is written BEFORE the request object is built
+  // and before fetch is called, so the browser has committed a frame describing the request within the 150 ms
+  // target and long before any answer could exist. dispatch() is invoked after acknowledge(), so this is a
+  // ordering guarantee in the source, not a hopeful assumption about which promise settles first.
+  //
+  // Three rules it obeys:
+  //   - it names the REQUEST, never a result. The words are "Sent", "Waiting for the engine", "not yet
+  //     verified" - none of them is "done", "complete" or anything that could be read as an outcome;
+  //   - it is role=status / aria-live=polite, so it is announced and then replaced in place;
+  //   - on success it is REPLACED by the real receipt (the receipt is the authority); on failure it is
+  //     replaced by an honest "unavailable", never left implying success.
+  function acknowledge(text) {
+    var line = el('dock-pending');
+    if (!line) return;
+    line.textContent = 'Sent — ' + (text.length > 60 ? text.slice(0, 57) + '…' : text)
+      + ' · waiting for the engine · not yet verified';
+    line.setAttribute('data-pending', 'true');
+    // Make sure the owner can see it: if the dock is closed, open it. Acknowledging into a hidden panel
+    // would satisfy the letter of the requirement and none of its purpose.
+    if (desk.getAttribute('data-dock') !== 'open') setDock(true);
+    var body = el('dock-body');
+    if (body) body.scrollTop = body.scrollHeight;
+  }
+
+  function settleAck(kind, detail) {
+    var line = el('dock-pending');
+    if (!line) return;
+    if (kind === 'clear') {
+      line.setAttribute('data-pending', 'false');
+      line.textContent = '';
+      return;
+    }
+    // The failure case. It says so plainly and stops being a "waiting" message, so a dropped
+    // connection cannot leave the page implying that something is still in flight.
+    line.textContent = detail;
+    line.setAttribute('data-pending', 'true');
+  }
+
   function submitLine(line) {
     var text = String(line == null ? '' : line).trim();
     if (text.length === 0) return Promise.resolve(null);
     addTurn('owner', text, null, null);
+    // The acknowledgement is written first, synchronously. Nothing between here and the return can delay it.
+    acknowledge(text);
     return dispatch(text).then(function (receipt) {
+      if (receipt) settleAck('clear');
+      else settleAck('error', 'Unavailable — the command endpoint did not answer. Nothing was confirmed.');
       refresh();
       return receipt;
     });
@@ -743,6 +830,49 @@ export const DESK_CLIENT = `'use strict';
       : (Number(view && view.pending) > 0 ? 'some' : 'none'));
     desk.setAttribute('data-working', view && view.workingUnavailable ? 'unknown'
       : (view && view.working === true ? 'yes' : (view && view.working === false ? 'no' : 'unknown')));
+  }
+
+  // ------------------------------------------------------------- persona
+  // A READER of /api/desk/persona. It renders what the resolver decided and nothing else: there is no
+  // control on this page that can set a persona, and the PREVIEW tag is the resolver's own flag passed
+  // through. Built with createElement/textContent, so no persona string can inject markup.
+  function paintPersona(view) {
+    var holder = el('persona');
+    if (!holder) return;
+    while (holder.firstChild) holder.removeChild(holder.firstChild);
+    var line = view && typeof view === 'object' ? view : null;
+    var name = line && typeof line.persona === 'string' ? line.persona : '';
+    if (name === '') {
+      // No persona is a real answer. The element collapses rather than inventing a default - a page that
+      // showed JARVIS whenever it could not read the engine would be reporting a trait nothing provided.
+      holder.setAttribute('data-persona', '');
+      holder.setAttribute('data-preview', 'false');
+      if (line && line.unavailable) holder.setAttribute('title', String(line.unavailable));
+      return;
+    }
+    var text = document.createElement('span');
+    text.className = 'persona-name';
+    text.textContent = name;
+    holder.appendChild(text);
+    var preview = line.preview === true;
+    holder.setAttribute('data-persona', name);
+    holder.setAttribute('data-preview', preview ? 'true' : 'false');
+    var tag = document.createElement('span');
+    tag.className = 'persona-tag';
+    tag.setAttribute('data-hidden', preview ? 'false' : 'true');
+    tag.textContent = 'PREVIEW';
+    // The tag is only ever a label. It carries no capability and the server's payload says authorizesExecution
+    // is false; this is presentation of a presentation choice.
+    holder.appendChild(tag);
+    if (line.reason) holder.setAttribute('title', String(line.reason));
+  }
+
+  function refreshPersona() {
+    return api('GET', '/api/desk/persona').then(function (result) {
+      if (!result.ok || !result.body) { paintPersona(null); return; }
+      if (streamDegraded) return;
+      paintPersona(result.body);
+    });
   }
 
   function paintAttention(items) {
@@ -801,6 +931,7 @@ export const DESK_CLIENT = `'use strict';
       streamDegraded = false;
       el('stream-note').setAttribute('data-stale', 'false');
       refresh();
+      refreshPersona();
     }
   }
 
@@ -853,7 +984,7 @@ export const DESK_CLIENT = `'use strict';
           noteFrame();
           // A heartbeat proves liveness but changes nothing, so it does not trigger a re-read. Anything
           // that names a real owner-visible change does.
-          if (name !== 'heartbeat' && name !== 'hello') refresh();
+          if (name !== 'heartbeat' && name !== 'hello') { refresh(); refreshPersona(); }
         });
       }(types[i]));
     }
@@ -956,6 +1087,7 @@ export const DESK_CLIENT = `'use strict';
     // watchdog is a LOCAL TIMER, not a poll: it reads no network, it only compares the clock against the
     // last frame received, and its threshold is the 1500 ms the requirement allows.
     refresh();
+    refreshPersona();
     connectStream();
     streamNoteTimer = window.setInterval(function () { checkStaleness(); notePending(); }, 250);
   }
@@ -964,3 +1096,78 @@ export const DESK_CLIENT = `'use strict';
   else boot();
 }());
 `;
+
+/**
+ * Map the EXISTING identity resolver's decision onto the owner's five persona names.
+ *
+ * ────────────────────────────────────────────────────────────────────────────────────────────────────────
+ * WHAT WAS AND WAS NOT INVENTED.
+ *
+ * Every input here is read from the running app by the same code `/scene/identity` uses. No new signal was
+ * manufactured, and there is no selector: a persona is a RUNTIME TRAIT, and this function takes a decision the
+ * resolver already made.
+ *
+ * The owner's list is JARVIS / FRIDAY / EDITH / ULTRON / VISION. The engine's own vocabulary (src/ui/scene.js
+ * IDENTITIES, built from src/cognition/persona-comms.js PERSONAS) is:
+ *
+ *   classic    -> JARVIS              real EXEC_MODE, owner-selectable on the scene
+ *   tactical   -> FRIDAY              real EXEC_MODE
+ *   overwatch  -> EDITH               real EXEC_MODE, and also the LOCKDOWN identity
+ *   synthesis  -> Vision              real EXEC_MODE; the source spells it "Vision"
+ *   quiet      -> Her                 real EXEC_MODE, NOT in the owner's list of five
+ *   ultron     -> ULTRON              STATE-DRIVEN: a standing-order routine has run. Not selectable.
+ *   engaged    -> ENGAGED             STATE-DRIVEN: a critical incident. Not in the owner's list of five.
+ *
+ * Two honest consequences, both reported rather than papered over:
+ *
+ *   1. "Vision" is displayed as VISION, because the owner's sheet spells it that way and the resolver's
+ *      `persona` string is a label. The mapping is a LABEL NORMALISATION, not a new identity.
+ *   2. ULTRON is a state, and `resolveIdentity` returns it only when a real standing order has actually run.
+ *      It therefore appears here only when the engine says it is running - never because a menu asked.
+ */
+export const DESK_PERSONAS = Object.freeze({
+  classic: 'JARVIS',
+  tactical: 'FRIDAY',
+  overwatch: 'EDITH',
+  synthesis: 'VISION',
+  quiet: 'HER',
+  ultron: 'ULTRON',
+  engaged: 'ENGAGED',
+});
+
+/**
+ * The persona line for the desk.
+ *
+ * Returns `{ persona, id, preview, reason, locked }` or `{ persona: null, unavailable: '<why>' }`. An identity
+ * that could not be resolved is reported as unavailable and the desk says so - it does not fall back to JARVIS,
+ * because a silent default is a fabricated reading of a runtime trait.
+ *
+ * `preview` is carried straight through from the resolver. If it is true the page MUST render the PREVIEW tag;
+ * the client does that, and a test asserts the pairing.
+ */
+export function personaLine(identity) {
+  if (identity === null || typeof identity !== 'object' || Array.isArray(identity)) {
+    return { persona: null, id: null, preview: false, reason: null, unavailable: 'identity unavailable' };
+  }
+  if (identity.unavailable === true) {
+    return { persona: null, id: null, preview: false, reason: null,
+      unavailable: typeof identity.error === 'string' ? identity.error : 'identity unavailable' };
+  }
+  const id = typeof identity.id === 'string' ? identity.id : null;
+  const persona = id !== null && Object.hasOwn(DESK_PERSONAS, id) ? DESK_PERSONAS[id] : null;
+  if (persona === null) {
+    // An id the desk does not recognise is NOT mapped to a default. Saying nothing is correct; guessing a
+    // persona from an unknown id would put a name on screen that no signal produced.
+    return { persona: null, id, preview: false, reason: identity.reason ?? null,
+      unavailable: `unrecognised identity id: ${String(id)}` };
+  }
+  return {
+    persona,
+    id,
+    // The resolver's own tag. A manual selection is ALWAYS preview, and preview is never an authorization.
+    preview: identity.preview === true,
+    reason: typeof identity.reason === 'string' ? identity.reason : null,
+    locked: identity.locked === true,
+    drivenBy: typeof identity.drivenBy === 'string' ? identity.drivenBy : null,
+  };
+}

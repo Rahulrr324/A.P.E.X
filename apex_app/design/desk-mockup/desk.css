@@ -22,27 +22,31 @@
    ========================================================================= */
 
 :root {
+  /* OWNER'S TOKENS (2026-12-11). This reference and the provisional /desk product both carry these
+     values. DESK-0's original palette (accent #38E1FF, warn #FFB347, critical #FF5B4A, ok #46E08A,
+     text #CFE6F2) is superseded; the mockup is STILL UNREVIEWED and nothing here is visual approval. */
   --void: #05080F;
   --grid: rgba(120, 180, 220, 0.045);
   --grid-major: rgba(120, 180, 220, 0.075);
   --grid-step: 48px;
 
   /* The active identity. Every accent below derives from these three. */
-  --accent: #38E1FF;
-  --accent-dim: #1B6C82;
-  --accent-warm: #9FF3FF;
-  --accent-rgb: 56, 225, 255;
+  --accent: #00E5FF;
+  --accent-dim: #0A7387;
+  --accent-warm: #9BF2FF;
+  --accent-rgb: 0, 229, 255;
 
-  --text: #CFE6F2;
-  --text-dim: #6E8A99;
-  --text-faint: #41545F;
+  --text: #DCEBFF;
+  --text-dim: #7FA3C7;
+  --text-faint: #4A6280;
 
-  --warn: #FFB347;
-  --warn-rgb: 255, 179, 71;
-  --critical: #FF5B4A;
-  --critical-rgb: 255, 91, 74;
-  --ok: #46E08A;
+  --warn: #FFB000;
+  --warn-rgb: 255, 176, 0;
+  --critical: #E10600;
+  --critical-rgb: 225, 6, 0;
+  --ok: #2BFF88;
 
+  --radius: 2px;
   --dock-w: 30%;
   --font: "Segoe UI", "Inter", "Helvetica Neue", Arial, sans-serif;
   --mono: "Cascadia Mono", "Consolas", "SF Mono", "DejaVu Sans Mono", monospace;

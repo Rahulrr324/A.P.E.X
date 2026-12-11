@@ -28,7 +28,7 @@ import { readWorkspaceGit, defaultGitRunner } from '../perception/host-workspace
 import { createDoctor } from '../system/doctor.js';
 // STAGE A1 (2026-12-01): the new scene, served at /scene behind staged replacement.
 import { SCENE_PAGE, SCENE_CSS, SCENE_CLIENT, identitySignalsFrom, resolveIdentityWithSignals, scenePageWith, CSP_VIOLATION_PROBE } from './scene.js';
-import { DESK_PAGE, DESK_CSS, DESK_CLIENT, DESK_SCHEMA, caption as deskCaption, coreState as deskCoreState, readLatch as deskReadLatch } from './desk.js';
+import { DESK_PAGE, DESK_CSS, DESK_CLIENT, DESK_SCHEMA, DESK_PERSONAS, personaLine, caption as deskCaption, coreState as deskCoreState, readLatch as deskReadLatch } from './desk.js';
 
 export const UI_LIMITS = Object.freeze({
   maxBodyBytes: 64 * 1024,
@@ -3160,6 +3160,60 @@ export function createUiServer({
     //   3. A read that FAILS is reported as unavailable and the Core degrades. It is never a zero.
     //
     // It is a READ. There is no branch in this handler that writes, latches, releases or dispatches.
+    // ---- DESK-1: THE PERSONA LINE -------------------------------------------------------------------
+    //
+    // A persona is a RUNTIME TRAIT, so this route reads the running app and returns the resolver's decision.
+    // It does NOT accept a `selected` parameter: the desk has no live manual selector, and a selector is the
+    // one thing that would turn a trait into a decoration.
+    //
+    // The resolver is the EXISTING one (identitySignalsFrom + resolveIdentityWithSignals from scene.js).
+    // A second precedence table on this route would be a second truth about which persona is on screen.
+    //
+    // ONE DELIBERATE DIVERGENCE FROM /scene/identity, and it is a bug fix rather than a difference of
+    // opinion: that route reads the latch as `app.registry?.controlPlane?.killSwitchStatus?.()`, which on this
+    // build is not where the ECP lives, so its `lockdown` flag is always false. This route reads
+    // `app.ecp.killSwitchStatus()`, the same authoritative source /api/desk/state uses. I did not change
+    // /scene/identity - that is an existing surface outside this pass's scope - but the desk does not copy
+    // its defect.
+    if (method === 'GET' && url.pathname === '/api/desk/persona') {
+      try {
+        const [standingOrders, stateBody] = await Promise.all([
+          Promise.resolve().then(() => (app.standingOrders && typeof app.standingOrders.list === 'function'
+            ? app.standingOrders.list() : null)).catch(() => null),
+          Promise.resolve().then(() => snapshot()).catch(() => null),
+        ]);
+        const signals = identitySignalsFrom({ standingOrders, state: stateBody });
+        let lockdown = false;
+        try { lockdown = app.ecp && typeof app.ecp.killSwitchStatus === 'function'
+          ? app.ecp.killSwitchStatus().active === true : false; } catch { lockdown = false; }
+        const identity = resolveIdentityWithSignals({ signals, selected: null, lockdown });
+        const line = personaLine(identity);
+        sendJson(res, 200, {
+          schema: `${DESK_SCHEMA}/persona`,
+          at: new Date().toISOString(),
+          ...line,
+          // The signals are returned so the page and a test can both see WHY, and so an absent persona is
+          // visibly the absence of a signal rather than a missing feature.
+          signals: {
+            standingOrderRunning: signals.standingOrderRunning === true,
+            incident: signals.incident === true,
+            lockdown,
+            pressureLevel: signals.pressureLevel ?? null,
+          },
+          // A presentation choice authorizes nothing. Stated in the payload, as on the state route.
+          authorizesExecution: false,
+        });
+      } catch (err) {
+        sendJson(res, 200, {
+          schema: `${DESK_SCHEMA}/persona`,
+          at: new Date().toISOString(),
+          persona: null, id: null, preview: false, locked: false, drivenBy: null,
+          unavailable: `identity could not be resolved: ${String(err?.message ?? err).slice(0, 160)}`,
+          authorizesExecution: false,
+        });
+      }
+      return;
+    }
     if (method === 'GET' && url.pathname === '/api/desk/state') {
       let lock;
       try {
