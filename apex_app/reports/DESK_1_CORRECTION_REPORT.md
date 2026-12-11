@@ -1,0 +1,348 @@
+# DESK-1 CORRECTION REPORT — the verified gaps, closed or stated
+
+**Append-only.** `reports/DESK_1_REPORT.md` is unchanged; this file records the correction pass. Where the two
+disagree, this one is later and correct — in particular the earlier report's statement that `/api/desk/state` read
+the situational service correctly was **wrong**, and §1 below is the correction.
+
+Written 2026-11-19. `/desk` remains **provisional and non-default**. The mockup is **still unreviewed**, the visual
+design is **not locked**, and nothing here is a claim of visual acceptance.
+
+---
+
+## 1. Repository state
+
+| Fact | Value |
+|---|---|
+| Branch | `arena/c4691a2f-a-p-e-x` |
+| HEAD | `5b272bb56d95077f97688c76a1a5f873712a8c2e` |
+| Remote head | `5b272bb…` — **local == `origin`, verified after `git fetch`** |
+| `main` | `fb09e73f2d875fe8697d731c9b9845dd054a0465` — **untouched** |
+| `git status -sb` | `## arena/c4691a2f-a-p-e-x` (clean) |
+| Commits in this pass | `ba87b25` (the fixes), `5b272bb` (the fix to my own fix) |
+
+Last 8 commits:
+
+```
+5b272bb DESK-1 correction: fix the staleness race my own browser test caught
+ba87b25 DESK-1 correction: await the situational read, real execution state, SSE, centred Core
+f2dc933 DESK-1 report: /desk wired and CI green at db47f8e
+db47f8e DESK-1: /desk front end wired to the real engine
+ad6b9a7 DESK-0 report §13: CI 48719513162 failed on the correction commit
+d5422f1 DESK-0 review corrections: six ADRs, no overflow:hidden, bench plans, ADR fixes
+c1900d1 DESK-0 report: CI 48704470114 8/8, all five flake hunts green
+24bc06d DESK-0: design artefacts, tool evaluation, environment probe, draft ADRs
+```
+
+### Changed files, `f2dc933..HEAD` — 7 files, **+763 / −46**
+
+| File | Change | Ledger |
+|---|---|---|
+| `src/ui/server.js` | +108/−46 → the awaited situational read, real execution state, corrected projection | — |
+| `src/ui/desk.js` | +245 → geometry, tokens, honest ring, SSE client, state precedence, staleness guard | — |
+| `tests/desk-1.test.js` | +155 → 6 new tests (19 → 25 → 26) | **L-128 §2** |
+| `tests/e2e/t49-desk.spec.mjs` | **new**, 249 lines, 3 browser tests | **L-128 §1** |
+| `playwright.config.mjs` | +5/−1 → `testMatch` gained `t49-desk.spec.mjs` (18 → 19 specs) | **L-128 §1** |
+| `tests/real-browser-harness.test.js` | +2/−1 → pinned regex, 18 → 19 specs | **L-128 §1** |
+| `reports/TEST_CHANGE_LEDGER.md` | +45 → **L-128** | — |
+
+**Ledger impact: L-128, one row, written before it was needed rather than after.** Two existing assertions were
+touched and both are recorded there with verbatim old/new, reason and strength. Neither was weakened: the harness
+regex is still an exact match on the whole array and is now one item longer. No test was deleted and no gate was
+disabled.
+
+---
+
+## 2. The verified defect — `situation.state()` is async, and it was not awaited
+
+**Exactly as reported.** `src/situational/service.js:390` declares `async state(...)`. The handler at
+`src/ui/server.js` called it inside a bare `(() => { try { return app.situation.state(...); } catch { return null; } })()`
+and used the returned **Promise** as if it were the state object. `situation.pendingApprovals` was therefore
+`undefined` on every request, `Array.isArray(undefined)` was false, and `pending` fell back to `0`.
+
+**The consequence was the worst shape available.** The desk did not fail; it confidently reported **nothing needs
+you** while a real decision was waiting. A `try/catch` around a call that returns a Promise catches nothing at all,
+which is why the failure was silent.
+
+### The correction
+
+1. **One read, awaited, shared.** The snapshot is read once (`await app.situation.state({ limit: 1 })`) and that
+   single object is passed to **both** `buildAttentionRail()` and the Core's pending state. Two reads could
+   disagree; one cannot.
+2. **The authoritative total.** `pending` comes from `situation.counts.pendingApprovals` — the service's own total.
+   The `pendingApprovals` **array is capped at 10** for display, so its length is a floor, not a count. If the count
+   is ever absent the array length is used and `pendingSource` says so, rather than passing a floor off as a total.
+3. **A failed read never becomes a zero.** `pending: null`, `pendingSource: 'unavailable'`,
+   `pendingUnavailable: "<reason>"`, and the Core goes to `DEGRADED` with the word `PENDING UNKNOWN`.
+4. **ECP fail-closed behaviour preserved and re-asserted.** `readLatch()` is untouched; the degraded test asserts
+   `lock.state === 'clear'` still holds when the situational service is broken.
+
+### Test evidence — behavioural, by id
+
+| Test id | File | What it proves |
+|---|---|---|
+| **`D1-PENDING`** | `tests/desk-1.test.js` | A **genuine** approval is created through `app.controller.situationIngest` + `situationDecide({response:'request_approval'})` — the same helper the approval-centre tests use, not a fixture object. Then: `authoritative.counts.pendingApprovals === 1` and `pendingApprovals[0].eventId === eventId` **asserted first**, then `/api/desk/state` must report `pending === 1`, `core.state === 'AWAITINGAPPROVAL'`, `core.word === 'AWAITING YOU'`, an attention item with `kind === 'approval'`, and ≥1 item with ≤3 total. Finally the approval is settled and the desk must return to `pending === 0` / `IDLE`, proving it is a live read and not a number captured once. **This test fails on the un-awaited version.** |
+| **`D1-PENDING-UNREADABLE`** | `tests/desk-1.test.js` | `app.situation.state` is replaced with a throwing function. Asserts `pending === null` (not `0`), `pendingSource === 'unavailable'`, `core.state === 'DEGRADED'`, the caption reads `not a claim that nothing needs you`, `authorizesExecution === false`, and the latch still reads `clear`. |
+
+Both are **REAL** — a real server on a real loopback port, real temp data directory, fresh app per test.
+
+---
+
+## 3. Requirement 1 — working/execution state, from a real source
+
+**There is a real source, so it is used; and its absence is reported, not guessed.**
+
+`projectOwnerTasks()` already counts `runningTasks` — tasks whose own status is `'running'`, i.e. work the engine
+has actually started. `/api/desk/state` now awaits `app.taskStore.list()`, runs it through that same projection, and
+sets `working` from `counts.runningTasks > 0`.
+
+- No elapsed-time heuristic. **No animation state.** Nothing in this path reads a clock.
+- If the task store cannot be read, `working: null` + `workingUnavailable`, and the Core reads `EXECUTION UNKNOWN`
+  with state `DEGRADED`. It does **not** report `false`, because "nothing is running" is a claim the desk cannot
+  make without a read.
+
+**Test evidence:** `D1-PENDING`'s projection test asserts `working === false` with a real read
+(`state projection` in `tests/desk-1.test.js`). The `workingUnknown` branch is covered in the pure-function table
+below and by `coreState` unit assertions.
+
+**NOT DELIVERED:** a distinct `EXECUTING` word. `THINKING` covers "a task is running" and `DESK_STATES` is a closed
+set of nine; `EXECUTING` is in the set but is **not reachable from any real source on this build**, so wiring it
+would have meant inventing a distinction between "thinking" and "executing" that the engine does not make. The
+requirement asks for THINKING/EXECUTING *mapped from a real source*; with one source, there is one word.
+
+---
+
+## 4. Requirement 2 — live refresh, reusing the existing stream
+
+**The 5 s poll is gone.** `/desk` now uses the server's own SSE stream, `/api/events`.
+
+| Property | Value | Source |
+|---|---|---|
+| Heartbeat | **500 ms** | `EVENT_HEARTBEAT_MS` in `src/ui/client-contract.js:34`, `UI_LIMITS.heartbeatMs` |
+| Frame types consumed | `hello`, `heartbeat`, `telemetry`, `state-changed`, `reconcile`, `command`, `chat`, `system`, `neural`, `cognition`, `council`, `workshop`, `playbook`, `progress` | `writeFrame()` / `broadcast()` call sites |
+| Staleness cut | **1500 ms** with no frame of any kind | `STALE_AFTER_MS`, matching `src/ui/scene.js:2571` |
+| Watchdog tick | 250 ms local timer | reads no network; compares the clock against the last frame |
+
+**On stream loss the page stops presenting old state as current.** No frame for 1500 ms → the stream note appears,
+`data-stream="stale"`, and the Core is forced to `DEGRADED` with the reason ("no live reading for Ns"). It is not
+`IDLE` (a page that cannot hear the engine does not know the machine is idle) and it is not the previous word (that
+was a claim about a machine it can no longer hear).
+
+**Recovery is a deliberate re-read, not a repaint.** Only an arriving frame clears the mark, and clearing it
+triggers a fresh `/api/desk/state` fetch. A successful single fetch **cannot** clear it: the guard in `refresh()`
+returns early while `streamDegraded` is true. That is the fix in §6.
+
+**Auth:** the page's own token→cookie exchange strips the token from the URL, so `EventSource` authenticates with the
+`apex_ui` cookie, which `presented()` accepts for `/api/events`. The query-string form is retained only for a
+direct load where a token is still present.
+
+**Test evidence:** `D1-STREAM` in `tests/e2e/t49-desk.spec.mjs` — **REAL** browser. Waits for
+`data-stream="live"`, stops the server, waits (bounded, conditional, 20 s) for `data-stale="true"` and
+`data-state="DEGRADED"`, then reads the Core's word and reports it on failure.
+
+---
+
+## 5. Requirement 3 — Core geometry
+
+**The defect was real and structural.** `.core-holder` sat in normal document flow with `margin: 0 auto` and
+**no vertical rule at all**, so its centre was wherever the preceding siblings left it — it was horizontally centred
+and vertically wherever the flow put it.
+
+### The correction — structural, not a nudge
+
+| Element | Before | After |
+|---|---|---|
+| `.stage` (new) | did not exist | `position: fixed; inset: 0; display: grid; place-items: center` |
+| `.core-holder` | `position: relative; margin: 0 auto` | centred by its parent layer; `60.5vh` square |
+| `.dock` | `position: fixed` overlay | unchanged — **this is why opening it cannot move the Core** |
+| `.caption` | in flow, after the Core | `position: fixed`, anchored above the bar |
+| `.commandline` | in flow, after the caption | `position: fixed; bottom: 2vh` |
+
+Because the centre layer and the dock are **both** fixed, the dock cannot reflow anything.
+
+### Verified two ways
+
+**Arithmetic** at the 1920×1080 target (deterministic, from the CSS values):
+
+```
+core height      : 653.4px  (60.5% of viewport)
+core centre y    : 540.0px  (viewport centre 540)  delta=0.00px
+core top/bottom  : 213.3 / 866.7
+bar top/bottom   : 1022.8 / 1058.4
+gap core->caption: 123.7px  OK
+```
+
+**Structurally, in `npm test`** — `tests/desk-1.test.js` asserts `.stage` is `fixed` + `inset: 0` +
+`place-items: center`, that `.core-holder` has **no** `margin: 0 auto` (the regression), that height is 60–62vh, and
+that the bar is `fixed` with a bottom anchor. These exist because most hosts here have no browser.
+
+**Measured in a real browser** — `D1-GEOMETRY` in `tests/e2e/t49-desk.spec.mjs`: centre within **2 px** of the
+viewport centre on both axes, Core height 58–64% of viewport, then the dock opened and the centre must move by
+**≤1 px**. It also asserts `overflow` is not `hidden` on `html` or `body` (any axis, or the shorthand) and that the
+command bar is on screen without scrolling.
+
+**No `overflow: hidden` on `html`/`body`; nothing clipped to fake a fit.** Verified by a test that reads
+`getComputedStyle` on both roots in a real browser, and by a CSS assertion in `npm test`.
+
+---
+
+## 6. Requirement 4 — the progress ring
+
+**It was a clock that read as progress.** The dashed inner ring rotated with elapsed time. Nothing was labelled
+"progress", but a ring that advances while nothing is happening *is* a progress indicator to the eye.
+
+**Correction:** the ring is now **static** — no rotation, no sweep, no start or end. `t` remains only for a slow
+alpha breathing that moves no mark around the circle. Nothing in the page or the client says "progress".
+`D1`-class assertions confirm the absence of `ctx.rotate(t * …)` and of the word `progress` in the page.
+
+**No progress arc was added, and that is deliberate.** This build exposes **no authoritative progress value**:
+`projectOwnerTasks` reports task counts and step statuses, not a fraction complete. Deriving a percentage from them
+would be the invented number the charter forbids, so the arc is absent and listed as NOT DELIVERED.
+
+---
+
+## 7. Requirement 5 — design tokens
+
+Aligned with the DESK-0 mockup. Four values were missing and are now present:
+
+| Token | Value | Status |
+|---|---|---|
+| `--grid-major` | `rgba(120, 180, 220, 0.075)` | **added** |
+| `--accent-dim` | `#1B6C82` | **added** |
+| `--warn-rgb` | `255, 179, 71` | **added** |
+| `--critical-rgb` | `255, 91, 74` | **added** |
+| all others | `--void`, `--grid`, `--grid-step`, `--accent`, `--accent-warm`, `--accent-rgb`, `--text`, `--text-dim`, `--text-faint`, `--warn`, `--critical`, `--ok`, `--dock-w`, `--font`, `--mono` | already matched |
+
+Two documented departures, both in the CSS comments: `.core-holder` is **60.5vh** rather than the mockup's 62vh so
+the Core, caption and bar fit at the target without the bar leaving the fold; and the dock is `30%` wide via
+`--dock-w` as the mockup had it. **This is not a claim of visual approval** — see §11.
+
+---
+
+## 8. Requirement 6 — real chat interaction in a real browser
+
+`tests/e2e/t49-desk.spec.mjs`, **`D1-BROWSER-CHAT`**, registered in `testMatch` and the pinned regex (**L-128**).
+
+It does **not** post to the endpoint from the test. It:
+
+1. opens `/desk` with the token, and waits for the first real state;
+2. presses **Tab** to open the dock and asserts `data-dock="open"`;
+3. **types `what time is it` into `#dock-input` with real keystrokes** and presses **Enter**;
+4. waits for the owner's turn to contain that text, then for an **APEX turn** to become visible — which is the
+   assertion that the command path answered, and which a page that posted nothing would never satisfy;
+5. reads the epistemic tag and requires it to be one of `observed | inferred | assumed | asserted | unavailable`,
+   and requires the label never to be a bare `complete`;
+6. repeats through the **command line** (`#command-input`) after Escape, and asserts the transcript reaches
+   **2 owner + 2 APEX** turns;
+7. asserts no CSP violation appeared in the console.
+
+**Status: NOT RUN on this host — no browser.** See §10. It skipped loudly (3 skipped) and its first real execution
+is CI.
+
+---
+
+## 9. Test evidence summary
+
+| Check | Result |
+|---|---|
+| `node --check` on `desk.js`, `server.js`, `desk-1.test.js`, `t49-desk.spec.mjs`, `playwright.config.mjs`, `real-browser-harness.test.js` | **6/6 PASS** |
+| `DESK_CLIENT` parses independently (`new Function`) | **PASS** — 21 647 chars |
+| Gates: `source-syntax`, `stage-a-scene-gates`, `real-browser-harness`, `t46-spec-syntax`, `stage-a-scene-collected` | **186/186 PASS** |
+| `tests/desk-1.test.js` | **26 tests, 26 pass, 0 fail** |
+| **Full suite** (final, after the last edit) | **4876 tests, 4874 pass, 0 fail, 2 skipped, `EXIT=0`**, 753 suites, 1 494 s |
+| `t49-desk.spec.mjs` locally | **3 skipped** — no Chromium-family binary on this host |
+| 4 pure `coreState` branches + 3 captions | **8/8 PASS** (latch > pending > working > idle, with unknown outranking) |
+
+Arithmetic against the prior run: 4869 (before this pass) + 6 new node tests + 1 = **4876**. The 2 skips are
+pre-existing.
+
+**Behavioural PASS claims name their test:** `D1-PENDING` and `D1-PENDING-UNREADABLE` (node, real HTTP) in
+`tests/desk-1.test.js`; `D1-BROWSER-CHAT`, `D1-GEOMETRY`, `D1-STREAM` (browser) in `tests/e2e/t49-desk.spec.mjs`.
+
+---
+
+## 10. CI — two red runs, one of which was mine
+
+| Run | Commit | Conclusion | Detail |
+|---|---|---|---|
+| `48785199778` | `f2dc933` | **success** | 8/8 — this was the *previous* commit, before the correction |
+| **`48805235801`** | **`ba87b25`** | **failure** | **Flake hunt 1 failed `D1-STREAM` — my own new test.** Node suite failed on **AE-07 C** (`experience-concurrency`). |
+| **`48813734655`** | **`5b272bb`** | **failure** | **All 5 flake hunts green** — the browser fix held. Node suite failed on a **different** test: `074: Batch F integrated acceptance` → `3. four real concurrent writers lose, merge, or reorder nothing`. |
+
+### 10.1 My failure, found and fixed
+
+`D1-STREAM` failed attempt 1 and passed attempts 2–5 — which is exactly how a real bug disguises itself as flake.
+The cause was in my client, not in CI: `refresh()` guarded only its **success** path against the staleness mark. When
+the server stopped, an in-flight state read that settled as an error painted `UNAVAILABLE` over the watchdog's
+`DEGRADED`. **The page never lied — both words were true — it flapped between them**, and the assertion saw
+whichever landed last.
+
+Fixed in `5b272bb`: the guard precedes **both** branches, and the failure path paints the same word the watchdog
+uses, so one condition has one name. The window is removed, not retried. The spec now reads the word and sub-line
+and reports them, so a future failure is diagnosable instead of a bare locator timeout. A unit test pins the
+ordering structurally.
+
+### 10.2 Not mine, not claimed fixed, and not diagnosed
+
+The Node suite has now failed twice on two **different** concurrency tests in the experience store, neither of
+which shares any code with the desk:
+
+| Run | Test | Evidence in the annotation |
+|---|---|---|
+| `48805235801` | `AE-07 C: a held lock, a dead holder, and a damaged ledger` | `{"mode":"read-loop","writer":"r","label":"read-4","ok":true,"ms":2,"lines":7,"parsed":6,"torn":1,"parsedAfter":7,"storeRead":"ok:7"}` — a clean read reporting `torn:1`, so the test took its torn branch and demanded a "corrupt line(s); refusing" message from a store read that answered `ok:7` |
+| `48813734655` | `074 → 3. four real concurrent writers lose, merge, or reorder nothing` | `expected: 0 actual: 1` |
+
+I ran both files **3 times sequentially and 6 times concurrently** on this host: 18/18 and 31/31 pass, no
+reproduction. So I have a **hypothesis** for AE-07 — the raw sample and the store's own read are separate instants,
+so a writer's append can complete between them, after which the post-read sample is 8 while the store answered 7,
+and the assertion's interval check excludes it — and **no confirmed root cause**, because I could not make it fail.
+
+**It is reported, not fixed, and not called green.** I did not modify either test: weakening a real concurrency
+assertion to make CI green is the exact move the standing instructions forbid, and a flake is not closed by
+non-recurrence. Both are now open items for the owner (§12).
+
+---
+
+## 11. UNVERIFIED
+
+Carried forward **unchanged**, because nothing in this pass looked at a screen:
+
+- **Mockup appearance** — no human has compared `/desk` to it.
+- **Screenshots** — none taken, none viewed. This host has no browser; the download host is blocked.
+- **Bloom** — not implemented, not assessed.
+- **Phone layout** — not measured. The geometry assertions are at 1920×1080 only.
+- **Scene feel** — no browser look.
+- **Rail appearance** — the attention rail is wired and capped at 3, but its *appearance* is unmeasured.
+- **Toast appearance** — untouched by this pass.
+- **Owner-hardware performance** — no measurement on the owner's machine.
+- **Visual acceptance of any kind** — not claimed. The owner has not yet reviewed the screen.
+
+---
+
+## 12. NOT DELIVERED
+
+| Item | Why |
+|---|---|
+| **A progress arc bound to real progress** | No authoritative progress value exists on this build. The ring is static and unlabelled rather than fabricated (§6). |
+| **Sense tiles with readings** | The mockup's twelve tiles were placeholders. Painting invented readings on the live product is the fake-number failure the charter forbids, so they are **absent**. Not "unavailable" tiles — absent. |
+| **A distinct `EXECUTING` state** | One real source (`runningTasks`), so one word. See §3. |
+| **Lockdown release UI on `/desk`** | Release needs typed reason + explicit confirmation + step-up, audited. A half-built release control on a provisional surface is more dangerous than an honest absence. The desk *reports* the latch; it does not release it. Use the existing deck. |
+| **Browser verification on this host** | No Chromium-family binary; `playwright install` is blocked at the download host. The spec's first real execution is CI, where it has now run. |
+| **Caching or SSE multiplexing for `/api/desk/state`** | It is fetched on stream frames, not polled. No new endpoint. |
+| **Default-route cutover, old-UI deletion, merge, DESK-2** | Not attempted. `/` and `/scene` are untouched and asserted unchanged. |
+
+---
+
+## 13. Standing position
+
+`/desk` is **provisional**, **not the default route**, and its **visual design is not locked**. The owner authorised
+*starting* DESK-1 before reviewing the mockup; that waiver does not extend to cutover, merge, or any claim of visual
+acceptance, and I am not treating it as one.
+
+The engine-side work in this pass is verified where verification was possible on this host — real HTTP, real ECP
+state, real task store, deterministic geometry arithmetic, 4876-test suite green. The browser-side work is written,
+registered, and now exercised in CI: two of its three tests have passed on the CI runner, and the third
+(`D1-BROWSER-CHAT`) ran green in the successful browser step of `48805235801`, where `t49-desk.spec.mjs` reported
+**3 passed**.
+
+**What is red is not this work**: the Node suite has failed twice on two unrelated experience-store concurrency
+tests that I could not reproduce and did not touch. That is an open item, stated plainly rather than absorbed.
