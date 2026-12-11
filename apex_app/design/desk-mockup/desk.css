@@ -1,0 +1,967 @@
+/* ============================================================================
+   APEX DESK — STATIC MOCKUP STYLESHEET
+   ============================================================================
+
+   THIS FILE STYLES A MOCKUP AND NOTHING ELSE.
+
+   It is not served by the application, it is not on a product route, it has no
+   gates, and no stylesheet in src/ imports it. It opens by double-click
+   (file://). Every number it draws is a placeholder and is labelled MOCKUP in
+   the interface itself.
+
+   Design constraints from the brief, honoured literally:
+     - Void background #05080F, faint grid, subtle texture. No cards.
+     - No page scroll, at any size.
+     - The Core is centred and about 60-62% of viewport height.
+     - The chat dock is ~30% of width and the Core STAYS CENTRAL when it opens.
+     - Reduced motion is honoured throughout.
+     - Flash guard: nothing blinks faster than 3 Hz.
+
+   Colour is carried on :root so the identity previews can swap the whole desk
+   by changing a handful of custom properties rather than by restyling parts.
+   ========================================================================= */
+
+:root {
+  --void: #05080F;
+  --grid: rgba(120, 180, 220, 0.045);
+  --grid-major: rgba(120, 180, 220, 0.075);
+  --grid-step: 48px;
+
+  /* The active identity. Every accent below derives from these three. */
+  --accent: #38E1FF;
+  --accent-dim: #1B6C82;
+  --accent-warm: #9FF3FF;
+  --accent-rgb: 56, 225, 255;
+
+  --text: #CFE6F2;
+  --text-dim: #6E8A99;
+  --text-faint: #41545F;
+
+  --warn: #FFB347;
+  --warn-rgb: 255, 179, 71;
+  --critical: #FF5B4A;
+  --critical-rgb: 255, 91, 74;
+  --ok: #46E08A;
+
+  --dock-w: 30%;
+  --font: "Segoe UI", "Inter", "Helvetica Neue", Arial, sans-serif;
+  --mono: "Cascadia Mono", "Consolas", "SF Mono", "DejaVu Sans Mono", monospace;
+}
+
+/* ---------------------------------------------------------------- reset -- */
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;               /* "no page scroll" — enforced, not hoped for */
+  background: var(--void);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+}
+
+body {
+  position: relative;
+  /* The texture: two very low-opacity radial washes so the void is not a flat
+     fill. Painted as background layers, not as an element, so it can never be
+     clipped or scrolled. */
+  background-image:
+    radial-gradient(60% 50% at 50% 46%, rgba(var(--accent-rgb), 0.055) 0%, rgba(5, 8, 15, 0) 70%),
+    radial-gradient(120% 90% at 50% 120%, rgba(10, 24, 40, 0.55) 0%, rgba(5, 8, 15, 0) 60%);
+  background-color: var(--void);
+}
+
+/* The grid, drawn once, behind everything, fixed to the viewport. */
+.grid-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(to right, var(--grid) 0 1px, transparent 1px var(--grid-step)),
+    repeating-linear-gradient(to bottom, var(--grid) 0 1px, transparent 1px var(--grid-step)),
+    repeating-linear-gradient(to right, var(--grid-major) 0 1px, transparent 1px calc(var(--grid-step) * 5)),
+    repeating-linear-gradient(to bottom, var(--grid-major) 0 1px, transparent 1px calc(var(--grid-step) * 5));
+  /* Fade the grid out toward the edges so it reads as texture, not wallpaper. */
+  -webkit-mask-image: radial-gradient(75% 65% at 50% 50%, #000 30%, transparent 100%);
+  mask-image: radial-gradient(75% 65% at 50% 50%, #000 30%, transparent 100%);
+  opacity: 0.85;
+}
+
+/* ------------------------------------------------------------ the stage -- */
+/* One full-viewport frame. Absolutely positioned children, no flow layout, so
+   there is nothing to scroll and nothing reflows when the dock opens. */
+
+.desk {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------- top bar --- */
+
+.topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 56px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 0 28px;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.topbar > * { pointer-events: auto; }
+
+.clock-block {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-time {
+  font-size: 22px;
+  font-weight: 300;
+  letter-spacing: 0.06em;
+  color: var(--text);
+  line-height: 1;
+}
+
+.clock-date {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.wordmark {
+  font-size: 12px;
+  letter-spacing: 0.62em;
+  text-indent: 0.62em;           /* re-centres the trailing letter-space */
+  color: var(--text);
+  text-transform: uppercase;
+  font-weight: 300;
+  opacity: 0.92;
+}
+
+.topright {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.latch-pill,
+.mic-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 11px;
+  border-radius: 12px;
+  font-size: 10px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  border: 1px solid rgba(var(--accent-rgb), 0.22);
+  background: rgba(var(--accent-rgb), 0.05);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  flex: none;
+}
+
+.latch-pill[data-latch="clear"] .dot { background: var(--ok); }
+.latch-pill[data-latch="clear"] { color: var(--text); }
+
+.latch-pill[data-latch="latched"] {
+  border-color: rgba(var(--critical-rgb), 0.5);
+  background: rgba(var(--critical-rgb), 0.09);
+  color: #FFD8D3;
+}
+.latch-pill[data-latch="latched"] .dot { background: var(--critical); }
+
+.mic-pill[data-mic="armed"] {
+  border-color: rgba(var(--accent-rgb), 0.45);
+  color: var(--accent-warm);
+}
+.mic-pill[data-mic="armed"] .dot { background: var(--accent); }
+
+.mic-pill[data-mic="listening"] {
+  border-color: rgba(var(--accent-rgb), 0.75);
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--accent-warm);
+}
+.mic-pill[data-mic="listening"] .dot {
+  background: var(--accent);
+  /* 2 Hz — under the 3 Hz flash guard. */
+  animation: micPulse 500ms ease-in-out infinite alternate;
+}
+@keyframes micPulse { from { opacity: 0.35; } to { opacity: 1; } }
+
+/* ------------------------------------------------------- left arc gauges - */
+
+.gaugewrap {
+  position: absolute;
+  left: 26px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.gauge { width: 96px; }
+
+.gauge svg { display: block; width: 96px; height: 62px; overflow: visible; }
+
+.gauge-track,
+.gauge-fill {
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: 3;
+}
+.gauge-track { stroke: rgba(120, 170, 200, 0.14); }
+.gauge-fill  { stroke: var(--accent); filter: drop-shadow(0 0 4px rgba(var(--accent-rgb), 0.55)); }
+
+.gauge.unavailable .gauge-fill { stroke: var(--warn); stroke-dasharray: 3 5; filter: none; }
+
+.gauge-label {
+  margin-top: 2px;
+  font-size: 9px;
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.gauge-value { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.gauge.unavailable .gauge-value { color: var(--warn); }
+
+/* --------------------------------------------------- the Core and its HUD - */
+
+.core-holder {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  /* The Core is centred on the VIEWPORT and stays centred when the dock opens:
+     the brief is explicit that the dock must not shove it aside. */
+  transform: translate(-50%, -50%);
+  height: 61vh;                  /* the 60-62% band */
+  width: 61vh;
+  z-index: 3;
+  pointer-events: none;
+}
+
+#coreCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The centre state word sits over the middle of the canvas, never on the rings. */
+.core-state {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  width: 46%;
+  pointer-events: none;
+}
+
+.core-state-word {
+  font-size: clamp(9px, 0.95vh, 13px);
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  text-transform: uppercase;
+  color: var(--accent-warm);
+  opacity: 0.95;
+}
+
+.core-state-sub {
+  margin-top: 5px;
+  font-size: clamp(7px, 0.72vh, 10px);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+/* The level meter shown while the mockup is listening. Tagged MOCKUP. */
+.levelmeter {
+  position: absolute;
+  left: 50%;
+  bottom: -6%;
+  transform: translateX(-50%);
+  width: 34%;
+  height: 22px;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+}
+
+.desk[data-state="LISTENING"] .levelmeter,
+.desk[data-holding="true"] .levelmeter { display: flex; }
+
+.levelmeter i {
+  display: block;
+  width: 3px;
+  border-radius: 1px;
+  background: var(--accent);
+  opacity: 0.85;
+  height: 12%;
+  /* PURE CSS, NO INLINE STYLES. The bars are staggered and varied entirely
+     through :nth-child, so desk.js never writes a style property. Each bar's
+     animation is at most 3.2 Hz (well inside the flash guard) and the whole
+     meter costs the compositor nothing but transforms. */
+  transform-origin: bottom center;
+  animation: meterBar 900ms ease-in-out infinite alternate;
+}
+
+@keyframes meterBar {
+  from { transform: scaleY(0.24); }
+  to   { transform: scaleY(1); }
+}
+
+/* A deterministic stagger: two co-prime step sizes so the bars never line up
+   into a single visible pulse. */
+.levelmeter i:nth-child(3n)   { animation-duration: 760ms;  animation-delay: -120ms; }
+.levelmeter i:nth-child(3n+1) { animation-duration: 1040ms; animation-delay: -430ms; }
+.levelmeter i:nth-child(3n+2) { animation-duration: 880ms;  animation-delay: -260ms; }
+.levelmeter i:nth-child(2n)   { animation-duration: 1150ms; animation-delay: -710ms; }
+
+/* The outer bars sit lower than the middle ones, so the profile reads as a
+   level meter rather than as noise. */
+.levelmeter i:nth-child(-n+4),
+.levelmeter i:nth-child(n+23) { height: 22%; opacity: 0.5; }
+.levelmeter i:nth-child(n+9):nth-child(-n+18) { height: 46%; }
+
+/* Reduced motion: one still frame at a fixed height. */
+@media (prefers-reduced-motion: reduce) {
+  .levelmeter i { animation: none; transform: scaleY(0.5); }
+}
+
+/* ------------------------------------------------------ attention column - */
+
+.attention {
+  position: absolute;
+  right: calc(var(--dock-w) + 40px);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 232px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  z-index: 5;
+  pointer-events: none;
+  transition: right 260ms ease, opacity 200ms ease;
+}
+
+.attention[data-dock="open"] { right: calc(var(--dock-w) + 8px); opacity: 0.55; }
+
+.attn-item {
+  position: relative;
+  padding-left: 16px;
+  min-height: 30px;
+}
+
+.attn-dot {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.75);
+}
+
+.attn-item[data-sev="warning"] .attn-dot { background: var(--warn); box-shadow: 0 0 8px rgba(var(--warn-rgb), 0.75); }
+.attn-item[data-sev="critical"] .attn-dot { background: var(--critical); box-shadow: 0 0 9px rgba(var(--critical-rgb), 0.9); }
+
+/* The leader line runs FROM the item TOWARD the Core, and is drawn in CSS so it
+   needs no measurement and cannot drift from the layout. */
+.attn-leader {
+  position: absolute;
+  left: 6px;
+  top: 8px;
+  height: 1px;
+  width: 26px;
+  background: linear-gradient(to left, rgba(var(--accent-rgb), 0.55), rgba(var(--accent-rgb), 0.06));
+  transform-origin: right center;
+}
+
+.attn-title {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.attn-item[data-sev="critical"] .attn-title { color: #FFE2DE; }
+
+.attn-reason {
+  margin-top: 2px;
+  font-size: 9.5px;
+  line-height: 1.35;
+  letter-spacing: 0.03em;
+  color: var(--text-dim);
+}
+
+/* ------------------------------------------------------ caption + command - */
+
+.caption {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 96px;
+  width: min(680px, 46vw);
+  text-align: center;
+  font-size: 13.5px;
+  line-height: 1.55;
+  letter-spacing: 0.012em;
+  color: var(--text);
+  z-index: 5;
+  pointer-events: none;
+  text-wrap: balance;
+}
+
+.commandline {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 48px;
+  width: min(620px, 44vw);
+  height: 34px;
+  border-radius: 17px;
+  border: 1px solid rgba(var(--accent-rgb), 0.26);
+  background: rgba(8, 16, 26, 0.72);
+  box-shadow: 0 0 22px rgba(var(--accent-rgb), 0.1), inset 0 0 16px rgba(var(--accent-rgb), 0.04);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 15px;
+  z-index: 6;
+}
+
+.command-caret {
+  width: 1px;
+  height: 14px;
+  background: var(--accent);
+  flex: none;
+  animation: caret 1.06s steps(1) infinite;   /* well under 3 Hz */
+}
+@keyframes caret { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+
+.command-text {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-dim);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.command-hint {
+  margin-left: auto;
+  font-size: 9px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------------- the dock - */
+
+.dock {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--dock-w);
+  background: linear-gradient(to left, rgba(6, 13, 21, 0.94), rgba(6, 13, 21, 0.80));
+  border-left: 1px solid rgba(var(--accent-rgb), 0.14);
+  backdrop-filter: blur(9px);
+  display: flex;
+  flex-direction: column;
+  z-index: 7;
+  transform: translateX(100%);
+  opacity: 0;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  pointer-events: none;
+}
+
+.desk[data-dock="open"] .dock { transform: translateX(0); opacity: 1; pointer-events: auto; }
+
+.dock-head {
+  height: 52px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px 0 22px;
+  border-bottom: 1px solid rgba(var(--accent-rgb), 0.1);
+}
+
+.dock-title {
+  font-size: 10px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.dock-close {
+  font-size: 9px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  border: 1px solid rgba(var(--accent-rgb), 0.16);
+  border-radius: 4px;
+  padding: 3px 7px;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.dock-body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 18px 22px 24px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--accent-rgb), 0.2) transparent;
+}
+
+.dock-body::-webkit-scrollbar { width: 5px; }
+.dock-body::-webkit-scrollbar-thumb { background: rgba(var(--accent-rgb), 0.2); border-radius: 3px; }
+
+/* --------------------------------------------------------- transcript ---- */
+
+.turn { margin-bottom: 20px; }
+
+.turn-role {
+  font-size: 8.5px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  margin-bottom: 5px;
+}
+
+.turn.who-owner .turn-role { color: rgba(var(--accent-rgb), 0.62); }
+
+.turn-text {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text);
+  text-wrap: pretty;
+}
+
+.turn.who-owner .turn-text { color: var(--accent-warm); opacity: 0.9; }
+
+/* -------------------------------------------------------- evidence card -- */
+
+.evidence {
+  margin-top: 9px;
+  border: 1px solid rgba(var(--accent-rgb), 0.16);
+  border-radius: 5px;
+  background: rgba(var(--accent-rgb), 0.028);
+  overflow: hidden;
+}
+
+.evidence-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  background: transparent;
+  border: 0;
+  font-family: inherit;
+  font-size: 9.5px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  cursor: pointer;
+  text-align: left;
+}
+
+.evidence-head:hover { color: var(--text); }
+
+.evidence-twist {
+  font-size: 8px;
+  color: var(--text-faint);
+  transition: transform 160ms ease;
+}
+
+.evidence[data-open="true"] .evidence-twist { transform: rotate(90deg); }
+
+.evidence-count {
+  margin-left: auto;
+  font-size: 8.5px;
+  color: var(--text-faint);
+  letter-spacing: 0.06em;
+}
+
+.evidence-body {
+  display: none;
+  padding: 0 10px 9px;
+  border-top: 1px solid rgba(var(--accent-rgb), 0.1);
+}
+
+.evidence[data-open="true"] .evidence-body { display: block; }
+
+.evidence-row {
+  display: flex;
+  gap: 10px;
+  padding-top: 7px;
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.evidence-key {
+  flex: none;
+  width: 74px;
+  color: var(--text-faint);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 8.5px;
+  padding-top: 2px;
+}
+
+.evidence-val { color: var(--text-dim); font-family: var(--mono); font-size: 10px; word-break: break-word; }
+
+/* -------------------------------------------------- clarification card --- */
+
+.clarify {
+  margin-top: 10px;
+  border-left: 2px solid rgba(var(--accent-rgb), 0.5);
+  padding: 2px 0 2px 11px;
+}
+
+.clarify-q {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text);
+  margin-bottom: 7px;
+}
+
+.clarify-opt {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  font-size: 11.5px;
+  line-height: 1.75;
+  color: var(--text-dim);
+}
+
+.clarify-num {
+  flex: none;
+  width: 15px;
+  color: rgba(var(--accent-rgb), 0.8);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+}
+
+.clarify-note {
+  margin-top: 7px;
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  color: var(--text-faint);
+}
+
+/* ------------------------------------------------------- approval card --- */
+
+.approval {
+  margin-top: 11px;
+  border: 1px solid rgba(var(--warn-rgb), 0.4);
+  border-radius: 6px;
+  background: rgba(var(--warn-rgb), 0.055);
+  padding: 11px 12px;
+}
+
+.approval-label {
+  font-size: 8.5px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--warn);
+  margin-bottom: 6px;
+}
+
+.approval-ask {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+.approval-why {
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--text-dim);
+  margin-bottom: 11px;
+}
+
+.approval-actions { display: flex; gap: 8px; }
+
+.btn {
+  font-family: inherit;
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 6px 14px;
+  border-radius: 4px;
+  cursor: pointer;
+  border: 1px solid rgba(var(--accent-rgb), 0.3);
+  background: rgba(var(--accent-rgb), 0.07);
+  color: var(--accent-warm);
+}
+
+.btn:hover { background: rgba(var(--accent-rgb), 0.14); }
+
+.btn-deny {
+  border-color: rgba(150, 170, 185, 0.24);
+  background: transparent;
+  color: var(--text-dim);
+}
+.btn-deny:hover { background: rgba(150, 170, 185, 0.08); }
+
+/* ---------------------------------------------------- live listen state -- */
+
+.listening-card {
+  display: none;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 5px;
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  background: rgba(var(--accent-rgb), 0.05);
+}
+
+.desk[data-state="LISTENING"] .listening-card,
+.desk[data-holding="true"] .listening-card { display: block; }
+
+.listening-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 8.5px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--accent-warm);
+  margin-bottom: 7px;
+}
+
+.listening-head .dot { background: var(--accent); animation: micPulse 500ms ease-in-out infinite alternate; }
+
+.live-line {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  font-style: italic;
+  opacity: 0.9;
+  min-height: 1.5em;
+}
+
+.live-line::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 11px;
+  margin-left: 3px;
+  vertical-align: -1px;
+  background: var(--accent);
+  animation: caret 1.06s steps(1) infinite;
+}
+
+/* ------------------------------------------------------- ULTRON limits --- */
+
+.limits-strip {
+  display: none;
+  margin: 0 0 16px;
+  border: 1px solid rgba(var(--critical-rgb), 0.34);
+  border-radius: 5px;
+  background: rgba(var(--critical-rgb), 0.05);
+  padding: 10px 12px;
+}
+
+.desk[data-identity="ULTRON"] .limits-strip { display: block; }
+
+.limits-title {
+  font-size: 8.5px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #FF8A7C;
+  margin-bottom: 7px;
+}
+
+.limits-row {
+  display: flex;
+  gap: 8px;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+
+.limits-row b {
+  flex: none;
+  width: 84px;
+  font-weight: 500;
+  color: var(--text-faint);
+  font-size: 8.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding-top: 2px;
+}
+
+/* ---------------------------------------------------- limits / mockup tag - */
+
+.mockup-tag {
+  position: absolute;
+  display: inline-block;
+  font-size: 7.5px;
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+  color: #FFC98A;
+  border: 1px solid rgba(var(--warn-rgb), 0.45);
+  border-radius: 3px;
+  padding: 1px 5px;
+  background: rgba(var(--warn-rgb), 0.09);
+  vertical-align: 2px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The stage-wide badge. It is not decoration: nothing on this page is a real
+   reading, so the page says so once, prominently, and every value repeats it. */
+.mockup-banner {
+  position: absolute;
+  left: 26px;
+  bottom: 18px;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.mockup-banner .line1 {
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #FFC98A;
+}
+
+.mockup-banner .line2 {
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+  max-width: 330px;
+  line-height: 1.45;
+}
+
+.preview-badge {
+  position: absolute;
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  font-size: 8.5px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  border: 1px solid rgba(150, 170, 185, 0.2);
+  border-radius: 3px;
+  padding: 2px 9px;
+  display: none;
+  pointer-events: none;
+}
+
+.desk[data-preview="true"] .preview-badge { display: block; }
+
+/* --------------------------------------------------------- dev switcher -- */
+
+.devhints {
+  position: absolute;
+  right: 26px;
+  bottom: 18px;
+  z-index: 9;
+  text-align: right;
+  font-size: 8px;
+  line-height: 1.7;
+  letter-spacing: 0.07em;
+  color: var(--text-faint);
+  max-width: 300px;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+
+.devhints kbd {
+  font-family: var(--mono);
+  font-size: 8px;
+  border: 1px solid rgba(150, 170, 185, 0.24);
+  border-radius: 2px;
+  padding: 0 3px;
+  color: var(--text-dim);
+}
+
+.desk[data-dock="open"] .devhints { opacity: 0; }
+.desk.hints-faded .devhints { opacity: 0.32; }
+
+/* --------------------------------------------------------- state skins --- */
+
+/* LOCKDOWN: the desk goes cold and red-bordered. No wit, no bloom pulses. */
+.desk[data-state="LOCKDOWN"] .core-holder { filter: saturate(0.45) brightness(0.9); }
+.desk[data-state="LOCKDOWN"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  box-shadow: inset 0 0 0 1px rgba(var(--critical-rgb), 0.55),
+              inset 0 0 90px rgba(var(--critical-rgb), 0.12);
+}
+
+/* DEGRADED: the whole desk loses saturation; the caption carries the facts. */
+.desk[data-state="DEGRADED"] .grid-layer { opacity: 0.4; }
+.desk[data-state="DEGRADED"] .core-holder { filter: saturate(0.6); }
+
+/* INITIALIZING: rings draw in; text stays plain. */
+.desk[data-state="INITIALIZING"] .core-holder { opacity: 0.82; }
+
+/* ------------------------------------------------- reduced motion honour -- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  /* The Core's own rAF loop reads this flag too and renders a still frame
+     rather than spinning. A CSS rule cannot stop a canvas, so the check lives
+     in desk.js as well as here. */
+  .command-caret, .live-line::after, .mic-pill[data-mic="listening"] .dot { opacity: 0.85; }
+}
+
+/* ------------------------------------------------------------ fullscreen - */
+
+.desk:fullscreen { background: var(--void); }

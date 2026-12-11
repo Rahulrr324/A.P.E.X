@@ -18,6 +18,7 @@ import { TAKEOVER_EPOCHS } from './tasks/lock-recovery.js';
 import { State, collectDiagnostics, dataDirLabel, renderDiagnostics, safeText } from './diagnostics.js';
 import { collectHealth, renderHealth } from './health.js';
 import { DOCTOR_BUDGET_MS, DOCTOR_SCHEMA, createDoctor } from './system/doctor.js';
+import { BENCH_ENV_SCHEMA, collectEnvironment, renderEnvironment } from './system/bench-env.js';
 import { MAX_WORLD_LIMIT } from './world/world-state.js';
 import { runRuntimeCommand } from './runtime/cli.js';
 import { runDaemonCommand, runAutostartCommand } from './daemon/cli.js';
@@ -26,6 +27,9 @@ import { runDocumentCommand } from './documents/cli.js';
 import { runReasoningCommand } from './reasoning/cli.js';
 import { createDesktopShell, DESKTOP_SCHEMA } from './ui/desktop-shell.js';
 import { pathToFileURL } from 'node:url';
+import * as fsPromises from 'node:fs/promises';
+import { cpus, release as osRelease } from 'node:os';
+import path from 'node:path';
 
 export const HELP = `${APP_NAME} - ${APP_EXPANSION} (${APP_STAGE} ${APP_VERSION})
 
@@ -42,6 +46,9 @@ Usage:
   node bin/apex.js neural contract [--json]           declared neural runtime boundary, limits and isolation (no runtime is contacted; no inference)
   node bin/apex.js diagnose [--model]    read-only preflight: config, stores, guidance (--model probes; no inference)
   node bin/apex.js doctor [--json]       six read-only checks in under 500 ms: safety latch, ECP authority, stores, capabilities, browser, workspace sensor
+  node bin/apex.js bench-env [--json] [--write <file>]
+                                         read the machine (CPU, cores, RAM, GPU, OS edition, AVX2) for a later
+                                         benchmark; downloads nothing, starts nothing, measures no speed
   node bin/apex.js health [--json] [--model]          unified operational health across every subsystem (inspects records; starts nothing, calls no model)
   node bin/apex.js workspace roots                     configured workspace roots and their names (read-only)
   node bin/apex.js workspace list [path] [--limit N] [--workspace <name>]        one directory inside a root (read-only)
@@ -490,6 +497,9 @@ function parseFlags(args, allowed, repeat = []) {
         flags['in-days'] = Number(v);
         i += 1;
       } else if (['title', 'body', 'subject', 'relationship', 'object', 'evidence', 'supersedes', 'choose', 'reason', 'assessment', 'guidance', 'replaces', 'since', 'until', 'capability', 'a-since', 'a-until', 'b-since', 'b-until', 'expect', 'expires', 'status', 'supports', 'contradicts', 'feedback', 'pattern', 'goal', 'outcome', 'deadline', 'plan', 'task', 'kind', 'operation', 'detail', 'by', 'category', 'name', 'description', 'observed-at', 'valid-from', 'valid-until', 'occurred-at', 'type', 'predicate', 'relation', 'direction', 'object-entity', 'object-value', 'value-type', 'unit', 'language', 'confidence-basis', 'evidence-relation', 'merge', 'left', 'right', 'decision', 'target-type', 'at', 'as-of', 'from', 'to', 'entity', 'world-event', 'work', 'cannot-use', 'extension', 'content', 'expected-sha256', 'workspace', 'operations', 'confirm',
+      // DESK-0 PART C: the file `bench-env --write` names. It takes a value, so it belongs in this list;
+      // left out, the parser treats the path as a stray argument and refuses the command.
+      'write',
       // The situational commands take these values too. A name left off this list is not rejected
       // as unknown: it becomes a boolean and its value becomes a stray positional, so the command
       // still refuses but for the wrong reason. `source` stays repeatable where a note says so.
@@ -1086,11 +1096,72 @@ export async function main(argv, {
     err(`Data: this run uses the default data directory (${safeText(app.dataDir)}); APEX_DATA_DIR is not set. Set it to keep your store where you chose it.`);
   }
 
+  // The commit the measurement was taken at, read from .git when it is there. It is a nicety, not a
+  // dependency: a machine without the repository simply gets `unknown`, and the probe never fails over it.
+  // `.git/HEAD` is read as a FILE - no process is started and no git binary is required.
+  async function readHeadSha() {
+    try {
+      // node:fs/promises has no readFileSync, so the file is awaited. A first version wrapped the promise
+      // in String(), which yields "[object Promise]" and would have been written into the measurement file
+      // as a commit hash. The shape is checked as well as read, for the same reason.
+      const raw = (await fsPromises.readFile(path.join(process.cwd(), '.git', 'HEAD'), 'utf8')).trim();
+      if (raw.startsWith('ref: ')) {
+        const ref = raw.slice(5).trim();
+        // A ref either has the hash inlined (packed-refs) or names a file under .git.
+        try {
+          const packed = await fsPromises.readFile(path.join(process.cwd(), '.git', ref), 'utf8');
+          const sha = packed.trim();
+          return /^[0-9a-f]{7,40}$/.test(sha) ? sha : null;
+        } catch {
+          const packedRefs = await fsPromises.readFile(path.join(process.cwd(), '.git', 'packed-refs'), 'utf8');
+          const line = packedRefs.split('\n').find((entry) => entry.endsWith(' ' + ref));
+          const sha = line === undefined ? '' : line.split(' ')[0].trim();
+          return /^[0-9a-f]{7,40}$/.test(sha) ? sha : null;
+        }
+      }
+      // A detached HEAD holds the hash itself.
+      return /^[0-9a-f]{7,40}$/.test(raw) ? raw : null;
+    } catch {
+      return null;
+    }
+  }
+
   if (command === 'desktop') {
     return runDesktopCommand(args, { app, env, out, err, platform: process.platform });
   }
 
   try {
+  // BENCH-ENV reads the MACHINE, not the application. It is handled before the app is created because it
+  // needs no store, no audit record and no session, and because opening a store to print a CPU name would
+  // make a read-only probe depend on writable state.
+  if (command === 'bench-env') {
+    const { flags, rest } = parseFlags(args, ['json', 'write']);
+    rejectUnexpected(rest, 'bench-env [--json] [--write [path]]');
+    // A missing --write value is an error rather than a default path: a measurement file must be written
+    // where the owner said, not where the tool guessed.
+    const record = await collectEnvironment({
+      platform: process.platform,
+      arch: process.arch,
+      env,
+      fsPromises,
+      osRelease: osRelease(),
+      logicalFromOs: cpus().length,
+      headSha: await readHeadSha(),
+    });
+    const payload = flags.json ? JSON.stringify(record, null, 2) : renderEnvironment(record);
+    if (typeof flags.write === 'string') {
+      const target = path.resolve(env.APEX_BENCH_DIR ?? process.cwd(), flags.write);
+      await fsPromises.mkdir(path.dirname(target), { recursive: true });
+      await fsPromises.writeFile(target, JSON.stringify(record, null, 2) + '\n', 'utf8');
+      out(payload);
+      out('');
+      out(`Written: ${flags.write}`);
+    } else {
+      out(payload);
+    }
+    return 0;
+  }
+
     if (command === 'status') {
       const { flags, rest } = parseFlags(args, ['model']);
       rejectUnexpected(rest, 'status [--model]');

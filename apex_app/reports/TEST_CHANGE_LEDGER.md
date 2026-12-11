@@ -1720,3 +1720,55 @@ Twice in this closure a backtick inside a comment broke a template literal — i
 by the T-41 scene gate as `Invalid regular expression flags` from the "UI client template literal must parse as
 JavaScript" assertion. The regex escape `/^\/api\//` was also being eaten by the template. Both were replaced with
 plain string operations. The gate exists for exactly this and it worked.
+
+### L-127 · DESK-0: the spawn allowlist gained one entry, and two design artefacts are unreachable by construction
+
+DESK-0 is a design stage: it adds a mockup, an evaluation, a probe and five ADRs. **It changes no product
+behaviour and no existing assertion.** Two existing files were touched anyway, and both are recorded here rather
+than left to be found.
+
+#### 1 · `tests/acceptance-batch-f.test.js` — one entry added to the process-spawn allowlist
+
+`src/system/bench-env.js` shells out to `powershell`, `lspci` and `sw_vers` to read the machine's GPU and OS
+edition. Batch F (AF-19) asserts that no file outside an explicit allowlist links `node:child_process`, and that
+gate is correct: it is why the product has a written inventory of everything that can start a process. Adding an
+entry is the sanctioned way through it, so the gate was extended rather than disabled.
+
+The new entry is admitted on the same terms as every entry above it — a **fixed** binary with **fixed** arguments,
+no caller text in any argument position, a timeout on every call, `execFile` rather than `exec`/`spawn`, no shell,
+and every failure converted into an unreadable field. `BE-7` asserts each of those properties against the source
+and `BE-9` runs the command. **No assertion was weakened and no test was removed.** Batch F remains 13/13.
+
+#### 2 · `tests/bench-env.test.js` — 12 new tests, all fixture-based
+
+`BE-1`–`BE-8b` are pure parsers over literal strings and need no particular machine, so they cannot pass on one
+runner and fail on another. `BE-9`–`BE-11` run the real command and assert its **shape**, then that a stray
+argument is a usage error with exit code 2, then that `--json` emits a schema-valid record containing nothing from
+the environment. `BE-7` asserts the module has no network import, no `fetch`, no dynamic import, and no shell.
+
+**Four of these tests found real defects while they were being written**, which is the only reason to trust them:
+
+| Defect | Found by | Fix |
+|---|---|---|
+| `String.match(/g-regex)` returns null on no match → `.length` threw on a CPU with no matching block | BE-2/BE-3 | `matchAll(...).length`, which is empty rather than null |
+| Windows CIM's two-line `Caption` form returned the literal word `"Caption"` | BE-6 | Handles inline, table and bare-value forms, most specific first |
+| MiB totals were rounded, reporting 3942 MiB for a machine with 3941 whole MiB | BE-4 | `Math.floor` — a machine description should not overstate capacity |
+| CSV quotes were printed as part of the device name | BE-5 | Quotes stripped; they are CSV syntax, not the name |
+
+**One defect was found by running the command, not by a test**, and it is the serious one: an absent `lspci` was
+mapped to an empty GPU list, and the command then printed **"gpu none reported"** — a confident claim about the
+machine's hardware made on a machine where the probe was missing. An omission was being rendered as a finding.
+`gpu: null` now means *nothing answered* and `gpu: []` means *the OS listed nothing*, and `BE-8b` pins the two to
+different output. **This is the same class of error as claiming a sandbox that is a directory** (ADR-ISOLATION),
+which is why it is recorded at this length.
+
+#### 3 · The design artefacts are unreachable by construction, and that was checked rather than asserted
+
+`design/desk-mockup/` is not imported by any module under `src/`, is not mentioned by `src/ui/server.js`, and sits
+outside every static route. Verified by grep, recorded in the report, and stated in the mockup's own header. A
+mockup that could be reached from a product URL would be a mockup in production.
+
+#### 4 · What was deliberately NOT changed
+
+The scene gates, the T-46 outage filter, the deck, `/scene`, and every existing test's assertions. No test was
+deleted, no assertion removed, and `npm test` totals move by exactly the 12 new tests.

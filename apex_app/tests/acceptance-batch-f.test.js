@@ -422,6 +422,15 @@ describe('074: Batch F integrated acceptance', () => {
       path.join(APP_ROOT, 'src', 'daemon', 'daemon.js'),
       path.join(APP_ROOT, 'src', 'daemon', 'autostart.js'),
       path.join(APP_ROOT, 'src', 'daemon', 'toast.js'),
+      // DESK-0 PART C. The environment probe shells out to `powershell`, `lspci`, `sw_vers` and reads /proc
+      // files, and it must: there is no zero-dependency way to ask Windows for its GPU name, and the whole
+      // point of the probe is to report the machine rather than guess at it.
+      //
+      // It is admitted to this list on the same terms as every entry above - a FIXED command with FIXED
+      // arguments, no caller text in any argument position, a timeout on every call, and every failure
+      // turned into an unreadable field rather than an exception. It downloads nothing and starts nothing.
+      // That last property is pinned in tests/bench-env.test.js (BE-7: the module contains no network call).
+      path.join(APP_ROOT, 'src', 'system', 'bench-env.js'),
     ]);
     for (const file of appSources) {
       const text = fs.readFileSync(file, 'utf8');
