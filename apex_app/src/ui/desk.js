@@ -119,17 +119,29 @@ export function readLatch(killSwitch) {
  * │ get a say.                                                                                          │
  * └─────────────────────────────────────────────────────────────────────────────────────────────────────┘
  */
-export function coreState({ latch = null, pending = 0, degraded = null, working = false } = {}) {
+export function coreState({ latch = null, pending = 0, pendingUnknown = false, degraded = null,
+  working = null, workingUnknown = false } = {}) {
   const lock = readLatch(latch);
   if (lock.state === 'latched') return { state: 'LOCKDOWN', word: 'LOCKDOWN', reason: 'Lockdown is latched' };
   if (lock.state === 'unknown') {
     return { state: 'DEGRADED', word: 'LATCH UNKNOWN', reason: lock.label };
   }
   if (degraded) return { state: 'DEGRADED', word: 'DEGRADED', reason: String(degraded) };
-  if (Number(pending) > 0) {
-    return { state: 'AWAITINGAPPROVAL', word: 'AWAITING YOU', reason: `${Number(pending)} decision(s) waiting` };
+  // AN UNREADABLE PENDING COUNT IS NOT ZERO PENDING. If the situational service could not be read, the Core
+  // must not claim "nothing needs you" - it says the reading is incomplete, because that is what is true.
+  if (pendingUnknown) {
+    return { state: 'DEGRADED', word: 'PENDING UNKNOWN', reason: 'pending decisions could not be read' };
   }
-  if (working === true) return { state: 'THINKING', word: 'WORKING', reason: 'a step is in flight' };
+  if (Number(pending) > 0) {
+    const n = Number(pending);
+    return { state: 'AWAITINGAPPROVAL', word: 'AWAITING YOU', reason: `${n} decision${n === 1 ? '' : 's'} waiting` };
+  }
+  // WORKING only ever reflects a real running task. `working === null` means the task store could not be
+  // read, and an unknown execution state is NOT reported as idle either.
+  if (working === true) return { state: 'THINKING', word: 'WORKING', reason: 'a task is running' };
+  // DEGRADED, not a tenth state: the declared set is closed at nine and an unreadable execution state is
+  // exactly what DEGRADED means. Adding a state here would have made the set a suggestion.
+  if (workingUnknown) return { state: 'DEGRADED', word: 'EXECUTION UNKNOWN', reason: 'the task store could not be read' };
   return { state: 'IDLE', word: 'IDLE', reason: 'nothing needs you' };
 }
 
@@ -140,13 +152,21 @@ export function coreState({ latch = null, pending = 0, degraded = null, working 
  * the Core shows, so the caption and the Core cannot disagree - a caption that says "all clear" beneath a Core
  * that says LOCKDOWN is the sort of contradiction a glance is supposed to catch.
  */
-export function caption({ latch = null, pending = 0, degraded = null, working = false, last = null } = {}) {
+export function caption({ latch = null, pending = 0, pendingUnknown = false, degraded = null,
+  working = null, workingUnknown = false, last = null } = {}) {
   const lock = readLatch(latch);
   if (lock.state === 'latched') return 'Every action is refused until you release the lockdown yourself.';
   if (lock.state === 'unknown') return 'The latch could not be read, so nothing here should be trusted as clear.';
+  if (pendingUnknown) return 'Pending decisions could not be read, so this is not a claim that nothing needs you.';
   if (degraded) return 'A subsystem is not answering; this reading is incomplete.';
-  if (Number(pending) > 0) return `One change is waiting for your decision.`;
-  if (working === true) return 'Working. Nothing is changed until a step reports back.';
+  if (Number(pending) > 0) {
+    const n = Number(pending);
+    return n === 1
+      ? 'One change is waiting for your decision.'
+      : `${n} changes are waiting for your decision.`;
+  }
+  if (working === true) return 'A task is running. Nothing is changed until a step reports back.';
+  if (workingUnknown) return 'The task store could not be read, so whether anything is executing is unknown.';
   if (last && typeof last === 'string' && last.length > 0) return last;
   return 'Nothing needs you right now.';
 }
@@ -181,11 +201,19 @@ export const DESK_PAGE = `<!doctype html>
     </div>
   </header>
 
-  <div class="core-holder">
-    <canvas id="core-canvas" width="900" height="900" aria-hidden="true"></canvas>
-    <div class="core-state">
-      <div class="core-state-word" id="core-word">INITIALIZING</div>
-      <div class="core-state-sub" id="core-sub">reading the engine</div>
+  <!-- THE CENTRE LAYER. The Core is centred in the VIEWPORT by this fixed layer, so its centre is a
+       property of the viewport and not of the document flow. The dock and the attention rail are fixed
+       overlays that cannot move it, which is what the brief asks for: opening the chat must not shift the
+       Core. pointer-events:none keeps the layer from swallowing clicks; the command bar re-enables
+       its own. The caption and the command bar live in their own flow below the fold of this layer so a
+       short viewport scrolls rather than clips. -->
+  <div class="stage" id="stage">
+    <div class="core-holder">
+      <canvas id="core-canvas" width="900" height="900" aria-hidden="true"></canvas>
+      <div class="core-state">
+        <div class="core-state-word" id="core-word">INITIALIZING</div>
+        <div class="core-state-sub" id="core-sub">reading the engine</div>
+      </div>
     </div>
   </div>
 
@@ -199,6 +227,12 @@ export const DESK_PAGE = `<!doctype html>
            placeholder="Type a command" aria-describedby="command-hint">
     <span class="command-hint" id="command-hint">Enter to send · Tab for chat</span>
   </form>
+
+  <!-- Stream staleness, stated on the page. Hidden until the stream is actually late, and it is the only
+       thing on this page that is ever hidden - the CSS has no overflow clipping. -->
+  <div class="stream-note" id="stream-note" data-stale="false" role="status" aria-live="polite">
+    live readings have stopped
+  </div>
 
   <aside class="dock" id="dock" aria-label="Conversation" aria-hidden="true">
     <div class="dock-head">
@@ -226,17 +260,24 @@ export const DESK_PAGE = `<!doctype html>
 // appear to fit - in particular there is NO `overflow: hidden` on html or body.
 export const DESK_CSS = `/* DESK-1 — /desk stylesheet. PROVISIONAL: no human visual review has happened. */
 :root {
+  /* Token values are the DESK-0 mockup's, copied rather than re-derived, so the provisional page and the
+     reference cannot drift apart on colour or scale. Any value that differs from the mockup is noted at the
+     rule that differs, with the reason. See reports/DESK_1_REPORT.md item 5. */
   --void: #05080F;
-  --grid: rgba(120,180,220,0.045);
+  --grid: rgba(120, 180, 220, 0.045);
+  --grid-major: rgba(120, 180, 220, 0.075);
   --grid-step: 48px;
   --accent: #38E1FF;
+  --accent-dim: #1B6C82;
   --accent-warm: #9FF3FF;
-  --accent-rgb: 56,225,255;
+  --accent-rgb: 56, 225, 255;
   --text: #CFE6F2;
   --text-dim: #6E8A99;
   --text-faint: #41545F;
   --warn: #FFB347;
+  --warn-rgb: 255, 179, 71;
   --critical: #FF5B4A;
+  --critical-rgb: 255, 91, 74;
   --ok: #46E08A;
   --dock-w: 30%;
   --font: "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif;
@@ -275,6 +316,17 @@ html, body {
 
 .desk { position: relative; width: 100%; min-height: 100vh; z-index: 1; }
 
+/* The stream note is the one element that starts hidden, and it is hidden by its own opacity rather than by
+   clipping: it occupies its corner of the screen at all times so showing it shifts nothing. */
+.stream-note {
+  position: fixed; left: 2vw; bottom: 2vh; z-index: 7;
+  font-size: clamp(7px, 0.9vh, 10px); letter-spacing: 0.15em; text-transform: uppercase;
+  color: var(--warn); border: 1px solid rgba(var(--warn-rgb), 0.55);
+  background: rgba(var(--warn-rgb), 0.10); border-radius: 3px; padding: 2px 7px;
+  opacity: 0; transition: opacity 160ms ease; pointer-events: none;
+}
+.stream-note[data-stale="true"] { opacity: 1; }
+
 /* ---------------------------------------------------------------- top bar */
 .topbar {
   position: absolute; top: 0; left: 0; right: 0;
@@ -309,11 +361,23 @@ html, body {
 }
 
 /* ------------------------------------------------------------------ Core */
+/* THE CENTRE IS A PROPERTY OF THE VIEWPORT, NOT OF THE FLOW.
+   The first version put .core-holder in normal document flow with no vertical centring rule at all, so the
+   Core's centre was wherever the preceding siblings happened to leave it. This fixes it structurally: a fixed
+   layer occupying the viewport, with the Core centred inside it by grid place-items. Because the layer is
+   position:fixed and the dock is also position:fixed, opening the dock cannot reflow anything and cannot
+   move the Core by a single pixel. The geometry is asserted in a real browser (tests/e2e/t49-desk.spec.mjs).
+   Height is 60.5vh rather than 62vh so that at the 1280x800 target the Core plus the caption plus the command
+   bar fit without the command bar falling off the fold. */
+.stage {
+  position: fixed; inset: 0; z-index: 1;
+  display: grid; place-items: center;
+  pointer-events: none;
+}
 .core-holder {
-  position: relative; margin: 0 auto;
-  height: 61vh; width: 61vh; max-width: 92vw;
+  position: relative;
+  height: 60.5vh; width: 60.5vh; max-width: 92vw; max-height: 92vw;
   display: flex; align-items: center; justify-content: center;
-  padding-top: 2vh;
 }
 #core-canvas { display: block; width: 100%; height: 100%; }
 .core-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; }
@@ -336,14 +400,17 @@ html, body {
 .attn-why { margin-top: 2px; font-size: clamp(8px, 0.95vh, 10px); line-height: 1.35; color: var(--text-dim); }
 
 /* ------------------------------------------------- caption + command bar */
+/* Caption and command bar are anchored to the BOTTOM of the viewport for the same reason the Core is
+   centred: their position must not be a product of what sits above them. The caption sits above the bar.
+   Neither is clipped - on a viewport too short to hold both, the page scrolls (no overflow:hidden anywhere). */
 .caption {
-  position: relative; margin: 0 auto;
-  width: min(680px, 46vw); text-align: center;
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(2vh + clamp(26px, 3.3vh, 36px) + 1.6vh + 1.4vh);
+  width: min(680px, 46vw); text-align: center; z-index: 4;
   font-size: clamp(9px, 1.3vh, 14px); line-height: 1.5; color: var(--text);
-  padding-top: 1.4vh;
 }
 .commandline {
-  position: relative; margin: 1.6vh auto 2vh;
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 2vh; z-index: 5;
   width: min(620px, 44vw); height: clamp(26px, 3.3vh, 36px);
   display: flex; align-items: center; gap: 0.6vw; padding: 0 0.9vw;
   border-radius: 999px; border: 1px solid rgba(var(--accent-rgb), 0.26);
@@ -501,6 +568,8 @@ export const DESK_CLIENT = `'use strict';
 
     var TICKS = 96;
     for (var i = 0; i < TICKS; i += 1) {
+      // A fixed field. The time value is used only for a slow alpha breathing that moves no mark around the
+      // circle, so no element of this drawing can be read as a fraction completed.
       var a = (i / TICKS) * Math.PI * 2 - Math.PI / 2;
       var major = i % 8 === 0;
       var len = major ? R * 0.04 : R * 0.018;
@@ -514,8 +583,17 @@ export const DESK_CLIENT = `'use strict';
     }
     ctx.globalAlpha = 1;
 
-    ctx.save();
-    ctx.rotate(t * 0.06);
+    // THE INNER RING IS DECORATIVE AND IS NOT LABELLED AS PROGRESS.
+    //
+    // The first version rotated a dashed ring with elapsed time. A ring that advances while nothing is
+    // happening reads as progress, and a progress indicator that is really a clock is a lie the eye believes.
+    // It is now a STATIC dashed circle: no rotation, no sweep, no start/end, and nothing in the page or the
+    // caption calls it progress. The only motion left is the tick field's slow drift, which no reader would
+    // mistake for a quantity.
+    //
+    // There is no progress AR C from real data because this build has no authoritative progress value to
+    // bind one to: projectOwnerTasks reports task counts and step statuses, not a fraction complete. Rather
+    // than synthesise a percentage from those, the arc is absent. See the report's NOT DELIVERED list.
     ctx.beginPath();
     ctx.arc(0, 0, R * 0.72, 0, Math.PI * 2);
     ctx.setLineDash([R * 0.006, R * 0.02]);
@@ -524,7 +602,6 @@ export const DESK_CLIENT = `'use strict';
     ctx.lineWidth = Math.max(1, w * 0.0016);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.restore();
 
     // The lens mark: two opposed arcs and a slit. Original, drawn from primitives, no emblem borrowed.
     var lensR = R * 0.3;
@@ -659,6 +736,13 @@ export const DESK_CLIENT = `'use strict';
     el('core-word').textContent = core.word;
     el('core-sub').textContent = core.reason;
     el('caption').textContent = view && view.caption ? view.caption : 'Reading the engine.';
+    // The stream note is driven by the WATCHDOG, not by the payload: a 200 from one fetch is not evidence
+    // that the live stream is running. These two attributes exist so a test can assert both facts
+    // separately rather than inferring one from the other.
+    desk.setAttribute('data-pending', view && view.pendingUnavailable ? 'unknown'
+      : (Number(view && view.pending) > 0 ? 'some' : 'none'));
+    desk.setAttribute('data-working', view && view.workingUnavailable ? 'unknown'
+      : (view && view.working === true ? 'yes' : (view && view.working === false ? 'no' : 'unknown')));
   }
 
   function paintAttention(items) {
@@ -686,6 +770,100 @@ export const DESK_CLIENT = `'use strict';
     }
   }
 
+  // ------------------------------------------------------- live refresh
+  // THE SAME STREAM THE SCENE USES. This is not a second transport: /api/events is the server's own SSE
+  // stream, with a heartbeat every EVENT_HEARTBEAT_MS (500 ms) and state-changed frames on every owner-visible
+  // change. Reusing it means the desk is woken by the engine rather than by a timer, and it inherits the
+  // stream's own semantics instead of inventing a parallel one.
+  //
+  // EventSource cannot set an Authorization header, so the token travels in the query string - the ONE route
+  // the server accepts it that way (server.js restricts it to /api/events). It is read from the page's own
+  // URL, because that is how the page was authorised in the first place.
+  //
+  // STALENESS. STALE_AFTER_MS is 1500 ms, deliberately wider than the 500 ms heartbeat so a slow tick is not
+  // mistaken for a cut, and inside the 2 s the brief's timing requirement allows. When no frame of any kind
+  // has arrived for longer than that, the stream is called cut, the note appears, and the Core is moved to
+  // DEGRADED - a page whose readings stopped arriving does not get to keep showing the last ones as current.
+  var STALE_AFTER_MS = 1500;
+  var streamSeen = false;
+  var streamDegraded = false;
+  var lastFrameAt = 0;
+  var streamNoteTimer = null;
+  var eventSource = null;
+
+  function noteFrame() {
+    lastFrameAt = Date.now();
+    streamSeen = true;
+    desk.setAttribute('data-stream', 'live');
+    if (streamDegraded) {
+      // Recovery is a DELIBERATE re-read, not a repaint of stale state, and the note goes away only after
+      // the fresh reading has landed.
+      streamDegraded = false;
+      el('stream-note').setAttribute('data-stale', 'false');
+      refresh();
+    }
+  }
+
+  function markStale(reason) {
+    streamDegraded = true;
+    desk.setAttribute('data-stream', 'stale');
+    el('stream-note').setAttribute('data-stale', 'true');
+    el('stream-note').textContent = reason;
+    // DEGRADED, and the reason is stated. Not IDLE: a page that cannot hear the engine does not know it
+    // is idle, and not the previous word either - the previous word was a claim about a machine we can no
+    // longer hear.
+    desk.setAttribute('data-state', 'DEGRADED');
+    el('core-word').textContent = 'DEGRADED';
+    el('core-sub').textContent = reason;
+  }
+
+  function checkStaleness() {
+    if (!streamSeen) return;
+    var age = Date.now() - lastFrameAt;
+    if (age > STALE_AFTER_MS && !streamDegraded) {
+      markStale('no live reading for ' + Math.round(age / 1000) + 's');
+    }
+  }
+
+  function connectStream() {
+    if (typeof window.EventSource !== 'function') {
+      // No EventSource is a real limitation of the browser, and it is reported, not papered over with a
+      // poll that would make the page look live when it is not.
+      markStale('this browser cannot open the live stream');
+      return;
+    }
+    // The token is normally NOT in this page's URL: the /desk route exchanges it for the apex_ui cookie and
+    // redirects to a clean /desk, so the credential is not left in the address bar. presented() on the
+    // server accepts that cookie for /api/events, so this is the normal path. The query-string form is kept
+    // for the case where the page was opened with a token still present (a direct load), because the server
+    // accepts it on this one route.
+    var token = '';
+    try { token = new URLSearchParams(window.location.search).get('token') || ''; } catch (e) { token = ''; }
+    var url = '/api/events' + (token ? '?token=' + encodeURIComponent(token) : '');
+    try { eventSource = new window.EventSource(url); } catch (e) {
+      markStale('the live stream could not be opened');
+      return;
+    }
+    // Every frame type proves the stream is alive, so every handler calls noteFrame.
+    var types = ['hello', 'heartbeat', 'telemetry', 'state-changed', 'reconcile', 'command', 'chat',
+      'system', 'neural', 'cognition', 'council', 'workshop', 'playbook', 'progress'];
+    for (var i = 0; i < types.length; i += 1) {
+      (function (name) {
+        eventSource.addEventListener(name, function () {
+          noteFrame();
+          // A heartbeat proves liveness but changes nothing, so it does not trigger a re-read. Anything
+          // that names a real owner-visible change does.
+          if (name !== 'heartbeat' && name !== 'hello') refresh();
+        });
+      }(types[i]));
+    }
+    // An error means the stream dropped. EventSource retries on its own; until it succeeds the watchdog
+    // is what stops the page presenting the last reading as current.
+    eventSource.addEventListener('error', function () {
+      if (!streamDegraded && streamSeen) markStale('the live stream dropped');
+    });
+  }
+
   function refresh() {
     return api('GET', '/api/desk/state').then(function (result) {
       if (!result.ok || !result.body) {
@@ -694,7 +872,9 @@ export const DESK_CLIENT = `'use strict';
           caption: 'The engine is not answering, so nothing here should be trusted as current.' });
         return;
       }
-      paintState(result.body);
+      // A staleness mark outranks a fresh-looking payload: if the stream is cut, a successful single fetch
+      // does not make the page live again. Only a frame clears the mark (see noteFrame).
+      if (!streamDegraded) paintState(result.body);
       paintAttention(result.body.attention);
     });
   }
@@ -762,9 +942,12 @@ export const DESK_CLIENT = `'use strict';
     window.setInterval(tickClock, 10000);
     wire();
     syncMotion();
+    // One read to paint the first frame, then the stream drives every subsequent change. The 250 ms
+    // watchdog is a LOCAL TIMER, not a poll: it reads no network, it only compares the clock against the
+    // last frame received, and its threshold is the 1500 ms the requirement allows.
     refresh();
-    window.setInterval(function () { refresh(); }, 5000);
-    window.setInterval(notePending, 1500);
+    connectStream();
+    streamNoteTimer = window.setInterval(function () { checkStaleness(); notePending(); }, 250);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

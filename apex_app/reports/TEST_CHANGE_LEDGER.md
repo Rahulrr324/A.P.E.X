@@ -1772,3 +1772,48 @@ mockup that could be reached from a product URL would be a mockup in production.
 
 The scene gates, the T-46 outage filter, the deck, `/scene`, and every existing test's assertions. No test was
 deleted, no assertion removed, and `npm test` totals move by exactly the 12 new tests.
+
+---
+
+### L-128 · DESK-1 correction pass: one existing gate's pinned list gained a spec, and one test's assertion was made stricter
+
+The DESK-1 correction pass adds a real-browser suite for `/desk`. Registering it touched **one existing test**,
+and this entry exists because that test's assertion is an exact list: a spec that exists but is never collected is
+a suite that silently measures nothing, which is the failure `L-35` recorded happening for real.
+
+#### 1 · `tests/real-browser-harness.test.js` — the pinned `testMatch` regex, 18 specs → 19
+
+**Old (verbatim, the tail of the pinned pattern):**
+
+```
+'\*\*\/d5-attention-rail\.spec\.mjs'\]/);
+```
+
+**New (verbatim):**
+
+```
+'\*\*\/d5-attention-rail\.spec\.mjs', '\*\*\/t49-desk\.spec\.mjs'\]/);
+```
+
+| Column | Value |
+|---|---|
+| What changed | One spec appended to an exact-match list, in the same commit as the `playwright.config.mjs` entry it mirrors. |
+| Why | `tests/e2e/t49-desk.spec.mjs` is new and must be collected. The gate asserts the whole array so that a silently dropped spec is red rather than absent. |
+| Strength | **Unchanged, and one item longer.** The assertion is still an exact match on the full array; it now requires 19 entries instead of 18. Nothing was relaxed, no alternative was allowed, and the companion gate that fails on any `tests/e2e` spec which is neither matched nor ignored (`tests/stage-a-scene-collected.test.js`) was not touched at all. |
+| Proven | `node --experimental-vm-modules --test tests/real-browser-harness.test.js` → 10/10 pass. `tests/stage-a-scene-collected.test.js` → 20/20 pass, so `t49-desk.spec.mjs` is collected rather than dropped. |
+| Ledger impact | This row. |
+
+#### 2 · `tests/desk-1.test.js` — one existing assertion tightened, and two states added
+
+DESK-1's own test file is from the same stage, so it is not a shipped gate, but two of its assertions changed
+shape in this pass and are recorded rather than left to be diffed.
+
+| Assertion | Old | New | Reason |
+|---|---|---|---|
+| `D1-PENDING` (new) | — | Added | The verified defect: `situation.state()` is async and was unawaited. This test creates a genuine pending approval through `situationIngest` + `situationDecide` and asserts the desk reports it, the rail carries it, and the Core says `AWAITING YOU`. It fails on the un-awaiting version. |
+| `D1-PENDING-UNREADABLE` (new) | — | Added | A service that throws must degrade, not report zero. Asserts `pending === null`, `pendingSource === 'unavailable'`, `core.state === 'DEGRADED'`. |
+| `state projection` | `assert.equal(view.body.core.state, 'IDLE')` | Same assertion, plus `pendingSource === 'counts.pendingApprovals'`, `pending === 0`, `working === false` | The `IDLE` claim is now backed by provenance: the count must come from the service's own total, and `working:false` must be a real read rather than a default. |
+| `DESK_STATES` | Asserted length 9 | Asserted length 9, **unchanged** | When `EXECUTION UNKNOWN` was first written it used a tenth state, `UNCERTAIN`. It was changed to the existing `DEGRADED` rather than widening the declared set, so the closed set stays closed. |
+
+**No test was deleted. No assertion was removed. No existing gate was weakened.** The scene gates, the T-46
+syntax gate, the deck and `/scene` are untouched.

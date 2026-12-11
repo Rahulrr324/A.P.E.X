@@ -169,6 +169,17 @@ describe('DESK-1 - the desk page is CSP-clean', () => {
     }
   });
 
+  it('contains no backtick inside any template body', () => {
+    // A backtick inside DESK_PAGE/DESK_CSS/DESK_CLIENT terminates the template literal early and turns the
+    // rest of the file into a syntax error. That happened three times while this correction pass was being
+    // written, each time from an inline-code backtick in a comment. `node --check` catches it, but only after
+    // someone runs it; this catches it as an assertion with a message that names the cause.
+    for (const [name, body] of Object.entries({ DESK_PAGE, DESK_CSS, DESK_CLIENT })) {
+      assert.equal(body.includes(String.fromCharCode(96)), false,
+        `${name} contains a backtick, which would terminate the template literal`);
+    }
+  });
+
   it('references only same-origin assets', () => {
     const refs = [...DESK_PAGE.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]);
     for (const ref of refs) {
@@ -263,6 +274,93 @@ describe('DESK-1 - /api/desk/state is a projection of real state, not a stub', (
       const expected = authoritative.active === true ? 'latched' : 'clear';
       assert.equal(view.body.lock.state, expected);
       assert.equal(view.body.core.state, 'IDLE');
+
+      // The count is the service's own total, and it says which field it read. A fallback to the
+      // display-capped array would be labelled as such rather than passed off as the total.
+      assert.equal(view.body.pendingSource, 'counts.pendingApprovals');
+      assert.equal(view.body.pending, 0, 'a genuinely empty situational store is zero pending, not unknown');
+      assert.equal(view.body.working, false, 'no task is running, and that is a real false');
+    });
+  });
+
+  // ---------------------------------------------------------------------------------------------------
+  // THE VERIFIED DEFECT. `situation.state()` is async; the first handler treated the Promise as the state
+  // object, so `pendingApprovals` was undefined and `pending` fell back to zero. Every assertion below fails
+  // on the un-awaiting version, which is the only way this test is worth having.
+  // ---------------------------------------------------------------------------------------------------
+  it('D1-PENDING: a real pending approval reaches the rail AND the Core, over real HTTP', async () => {
+    await withServer(async ({ app, get }) => {
+      // 1. Create a GENUINE pending approval through the product's own controller path - the same helper the
+      //    approval-centre tests use. Nothing is written into a fixture object.
+      const ingested = await app.controller.situationIngest({
+        source: 'test_provider',
+        sourceEventId: 'desk1-pending-approval-1',
+        type: 'dependency_failed',
+        category: 'external',
+        payload: { summary: 'a dependency the desk is watching has failed' },
+        confidence: 0.9,
+      });
+      // The established extraction (tests/ui-server.test.js:921): a controller act returns an operation, and
+      // the record is on its first step. Reading `.data` off the operation root finds nothing.
+      const dataOf = (result) => result?.operation?.steps?.[0]?.result?.data ?? null;
+      const eventId = dataOf(ingested)?.id ?? null;
+      assert.ok(eventId, `the situational ingest returned no event id: ${JSON.stringify(ingested)}`);
+      const decided = await app.controller.situationDecide({
+        event: eventId,
+        response: 'request_approval',
+        reason: 'the owner must choose what to do about the dependency',
+      });
+      assert.equal(decided.status, 'success_verified', `the decision was not recorded: ${JSON.stringify(decided)}`);
+
+      // 2. AUTHORITATIVE FIRST. The engine really is holding a pending approval for this event id.
+      const authoritative = await app.situation.state({ limit: 1 });
+      assert.equal(authoritative.counts.pendingApprovals, 1, 'the engine is not holding the approval the test made');
+      assert.equal(authoritative.pendingApprovals.length, 1);
+      assert.equal(authoritative.pendingApprovals[0].eventId, eventId);
+
+      // 3. THEN the projection the page reads.
+      const view = await get('/api/desk/state');
+      assert.equal(view.status, 200);
+      assert.equal(view.body.pending, 1, 'the desk reported a pending count that disagrees with the engine');
+      assert.equal(view.body.pendingSource, 'counts.pendingApprovals');
+      assert.equal(view.body.pendingUnavailable, null);
+
+      // The Core says AWAITING YOU, not IDLE.
+      assert.equal(view.body.core.state, 'AWAITINGAPPROVAL');
+      assert.equal(view.body.core.word, 'AWAITING YOU');
+      assert.match(view.body.caption, /waiting for your decision/);
+
+      // The attention rail carries the item, and it is capped at three.
+      assert.ok(view.body.attention.length >= 1, 'the pending approval produced no attention item');
+      assert.ok(view.body.attention.length <= 3);
+      assert.ok(view.body.attention.some((item) => item.kind === 'approval'),
+        `no approval item on the rail: ${JSON.stringify(view.body.attention.map((i) => i.kind))}`);
+
+      // 4. And the count follows the engine when the decision is settled - proving it is a live read, not a
+      //    number captured once.
+      await app.controller.situationDecide({ event: eventId, response: 'notify', reason: 'recorded for the test' });
+      const after = await get('/api/desk/state');
+      assert.equal(after.body.pending, 0, 'the desk kept reporting a settled approval');
+      assert.equal(after.body.core.state, 'IDLE');
+    });
+  });
+
+  it('D1-PENDING-UNREADABLE: a failed situational read degrades, and is never reported as zero', async () => {
+    await withServer(async ({ app, get }) => {
+      // Break the service the way a real outage would: the method throws. The desk must not translate that
+      // into "nothing needs you".
+      app.situation.state = async () => { throw new Error('read failed in the test'); };
+      const view = await get('/api/desk/state');
+      assert.equal(view.status, 200, 'the desk must still answer, degraded rather than absent');
+      assert.equal(view.body.pending, null, 'a failed read must not become a zero');
+      assert.equal(view.body.pendingSource, 'unavailable');
+      assert.match(String(view.body.pendingUnavailable), /read failed in the test/);
+      assert.equal(view.body.core.state, 'DEGRADED');
+      assert.match(view.body.caption, /not a claim that nothing needs you/);
+      assert.equal(view.body.authorizesExecution, false);
+
+      // The ECP latch still behaves: the fail-closed projection is not collateral damage.
+      assert.equal(view.body.lock.state, 'clear');
     });
   });
 
@@ -314,6 +412,47 @@ describe('DESK-1 - a typed line reaches the live command path over real HTTP', (
       assert.equal(after.body.authorizesExecution, false);
       assert.match(after.body.caption, /release the lockdown/);
     });
+  });
+});
+
+describe('DESK-1 - the layout geometry is structural, not flow-dependent', () => {
+  // A real-browser measurement lives in tests/e2e/t49-desk.spec.mjs, and it is the authority. These two checks
+  // exist for the hosts that have no browser: they assert the STRUCTURE that makes the browser measurement
+  // hold, so a regression that would break it (a return to `margin: 0 auto` in normal flow, or removing the
+  // fixed centre layer) is caught by `npm test` rather than only by the browser job.
+  it('centres the Core in a fixed viewport layer, not in document flow', () => {
+    const stage = DESK_CSS.match(/\.stage\s*\{[^}]*\}/);
+    assert.ok(stage, 'no .stage rule: the Core is back in normal flow');
+    assert.match(stage[0], /position:\s*fixed/, '.stage must be fixed, or the dock can reflow the Core');
+    assert.match(stage[0], /inset:\s*0/, '.stage must cover the viewport');
+    assert.match(stage[0], /place-items:\s*center/, '.stage must centre its child');
+
+    const holder = DESK_CSS.match(/\.core-holder\s*\{[^}]*\}/);
+    assert.ok(holder, 'no .core-holder rule');
+    // The regression this guards: the first version had `margin: 0 auto` and no vertical rule at all.
+    assert.equal(/margin:\s*0 auto/.test(holder[0]), false,
+      '.core-holder is centred by its parent layer; a flow margin means it is not');
+  });
+
+  it('expresses the Core at 60-62% of viewport height and anchors the bar off the bottom', () => {
+    const holder = DESK_CSS.match(/\.core-holder\s*\{[^}]*\}/)[0];
+    const height = holder.match(/height:\s*([\d.]+)vh/);
+    assert.ok(height, 'the Core height is not expressed in vh');
+    const vh = Number(height[1]);
+    assert.ok(vh >= 60 && vh <= 62, `Core height ${vh}vh is outside the brief's 60-62%`);
+    assert.match(holder, /width:\s*([\d.]+)vh/, 'the Core is not square in viewport units');
+
+    const bar = DESK_CSS.match(/\.commandline\s*\{[^}]*\}/)[0];
+    assert.match(bar, /position:\s*fixed/, 'the command bar must not depend on the flow that precedes it');
+    assert.match(bar, /bottom:/, 'the command bar has no bottom anchor');
+  });
+
+  it('draws no time-driven sweep that could be read as progress', () => {
+    // The correction: a ring that rotated with elapsed time read as progress. The only rotation left must be
+    // gone, and nothing in the page or client may call the ring progress.
+    assert.equal(/ctx\.rotate\(t\s*\*/.test(DESK_CLIENT), false,
+      'the canvas still rotates with elapsed time, which reads as progress');
+    assert.equal(/progress/i.test(DESK_PAGE), false, 'the page labels something as progress');
   });
 });
 

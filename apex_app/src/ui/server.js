@@ -3144,11 +3144,20 @@ export function createUiServer({
     // ---- DESK-1: THE DESK'S OWN READING -------------------------------------------------------------
     //
     // Everything here is a RE-PROJECTION of state the server already owns: the ECP latch, the attention rail
-    // (built by the same function the rail route uses, not a second copy of its ranking), and the situational
-    // pending-approval count. Nothing is cached to disk, nothing is invented, and every field can be traced to a
-    // producer that exists. Where a producer is absent the desk is told it is DEGRADED rather than being handed a
-    // comfortable zero - "I could not tell" and "nothing needs you" are different answers, and the Core must not
-    // be able to confuse them.
+    // (built by the same function the rail route uses, not a second copy of its ranking), the situational
+    // pending-approval count, and the task store's running count. Nothing is cached to disk, nothing is
+    // invented, and every field can be traced to a producer that exists.
+    //
+    // CORRECTION (DESK-1 correction pass): `situation.state()` is ASYNC. The first version of this handler
+    // called it without awaiting and then treated the returned Promise as a state object, so `pendingApprovals`
+    // was always undefined and `pending` silently fell back to zero. That is the worst shape of bug this page
+    // can have: a confident "nothing needs you" derived from a mis-typed read. Three things changed:
+    //
+    //   1. The situational snapshot is read ONCE, awaited, and that ONE object is passed to both the rail and
+    //      the Core's pending state. Two reads could disagree; one read cannot.
+    //   2. The count comes from `counts.pendingApprovals`, the service's own total, not from the length of the
+    //      `pendingApprovals` array, which is capped at 10 for display. Ten pending is not "ten or fewer".
+    //   3. A read that FAILS is reported as unavailable and the Core degrades. It is never a zero.
     //
     // It is a READ. There is no branch in this handler that writes, latches, releases or dispatches.
     if (method === 'GET' && url.pathname === '/api/desk/state') {
@@ -3163,11 +3172,42 @@ export function createUiServer({
       }
       const latch = deskReadLatch(lock);
 
+      // ---- ONE situational read, awaited, shared by both consumers -------------------------------
+      let situation = null;
+      let situationUnavailable = null;
+      try {
+        situation = typeof app.situation?.state === 'function' ? await app.situation.state({ limit: 1 }) : null;
+        if (situation !== null && (typeof situation !== 'object' || Array.isArray(situation))) {
+          situationUnavailable = 'the situational service returned a shape that is not a reading';
+          situation = null;
+        }
+      } catch (err) {
+        situationUnavailable = `the situational reading failed: ${String(err?.message ?? err).slice(0, 160)}`;
+        situation = null;
+      }
+      // Absent service and failed service are the same answer to the owner: unavailable. Not zero.
+      if (situation === null && situationUnavailable === null) {
+        situationUnavailable = 'the situational service is not configured';
+      }
+
+      // The authoritative total. `pendingApprovals` is display-capped at 10, so its length is a floor, not a
+      // count; `counts.pendingApprovals` is the service's own total. Only when the count is genuinely absent
+      // do we fall back to the array length, and we say so in the payload rather than passing a guess off as
+      // the total.
+      let pending = 0;
+      let pendingSource = 'unavailable';
+      if (situation !== null) {
+        const total = situation.counts && Number.isInteger(situation.counts.pendingApprovals)
+          ? situation.counts.pendingApprovals : null;
+        if (total !== null) { pending = total; pendingSource = 'counts.pendingApprovals'; }
+        else {
+          const rows = Array.isArray(situation.pendingApprovals) ? situation.pendingApprovals : null;
+          if (rows !== null) { pending = rows.length; pendingSource = 'pendingApprovals.length (display-capped, a floor)'; }
+        }
+      }
+
       let attention = { items: [], unavailable: null };
       try {
-        const situation = typeof app.situation?.state === 'function'
-          ? (() => { try { return app.situation.state({ limit: 1 }); } catch { return null; } })()
-          : null;
         const perception = app.perception && typeof app.perception.state === 'function'
           ? (() => { try { return app.perception.state({ limit: 1 }); } catch { return null; } })()
           : null;
@@ -3187,23 +3227,55 @@ export function createUiServer({
         attention = { items: [], unavailable: String(err?.message ?? err).slice(0, 200) };
       }
 
-      // Pending approvals come from the same situational snapshot the rail reads, so the count under the Core
-      // and the item on the rail cannot disagree.
-      let pending = 0;
+      // ---- WORKING comes from the task store, which is the only real execution source on this build ----
+      //
+      // `projectOwnerTasks` counts tasks whose own status is 'running' - a task the engine has actually
+      // started. There is no elapsed-time heuristic and no animation state anywhere in this path: if the
+      // task store cannot be read, `working` is null (unknown) rather than false or true.
+      let working = null;
+      let workingUnavailable = null;
       try {
-        const situation = typeof app.situation?.state === 'function' ? app.situation.state({ limit: 1 }) : null;
-        pending = Array.isArray(situation?.pendingApprovals) ? situation.pendingApprovals.length : 0;
-      } catch { pending = 0; }
+        if (typeof app.taskStore?.list === 'function') {
+          const projected = projectOwnerTasks(await app.taskStore.list());
+          working = Number(projected?.counts?.runningTasks) > 0;
+        } else {
+          workingUnavailable = 'the task store is not configured';
+        }
+      } catch (err) {
+        workingUnavailable = `the task store could not be read: ${String(err?.message ?? err).slice(0, 160)}`;
+      }
 
-      const degraded = attention.unavailable ? 'the attention rail could not be read' : null;
-      const core = deskCoreState({ latch: lock, pending, degraded });
+      // The reason names the surface that actually failed. Collapsing every degradation into one phrase would
+      // make the caption true and useless at the same time.
+      const degraded = attention.unavailable
+        ? 'the attention rail could not be read'
+        : (situationUnavailable ? 'the situational reading is unavailable' : null);
+      const core = deskCoreState({
+        latch: lock,
+        pending,
+        pendingUnknown: situationUnavailable !== null,
+        degraded,
+        working,
+        workingUnknown: workingUnavailable !== null,
+      });
       sendJson(res, 200, {
         schema: `${DESK_SCHEMA}/state`,
         at: new Date().toISOString(),
         lock: { state: latch.state, latched: latch.latched, label: latch.label, failClosed: latch.failClosed },
         core,
-        caption: deskCaption({ latch: lock, pending, degraded }),
-        pending,
+        caption: deskCaption({
+          latch: lock,
+          pending,
+          pendingUnknown: situationUnavailable !== null,
+          degraded,
+          working,
+          workingUnknown: workingUnavailable !== null,
+        }),
+        pending: situationUnavailable === null ? pending : null,
+        pendingSource,
+        pendingUnavailable: situationUnavailable,
+        working: workingUnavailable === null ? working : null,
+        workingUnavailable,
         attention: attention.items,
         attentionUnavailable: attention.unavailable,
         degradedSurfaces: attention.degradedSurfaces || [],
