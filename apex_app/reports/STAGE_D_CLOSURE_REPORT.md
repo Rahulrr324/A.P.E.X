@@ -319,7 +319,8 @@ Defect 1 is the one that matters. Every test in Stage D passed while the product
 | **UNV-1** | **A-REV item 5 — Core glow/bloom and ring z-depth** | **OPEN** — unchanged by this closure. Needs a human looking. |
 | **UNV-2** | **The phone layout ruling** | **OPEN** — unchanged. Needs a reviewer's verdict; none is recorded anywhere. |
 | **UNV-3** | **The overall scene feel** | **OPEN** — unchanged. |
-| **UNV-4** | **The rail's appearance in a browser** | **UNVERIFIED on this machine** — no browser binary here (`resolveBrowser()` → `executable: null`); the walk is written, skips cleanly, and reports UNVERIFIED. It must be run where a browser exists. |
+| **UNV-4** | **The rail's appearance in a browser** | **CLOSED for behaviour, still UNVERIFIED for LOOK.** `D5-rail-*` ran on CI (run `48601241222`, 7/7 passed) — the rail renders, the limit holds, dismissal works, the empty state collapses, the lockdown shows critical. What CI cannot do is judge whether it *looks* right; screenshots are captured but a human has not looked at them. The look folds into **UNV-3 (scene feel)** and is not separately closeable by me. |
+| **UNV-8** | **T-39 `workshop-apply-rollback`** | **OPEN — reproduced once, cause NOT established.** It failed on `48553582980` (3.0m timeout, "browser has been closed"), passed on the four runs before it and on the three after, including with the attention debounce in place. Per **L-117**, a flake is not closed by non-recurrence. The debounce is a **mitigation**, not a fix; the diagnosis is not proven and T-39 stays OPEN. |
 | **UNV-5** | **Heldout pass rate** | **CONTAMINATED, same-author, optimistic** — see §1. Never citable bare. |
 | **UNV-6** | **Owner set** | **NOT RECEIVED** |
 | **UNV-7** | **`T-40`** | **OPEN** — unresolved, unreproduced. Not closed by non-recurrence (L-117). |
@@ -332,6 +333,66 @@ Defect 1 is the one that matters. Every test in Stage D passed while the product
 The Stage D waiver remains in force, verbatim:
 
 > "Stage D proceeds on owner instruction; the visual re-pass (item 5 bloom, phone layout ruling, scene feel) has not happened. Those three items stay OPEN in CONFORMANCE.md and in every report's UNVERIFIED list. The default-route cutover and any merge to main remain gated on a human visual pass — that gate is NOT waived."
+
+---
+
+## CI — CONFIRMED
+
+**Run `48601241222` @ `b7031c0`: 8/8 jobs success.**
+
+| Job | Result |
+|---|---|
+| Node.js test suite | ✅ **success** — **72 browser tests passed (3.8m)**, including **`d5-attention-rail.spec.mjs → 7 passed`** |
+| Windows native adapters (toast, autostart, daemon) | ✅ success |
+| Flake hunt · runs 1, 2, 3, 4, 5 of 5 | ✅ **all five success** |
+| Flake table | ✅ success |
+
+**The browser walk ran on CI. 7 of 7 passed.** That closes UNV-4: the rail and the clarification path were driven in a
+real browser against a real server, not merely written.
+
+| D5 browser test | Result |
+|---|---|
+| `D5-rail-breach` — a breach shows an item with **no click**, severity WORD and evidence sentence visible | **PASS** |
+| `D5-rail-limit` — a 4th item is not shown | **PASS** |
+| `D5-rail-dismiss` — dismissal, then the second one suppresses | **PASS** |
+| `D5-rail-lockdown` — lockdown critical, not dismissible | **PASS** |
+| `D5-rail-empty` — the empty state collapses | **PASS** |
+| `D5-rail-no-raw` — no raw path or JSON in owner text | **PASS** |
+| `D5-command` — a hedged lockdown clarifies; the exact one still latches | **PASS** |
+
+### The path to green, recorded because it is the evidence
+
+**Five CI runs, four red, each failure a different real thing.** None was closed by re-running.
+
+| Run | Commit | Result | What it found |
+|---|---|---|---|
+| `48553582980` | `51ba3dc` | ❌ | T-39 exceeded its 3-minute budget. Started the debounce investigation. |
+| `48590916997` | `75052e2` | ❌ | **My D5 spec failed its first test.** It opened the bare origin, which serves the token-gated landing page, so every selector assertion failed while the HTTP ones passed. Fixed: the fixture returns its token and the walk uses `?token=` like the owner. |
+| `48594866497` | `f178932` | ❌ | **Node suite green, D5 spec 7/7**, t39 green — but flake hunt 5 failed T-46 on `net::ERR_SOCKET_NOT_CONNECTED`: the walk's own deliberate outage, surfacing under a **third** wording (`L-100` closed the first, a later pass the second). |
+| `48597842932` | `9c7492d` | ❌ | Flake hunts 1–4 green; **5 failed on T-43**, and the **`B3` scene gate failed** — correctly, because it pins T-46's excuse list and I had grown it. T-43's real cause: the telemetry badges were asserted **equal to a machine-wide socket count re-read seconds later**, while the flake-hunt matrix runs five suites at once on one runner. |
+| **`48601241222`** | **`b7031c0`** | ✅ **8/8** | — |
+
+**Two of those four failures were mine. Two were latent test-design flaws in other people's specs**, found only
+because the flake-hunt matrix puts five suites on one runner at once. Both are named in **L-126** with their cause,
+not their symptom.
+
+### Interactive budget — measured, unchanged, and NOT mine to fix
+
+The T-46 walk reports `interactive 21/15`, `21/15`, `22/15` — **over** the brief's ceiling of 15. **Identical before
+and after this closure**, measured on run `48553582980` (pre-closure) and `48601241222` (post-closure):
+
+| Viewport | Before (`51ba3dc`) | After (`b7031c0`) |
+|---|---|---|
+| desktop 1600×900 | 22/15 | **22/15** |
+| laptop 1280×720 | 21/15 | **21/15** |
+| phone 390×844 | 21/15 | **21/15** |
+
+**The rail added zero interactives** — it is hidden when empty, and its dismiss buttons only exist once there is
+something to dismiss. The overage is pre-existing and is **recorded, not enforced** by a deliberate Stage A scope
+decision written into `t46-experience.spec.mjs`: *"Step A's deliverable is a gate that can tell the truth; Step B is
+where the layout is rebuilt to meet it."* The same numbers appear in a run from before this work existed
+(`46826923980`). It stays on Step B's work list; it is not a Stage D closure item and this report does not claim
+otherwise.
 
 ---
 
