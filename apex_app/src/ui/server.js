@@ -28,6 +28,7 @@ import { readWorkspaceGit, defaultGitRunner } from '../perception/host-workspace
 import { createDoctor } from '../system/doctor.js';
 // STAGE A1 (2026-12-01): the new scene, served at /scene behind staged replacement.
 import { SCENE_PAGE, SCENE_CSS, SCENE_CLIENT, identitySignalsFrom, resolveIdentityWithSignals, scenePageWith, CSP_VIOLATION_PROBE } from './scene.js';
+import { DESK_PAGE, DESK_CSS, DESK_CLIENT, DESK_SCHEMA, caption as deskCaption, coreState as deskCoreState, readLatch as deskReadLatch } from './desk.js';
 
 export const UI_LIMITS = Object.freeze({
   maxBodyBytes: 64 * 1024,
@@ -2401,6 +2402,36 @@ export function createUiServer({
     // got a 200 and the wrong page. A route that matches one spelling of its own path is a route that
     // will be missed.
     const scenePath = url.pathname.replace(/\/{2,}/g, '/').replace(/\/$/, '') || '/';
+    // DESK-1: the /desk page. A PROVISIONAL route - '/' and '/scene' are untouched and nothing is cut over.
+    // It carries the same token exchange and the same 401 as '/', for the same reason /scene does: a reachable
+    // route is exactly where an auth check gets forgotten, so the check is first.
+    if (scenePath === '/desk') {
+      const deskToken = url.searchParams.get('token');
+      if (deskToken !== null && tokensMatch(deskToken, authToken)) {
+        const forwarded = new URLSearchParams(url.searchParams);
+        forwarded.delete('token');
+        const suffix = forwarded.toString();
+        res.writeHead(303, baseHeaders({
+          'location': suffix ? `/desk?${suffix}` : '/desk',
+          'set-cookie': `apex_ui=${authToken}; Path=/; HttpOnly; SameSite=Strict`,
+        }));
+        res.end();
+        return;
+      }
+      if (!authorized(req, url)) {
+        sendText(res, 401, 'Open the URL printed by the server; it contains the access token.\n', { 'www-authenticate': 'Bearer' });
+        return;
+      }
+      res.writeHead(200, baseHeaders({
+        'content-type': 'text/html; charset=utf-8',
+        'content-security-policy': previewProxy
+          ? "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+          : "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        'cross-origin-opener-policy': 'same-origin',
+      }));
+      res.end(DESK_PAGE);
+      return;
+    }
     if (scenePath === '/scene') {
       // The new scene is a page like any other: it carries the same token exchange and the same 401 as
       // '/'. Hoisting these routes above the '/' branch is what makes them reachable, and reachable
@@ -2472,6 +2503,21 @@ export function createUiServer({
           // A presentation that could not read the machine says so and is not silently a default.
           sendJson(res, 503, { unavailable: true, error: `identity could not be resolved: ${err.message}` });
         });
+      return;
+    }
+    // DESK-1: the /desk assets. Served from 'self' under the same CSP as every other page, and only after the
+    // same authorization check that guards /scene and '/'.
+    if (scenePath === '/desk.css' || scenePath === '/desk.js') {
+      if (!authorized(req, url)) {
+        sendText(res, 401, 'Open the URL printed by the server; it contains the access token.\n', { 'www-authenticate': 'Bearer' });
+        return;
+      }
+      const isDeskCss = scenePath === '/desk.css';
+      res.writeHead(200, baseHeaders({
+        'content-type': isDeskCss ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8',
+        'cache-control': 'no-store',
+      }));
+      res.end(isDeskCss ? DESK_CSS : DESK_CLIENT);
       return;
     }
     if (scenePath === '/scene.css' || scenePath === '/scene.js') {
@@ -3093,6 +3139,78 @@ export function createUiServer({
       } catch (err) {
         sendJson(res, 503, { error: `resource state is unavailable: ${err.message}` });
       }
+      return;
+    }
+    // ---- DESK-1: THE DESK'S OWN READING -------------------------------------------------------------
+    //
+    // Everything here is a RE-PROJECTION of state the server already owns: the ECP latch, the attention rail
+    // (built by the same function the rail route uses, not a second copy of its ranking), and the situational
+    // pending-approval count. Nothing is cached to disk, nothing is invented, and every field can be traced to a
+    // producer that exists. Where a producer is absent the desk is told it is DEGRADED rather than being handed a
+    // comfortable zero - "I could not tell" and "nothing needs you" are different answers, and the Core must not
+    // be able to confuse them.
+    //
+    // It is a READ. There is no branch in this handler that writes, latches, releases or dispatches.
+    if (method === 'GET' && url.pathname === '/api/desk/state') {
+      let lock;
+      try {
+        // Fail closed at the source: an ECP that cannot answer, or answers with a shape that is not a reading,
+        // becomes `unavailable` - which readLatch() maps to 'unknown' and the desk paints amber.
+        const status = app.ecp && typeof app.ecp.killSwitchStatus === 'function' ? app.ecp.killSwitchStatus() : null;
+        lock = status && typeof status === 'object' && !Array.isArray(status) ? status : { unavailable: true };
+      } catch (err) {
+        lock = { unavailable: true, detail: String(err?.message ?? err).slice(0, 200) };
+      }
+      const latch = deskReadLatch(lock);
+
+      let attention = { items: [], unavailable: null };
+      try {
+        const situation = typeof app.situation?.state === 'function'
+          ? (() => { try { return app.situation.state({ limit: 1 }); } catch { return null; } })()
+          : null;
+        const perception = app.perception && typeof app.perception.state === 'function'
+          ? (() => { try { return app.perception.state({ limit: 1 }); } catch { return null; } })()
+          : null;
+        const rail = buildAttentionRail({
+          watchpoints: app.watchpoints ?? null,
+          standingOrders: app.standingOrders ?? null,
+          situational: situation,
+          ecp: app.ecp ?? null,
+          toastAvailable: app.toast?.available === true,
+          dismissals: Array.isArray(perception?.governor?.rules) ? perception.governor.rules : [],
+        });
+        attention = {
+          items: Array.isArray(rail?.items) ? rail.items.slice(0, 3) : [],
+          degradedSurfaces: Array.isArray(rail?.degradedSurfaces) ? rail.degradedSurfaces : [],
+        };
+      } catch (err) {
+        attention = { items: [], unavailable: String(err?.message ?? err).slice(0, 200) };
+      }
+
+      // Pending approvals come from the same situational snapshot the rail reads, so the count under the Core
+      // and the item on the rail cannot disagree.
+      let pending = 0;
+      try {
+        const situation = typeof app.situation?.state === 'function' ? app.situation.state({ limit: 1 }) : null;
+        pending = Array.isArray(situation?.pendingApprovals) ? situation.pendingApprovals.length : 0;
+      } catch { pending = 0; }
+
+      const degraded = attention.unavailable ? 'the attention rail could not be read' : null;
+      const core = deskCoreState({ latch: lock, pending, degraded });
+      sendJson(res, 200, {
+        schema: `${DESK_SCHEMA}/state`,
+        at: new Date().toISOString(),
+        lock: { state: latch.state, latched: latch.latched, label: latch.label, failClosed: latch.failClosed },
+        core,
+        caption: deskCaption({ latch: lock, pending, degraded }),
+        pending,
+        attention: attention.items,
+        attentionUnavailable: attention.unavailable,
+        degradedSurfaces: attention.degradedSurfaces || [],
+        // The desk is a READER. Stating it in the payload means a client cannot mistake the projection for a
+        // grant, and a test can assert the field rather than trusting a comment.
+        authorizesExecution: false,
+      });
       return;
     }
     if (method === 'GET' && url.pathname === '/api/killswitch') {

@@ -1,0 +1,773 @@
+// DESK-1: the /desk front end. A PROVISIONAL new route, not the default.
+//
+// WHAT THIS IS. `/desk` is a second front end served beside the existing deck ('/') and the Stage A scene
+// ('/scene'). It is built to the DESK-0 mockup's composition - a central Core, a one-sentence caption, a thin
+// command line, a right-side chat dock and up to three attention items - but it is NOT the mockup: the mockup's
+// numbers are all labelled placeholders, whereas everything /desk shows is read from the real engine.
+//
+// WHAT THIS IS NOT.
+//   - It is not the default route. '/' is untouched. Cutover is a separate, gated decision.
+//   - It is not a reskin of the deck or of /scene. It shares the ENGINE (the command router, the ECP, the
+//     attention rail) and no view code.
+//   - It is not a new authorization surface. The UI is a READER of ECP state. A UI token authenticates the
+//     BROWSER to this server; it is not owner identity and it authorizes nothing the engine would not do anyway.
+//   - It carries no inference and no audio. ADR-INFERENCE and ADR-VOICE are PROPOSED and unaccepted; `/desk`
+//     uses only the existing deterministic command/understanding path, exactly as the deck's command line does.
+//
+// THE VISUAL DESIGN IS NOT LOCKED. The owner has not reviewed the mockup; DESK-1 proceeds on a narrow waiver
+// that covers STARTING this work only, and explicitly does not waive the human visual review required before
+// any cutover or merge. Nothing here should be read as visual acceptance.
+//
+// CSP. The page is served under `script-src 'self'; style-src 'self'` with no 'unsafe-inline'. That means:
+//   - no inline <script>, no `on*=` handler attributes, no `style=` attributes;
+//   - no CSSOM writes (`.style.x = ...`, `.style.setProperty`, `.style.cssText`), because those serialise into
+//     the element's style attribute and produce a real style-src-attr violation in a real browser;
+//   - state that needs to change the look is carried on `data-*` attributes and styled by the stylesheet.
+// All three restrictions are asserted by tests/desk-1.test.js against the served bytes.
+
+export const DESK_SCHEMA = 'apex.desk/1';
+
+// The nine states the Core may show, in the order the mockup used. They are STYLE HOOKS: the word rendered in
+// the Core is derived from the seven documented scene state words, and the desk does not invent a state the
+// engine cannot report.
+export const DESK_STATES = Object.freeze([
+  'IDLE', 'THINKING', 'EXECUTING', 'AWAITINGAPPROVAL', 'DEGRADED',
+  'LOCKDOWN', 'INITIALIZING', 'LISTENING', 'PREVIEW',
+]);
+
+// The three chat-dock visibility states, as data attributes.
+export const DOCK_STATES = Object.freeze(['open', 'closed']);
+
+/**
+ * How a chat turn is labelled.
+ *
+ * The charter requires the chat to distinguish observed, inferred, assumed and asserted information. A receipt
+ * from the command router is OBSERVED when the engine verified an outcome and ASSERTED when it did not: the
+ * router's own `authorizesExecution: false` on every receipt is the reason a routed line can never be called
+ * "confirmed" on the strength of having been routed.
+ *
+ * `verified` is the ONLY thing that may produce a completed reading. A receipt whose `verified` is false is
+ * reported as unverified, never as complete - "acknowledgement is not completion".
+ */
+export const EPISTEMIC = Object.freeze({
+  OBSERVED: 'observed',
+  ASSERTED: 'asserted',
+  INFERRED: 'inferred',
+  ASSUMED: 'assumed',
+  UNAVAILABLE: 'unavailable',
+});
+
+/** Map one command-router receipt to the epistemic class the chat must display. */
+export function classifyReceipt(receipt) {
+  if (receipt === null || typeof receipt !== 'object') return EPISTEMIC.UNAVAILABLE;
+  // A clarification is the engine telling the owner it did not understand. That is an OBSERVED fact about the
+  // engine, and nothing was executed.
+  if (receipt.routeKind === 'clarify') return EPISTEMIC.OBSERVED;
+  if (receipt.verified === true) return EPISTEMIC.OBSERVED;
+  // Routed but not verified: the engine acted and could not confirm the result. Asserted, not observed.
+  return EPISTEMIC.ASSERTED;
+}
+
+/**
+ * The label shown beside a receipt in the chat.
+ *
+ * WHY THIS IS A FUNCTION AND NOT A STRING IN THE CLIENT. The rule "never display complete before verified: true"
+ * is a rule about the product, so it belongs somewhere a test can call it with every combination, rather than
+ * inline in a template where the only way to test it is to drive a browser.
+ */
+export function receiptLabel(receipt) {
+  const epistemic = classifyReceipt(receipt);
+  if (epistemic === EPISTEMIC.UNAVAILABLE) return { text: 'unavailable', epistemic, complete: false };
+  if (receipt.routeKind === 'clarify') return { text: 'needs your answer', epistemic, complete: false };
+  if (receipt.verified === true) return { text: 'observed — verified', epistemic, complete: true };
+  // Routed, not verified. The word "complete" must not appear.
+  return { text: 'asserted — not verified', epistemic, complete: false };
+}
+
+/**
+ * Read the lockdown latch for display, failing CLOSED.
+ *
+ * THE RULE. An unreadable latch is Degraded/Unknown, never "unlocked". A UI that renders a failed read as
+ * "not locked down" has turned an outage into a green light, which is the single most dangerous thing a safety
+ * surface can do. `killSwitchStatus()` on this build returns `{ active: false, policyUnavailable: true }` when
+ * the ECP is absent - that is an unreadable latch wearing a false value, and it is caught here.
+ */
+export function readLatch(killSwitch) {
+  if (killSwitch === null || typeof killSwitch !== 'object') {
+    return { state: 'unknown', latched: null, label: 'Latch unavailable', failClosed: true };
+  }
+  if (killSwitch.policyUnavailable === true) {
+    return { state: 'unknown', latched: null, label: 'Latch unavailable', failClosed: true };
+  }
+  if (killSwitch.unavailable) {
+    return { state: 'unknown', latched: null, label: 'Latch unavailable', failClosed: true };
+  }
+  if (killSwitch.active === true) return { state: 'latched', latched: true, label: 'Lockdown latched', failClosed: false };
+  if (killSwitch.active === false) return { state: 'clear', latched: false, label: 'Latch clear', failClosed: false };
+  // `active` present but neither boolean: not a reading.
+  return { state: 'unknown', latched: null, label: 'Latch unavailable', failClosed: true };
+}
+
+/**
+ * The Core's centre word, derived from real engine state.
+ *
+ * ┌─────────────────────────────────────────────────────────────────────────────────────────────────────┐
+ * │ THE ORDER IS THE SAFETY PROPERTY, NOT A PREFERENCE.                                                 │
+ * │ A latched lockdown outranks everything: if the machine is refusing every action, the Core must say   │
+ * │ so and must not be showing "working". An unknown latch outranks even a clear one, because the desk    │
+ * │ does not render a guess as a fact. Only when the latch is genuinely clear does operational state     │
+ * │ get a say.                                                                                          │
+ * └─────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ */
+export function coreState({ latch = null, pending = 0, degraded = null, working = false } = {}) {
+  const lock = readLatch(latch);
+  if (lock.state === 'latched') return { state: 'LOCKDOWN', word: 'LOCKDOWN', reason: 'Lockdown is latched' };
+  if (lock.state === 'unknown') {
+    return { state: 'DEGRADED', word: 'LATCH UNKNOWN', reason: lock.label };
+  }
+  if (degraded) return { state: 'DEGRADED', word: 'DEGRADED', reason: String(degraded) };
+  if (Number(pending) > 0) {
+    return { state: 'AWAITINGAPPROVAL', word: 'AWAITING YOU', reason: `${Number(pending)} decision(s) waiting` };
+  }
+  if (working === true) return { state: 'THINKING', word: 'WORKING', reason: 'a step is in flight' };
+  return { state: 'IDLE', word: 'IDLE', reason: 'nothing needs you' };
+}
+
+/**
+ * The caption under the Core: exactly one sentence, and never a claim of completion.
+ *
+ * The mockup showed sample captions per persona. Those were placeholders. These are derived from the same state
+ * the Core shows, so the caption and the Core cannot disagree - a caption that says "all clear" beneath a Core
+ * that says LOCKDOWN is the sort of contradiction a glance is supposed to catch.
+ */
+export function caption({ latch = null, pending = 0, degraded = null, working = false, last = null } = {}) {
+  const lock = readLatch(latch);
+  if (lock.state === 'latched') return 'Every action is refused until you release the lockdown yourself.';
+  if (lock.state === 'unknown') return 'The latch could not be read, so nothing here should be trusted as clear.';
+  if (degraded) return 'A subsystem is not answering; this reading is incomplete.';
+  if (Number(pending) > 0) return `One change is waiting for your decision.`;
+  if (working === true) return 'Working. Nothing is changed until a step reports back.';
+  if (last && typeof last === 'string' && last.length > 0) return last;
+  return 'Nothing needs you right now.';
+}
+
+// The page itself. No inline script, no inline style, no on* handlers, and a single external stylesheet and
+// client - the same discipline as the deck and the scene, under the same CSP.
+export const DESK_PAGE = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APEX — Desk</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/desk.css">
+</head>
+<body class="desk-body">
+<div class="desk" id="desk" data-state="INITIALIZING" data-latch="unknown" data-dock="closed" data-preview="false" data-provisional="true">
+
+  <div class="grid-layer" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="clock-block">
+      <span class="clock-time" id="clock-time">--:--</span>
+      <span class="clock-date" id="clock-date"></span>
+    </div>
+    <div class="wordmark">APEX</div>
+    <div class="topright">
+      <span class="latch-pill" id="latch-pill" data-latch="unknown" role="status" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span><span id="latch-text">Latch unavailable</span>
+      </span>
+      <span class="provisional-badge" title="This route is provisional and has not had a human visual review">PROVISIONAL</span>
+    </div>
+  </header>
+
+  <div class="core-holder">
+    <canvas id="core-canvas" width="900" height="900" aria-hidden="true"></canvas>
+    <div class="core-state">
+      <div class="core-state-word" id="core-word">INITIALIZING</div>
+      <div class="core-state-sub" id="core-sub">reading the engine</div>
+    </div>
+  </div>
+
+  <aside class="attention" id="attention" aria-label="Attention" data-count="0"></aside>
+
+  <div class="caption" id="caption" role="status" aria-live="polite">Nothing needs you right now.</div>
+
+  <form class="commandline" id="command-form" autocomplete="off">
+    <label class="sr-only" for="command-input">Command</label>
+    <input class="command-input" id="command-input" name="line" type="text" maxlength="2000"
+           placeholder="Type a command" aria-describedby="command-hint">
+    <span class="command-hint" id="command-hint">Enter to send · Tab for chat</span>
+  </form>
+
+  <aside class="dock" id="dock" aria-label="Conversation" aria-hidden="true">
+    <div class="dock-head">
+      <span class="dock-title">Conversation</span>
+      <button class="dock-close" id="dock-close" type="button">Close</button>
+    </div>
+    <div class="dock-body" id="dock-body">
+      <p class="dock-empty" id="dock-empty">No turns yet. Type below, or press Tab to close.</p>
+      <ol class="turns" id="turns"></ol>
+    </div>
+    <form class="dock-compose" id="dock-form" autocomplete="off">
+      <label class="sr-only" for="dock-input">Message</label>
+      <input class="dock-input" id="dock-input" name="line" type="text" maxlength="2000" placeholder="Message APEX">
+      <button class="dock-send" id="dock-send" type="submit">Send</button>
+    </form>
+  </aside>
+
+</div>
+<script src="/desk.js"></script>
+</body>
+</html>
+`;
+
+// The stylesheet. External, served from 'self', and free of any rule that hides content to make the composition
+// appear to fit - in particular there is NO `overflow: hidden` on html or body.
+export const DESK_CSS = `/* DESK-1 — /desk stylesheet. PROVISIONAL: no human visual review has happened. */
+:root {
+  --void: #05080F;
+  --grid: rgba(120,180,220,0.045);
+  --grid-step: 48px;
+  --accent: #38E1FF;
+  --accent-warm: #9FF3FF;
+  --accent-rgb: 56,225,255;
+  --text: #CFE6F2;
+  --text-dim: #6E8A99;
+  --text-faint: #41545F;
+  --warn: #FFB347;
+  --critical: #FF5B4A;
+  --ok: #46E08A;
+  --dock-w: 30%;
+  --font: "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "SF Mono", "DejaVu Sans Mono", monospace;
+}
+
+* { box-sizing: border-box; }
+
+/* NO overflow:hidden ON html OR body — see the header comment in src/ui/desk.js. The composition is expressed
+   in vh/vw percentages so it fits its target without clipping anything, and a viewport that genuinely cannot
+   fit it gets a scrollbar, which is the honest signal. */
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+  background: var(--void);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+.grid-layer {
+  position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background-image:
+    repeating-linear-gradient(to right, var(--grid) 0 1px, transparent 1px var(--grid-step)),
+    repeating-linear-gradient(to bottom, var(--grid) 0 1px, transparent 1px var(--grid-step));
+  -webkit-mask-image: radial-gradient(75% 65% at 50% 50%, #000 30%, transparent 100%);
+  mask-image: radial-gradient(75% 65% at 50% 50%, #000 30%, transparent 100%);
+}
+
+.desk { position: relative; width: 100%; min-height: 100vh; z-index: 1; }
+
+/* ---------------------------------------------------------------- top bar */
+.topbar {
+  position: absolute; top: 0; left: 0; right: 0;
+  height: 5.19vh; min-height: 44px;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  padding: 0 2vw; z-index: 6;
+}
+.clock-block { display: flex; align-items: baseline; gap: 0.8vw; font-variant-numeric: tabular-nums; }
+.clock-time { font-size: clamp(13px, 2vh, 22px); font-weight: 300; letter-spacing: 0.06em; line-height: 1; }
+.clock-date { font-size: clamp(8px, 1vh, 11px); letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-dim); }
+.wordmark { font-size: clamp(9px, 1.1vh, 12px); letter-spacing: 0.62em; text-indent: 0.62em; text-transform: uppercase; font-weight: 300; }
+.topright { display: flex; align-items: center; justify-content: flex-end; gap: 0.7vw; }
+
+.latch-pill {
+  display: inline-flex; align-items: center; gap: 0.4vw;
+  height: clamp(18px, 2.2vh, 26px); padding: 0 0.7vw; border-radius: 999px;
+  font-size: clamp(7px, 0.9vh, 10px); letter-spacing: 0.15em; text-transform: uppercase;
+  border: 1px solid rgba(var(--accent-rgb), 0.22);
+  background: rgba(var(--accent-rgb), 0.05); color: var(--text-dim); white-space: nowrap;
+}
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); flex: none; }
+.latch-pill[data-latch="clear"] .dot { background: var(--ok); }
+.latch-pill[data-latch="clear"] { color: var(--text); }
+.latch-pill[data-latch="latched"] { border-color: rgba(255,91,74,0.55); background: rgba(255,91,74,0.10); color: #FFD8D3; }
+.latch-pill[data-latch="latched"] .dot { background: var(--critical); }
+.latch-pill[data-latch="unknown"] { border-color: rgba(255,179,71,0.55); background: rgba(255,179,71,0.10); color: #FFE0B0; }
+.latch-pill[data-latch="unknown"] .dot { background: var(--warn); }
+
+.provisional-badge {
+  font-size: clamp(6px, 0.8vh, 8px); letter-spacing: 0.18em; text-transform: uppercase;
+  color: var(--text-faint); border: 1px solid rgba(150,170,185,0.22); border-radius: 3px; padding: 1px 5px;
+}
+
+/* ------------------------------------------------------------------ Core */
+.core-holder {
+  position: relative; margin: 0 auto;
+  height: 61vh; width: 61vh; max-width: 92vw;
+  display: flex; align-items: center; justify-content: center;
+  padding-top: 2vh;
+}
+#core-canvas { display: block; width: 100%; height: 100%; }
+.core-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; }
+.core-state-word { font-size: clamp(9px, 1.05vh, 14px); letter-spacing: 0.34em; text-indent: 0.34em; text-transform: uppercase; color: var(--accent-warm); }
+.core-state-sub { margin-top: 0.4vh; font-size: clamp(7px, 0.8vh, 10px); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-faint); max-width: 70%; }
+
+/* ------------------------------------------------------------- attention */
+.attention {
+  position: fixed; right: 2vw; top: 50%; transform: translateY(-50%);
+  width: clamp(160px, 14vw, 240px);
+  display: flex; flex-direction: column; gap: 1.4vh; z-index: 5; transition: opacity 200ms ease;
+}
+.attention[data-count="0"] { display: none; }
+.desk[data-dock="open"] .attention { opacity: 0.5; }
+.attn-item { position: relative; padding-left: 14px; }
+.attn-dot { position: absolute; left: 0; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.attn-item[data-sev="high"] .attn-dot, .attn-item[data-sev="critical"] .attn-dot { background: var(--critical); }
+.attn-item[data-sev="medium"] .attn-dot { background: var(--warn); }
+.attn-title { font-size: clamp(9px, 1.05vh, 12px); line-height: 1.25; color: var(--text); }
+.attn-why { margin-top: 2px; font-size: clamp(8px, 0.95vh, 10px); line-height: 1.35; color: var(--text-dim); }
+
+/* ------------------------------------------------- caption + command bar */
+.caption {
+  position: relative; margin: 0 auto;
+  width: min(680px, 46vw); text-align: center;
+  font-size: clamp(9px, 1.3vh, 14px); line-height: 1.5; color: var(--text);
+  padding-top: 1.4vh;
+}
+.commandline {
+  position: relative; margin: 1.6vh auto 2vh;
+  width: min(620px, 44vw); height: clamp(26px, 3.3vh, 36px);
+  display: flex; align-items: center; gap: 0.6vw; padding: 0 0.9vw;
+  border-radius: 999px; border: 1px solid rgba(var(--accent-rgb), 0.26);
+  background: rgba(8,16,26,0.72);
+  box-shadow: 0 0 22px rgba(var(--accent-rgb), 0.10), inset 0 0 16px rgba(var(--accent-rgb), 0.04);
+}
+.command-input {
+  flex: 1; min-width: 0; background: transparent; border: 0; outline: none;
+  font-family: var(--mono); font-size: clamp(10px, 1.2vh, 13px); color: var(--text);
+}
+.command-input::placeholder { color: var(--text-faint); }
+.command-hint { font-size: clamp(7px, 0.85vh, 9px); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); white-space: nowrap; }
+
+/* ------------------------------------------------------------------ dock */
+.dock {
+  position: fixed; top: 0; right: 0; bottom: 0; width: var(--dock-w); min-width: 300px;
+  display: flex; flex-direction: column; z-index: 8;
+  background: linear-gradient(to left, rgba(6,13,21,0.97), rgba(6,13,21,0.86));
+  border-left: 1px solid rgba(var(--accent-rgb), 0.14);
+  backdrop-filter: blur(9px);
+  transform: translateX(100%); opacity: 0; pointer-events: none;
+  transition: transform 240ms cubic-bezier(0.22,1,0.36,1), opacity 160ms ease;
+}
+/* The dock slides in OVER the composition and the Core does not move: the Core is centred in the viewport by
+   its own margin, not by a flex parent that the dock could push. That is the brief's requirement. */
+.desk[data-dock="open"] .dock { transform: translateX(0); opacity: 1; pointer-events: auto; }
+.dock-head { flex: none; height: 5vh; min-height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 1.1vw; border-bottom: 1px solid rgba(var(--accent-rgb),0.10); }
+.dock-title { font-size: clamp(8px, 1vh, 10px); letter-spacing: 0.28em; text-transform: uppercase; color: var(--text-dim); }
+.dock-close, .dock-send {
+  font-family: inherit; font-size: clamp(8px, 0.95vh, 10px); letter-spacing: 0.12em; text-transform: uppercase;
+  border: 1px solid rgba(var(--accent-rgb), 0.3); background: rgba(var(--accent-rgb), 0.07);
+  color: var(--accent-warm); border-radius: 4px; padding: 0.4vh 0.7vw; cursor: pointer;
+}
+.dock-body { flex: 1; overflow-y: auto; padding: 1.4vh 1.1vw; }
+.dock-empty { font-size: clamp(9px, 1.05vh, 11px); color: var(--text-faint); font-style: italic; }
+.turns { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1.2vh; }
+.turn { display: flex; flex-direction: column; gap: 0.35vh; }
+.turn-role { font-size: clamp(7px, 0.85vh, 9px); letter-spacing: 0.2em; text-transform: uppercase; color: var(--text-faint); }
+.turn[data-who="owner"] .turn-role { color: rgba(var(--accent-rgb), 0.62); }
+.turn-text { font-size: clamp(10px, 1.15vh, 12.5px); line-height: 1.55; color: var(--text); }
+
+/* THE EPISTEMIC TAG. The chat must distinguish observed, inferred, assumed and asserted information, and it must
+   never say "complete" before the engine verified. The tag is text, not colour alone. */
+.turn-tag { align-self: flex-start; font-size: clamp(6.5px, 0.8vh, 8.5px); letter-spacing: 0.1em; text-transform: uppercase; border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; }
+.turn-tag[data-epistemic="observed"] { color: var(--ok); }
+.turn-tag[data-epistemic="asserted"] { color: var(--warn); }
+.turn-tag[data-epistemic="inferred"] { color: var(--warn); }
+.turn-tag[data-epistemic="assumed"] { color: var(--text-faint); }
+.turn-tag[data-epistemic="unavailable"] { color: var(--critical); }
+
+.clarify-options { list-style: none; margin: 0.5vh 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.2vh; }
+.clarify-option { font-size: clamp(9px, 1.05vh, 11.5px); color: var(--text-dim); }
+.clarify-num { color: rgba(var(--accent-rgb), 0.8); font-variant-numeric: tabular-nums; margin-right: 6px; }
+
+.dock-compose { flex: none; display: flex; gap: 0.5vw; padding: 0.9vh 1.1vw; border-top: 1px solid rgba(var(--accent-rgb),0.10); }
+.dock-input { flex: 1; min-width: 0; background: rgba(8,16,26,0.9); border: 1px solid rgba(var(--accent-rgb),0.2); border-radius: 4px; padding: 0.5vh 0.6vw; font-family: inherit; font-size: clamp(9px, 1.05vh, 11.5px); color: var(--text); outline: none; }
+
+/* --------------------------------------------------------------- states */
+.desk[data-state="LOCKDOWN"]::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 9; box-shadow: inset 0 0 0 1px rgba(255,91,74,0.55), inset 0 0 90px rgba(255,91,74,0.12); }
+.desk[data-state="DEGRADED"] #core-canvas { filter: saturate(0.6); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+}
+`;
+
+// The browser client. Vanilla, no dependencies, and written to survive a strict CSP:
+//   - every listener is addEventListener, never an `on*=` attribute or property;
+//   - no CSSOM writes at all - the desk carries its appearance on data-* attributes and the stylesheet decides;
+//   - no innerHTML: DOM is built with createElement and textContent, so a transcript cannot inject markup.
+export const DESK_CLIENT = `'use strict';
+(function () {
+  var desk = document.getElementById('desk');
+  if (!desk) return;
+
+  var tokens = null;      // the UI token is a bearer for THIS browser, never owner identity
+  var lastReceipt = null;
+  var pendingAnswer = null;   // set while the engine is waiting for a numbered clarification
+
+  function el(id) { return document.getElementById(id); }
+
+  // Every response is JSON or the call failed. A non-JSON body is reported as unavailable rather than parsed
+  // optimistically: a page that renders a stack trace as a reading is worse than one that says nothing.
+  function api(method, path, body) {
+    var options = { method: method, credentials: 'same-origin', headers: { 'x-apex-ui': '1' } };
+    if (body !== undefined) {
+      options.headers['content-type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+    return fetch(path, options).then(function (response) {
+      return response.text().then(function (text) {
+        var data = null;
+        try { data = text.length ? JSON.parse(text) : null; } catch (e) { data = null; }
+        return { ok: response.ok, status: response.status, body: data };
+      });
+    }).catch(function () { return { ok: false, status: 0, body: null }; });
+  }
+
+  // ------------------------------------------------------------------ clock
+  function tickClock() {
+    var now = new Date();
+    var hh = String(now.getHours()).padStart(2, '0');
+    var mm = String(now.getMinutes()).padStart(2, '0');
+    el('clock-time').textContent = hh + ':' + mm;
+    el('clock-date').textContent = now.toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short' });
+  }
+
+  // ------------------------------------------------------------- the latch
+  // FAIL CLOSED. An unreadable latch is 'unknown', which the stylesheet paints amber and the Core reports as
+  // DEGRADED. It is never 'clear'. This mirrors readLatch() on the server, and the server's mapping is the one a
+  // test asserts; this side only paints what it was told.
+  function paintLatch(lock) {
+    var pill = el('latch-pill');
+    var text = el('latch-text');
+    var state = lock && typeof lock.state === 'string' ? lock.state : 'unknown';
+    pill.setAttribute('data-latch', state);
+    desk.setAttribute('data-latch', state);
+    text.textContent = lock && typeof lock.label === 'string' ? lock.label : 'Latch unavailable';
+  }
+
+  // -------------------------------------------------------------- the Core
+  // A deliberately small canvas: the composition the mockup proposed, drawn from real state rather than from a
+  // placeholder. It is NOT the mockup's twelve sense tiles - those were labelled placeholders and painting
+  // invented readings on the live product would be exactly the "fake numbers" the charter forbids. What is drawn
+  // is a tick ring, a progress ring driven by nothing but elapsed time, and a lens mark.
+  var canvas = el('core-canvas');
+  var ctx = canvas.getContext('2d');
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var raf = null;
+
+  function sizeCanvas() {
+    var layout = canvas.offsetWidth || 600;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = Math.max(260, Math.round(layout * dpr));
+    if (canvas.width !== w) { canvas.width = w; canvas.height = w; }
+  }
+
+  function accent() {
+    var style = window.getComputedStyle(document.documentElement);
+    return style.getPropertyValue('--accent').trim() || '#38E1FF';
+  }
+
+  function draw(now) {
+    var t = reduce.matches ? 0 : now / 1000;
+    var w = canvas.width;
+    if (!w) return;
+    var R = w * 0.5;
+    ctx.clearRect(0, 0, w, w);
+    var colour = accent();
+    var state = desk.getAttribute('data-state');
+    var loud = state === 'LOCKDOWN' ? 0.32 : state === 'DEGRADED' ? 0.5 : 1;
+
+    ctx.save();
+    ctx.translate(R, R);
+
+    var TICKS = 96;
+    for (var i = 0; i < TICKS; i += 1) {
+      var a = (i / TICKS) * Math.PI * 2 - Math.PI / 2;
+      var major = i % 8 === 0;
+      var len = major ? R * 0.04 : R * 0.018;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * R * 0.955, Math.sin(a) * R * 0.955);
+      ctx.lineTo(Math.cos(a) * (R * 0.955 - len), Math.sin(a) * (R * 0.955 - len));
+      ctx.strokeStyle = colour;
+      ctx.globalAlpha = (major ? 0.5 : 0.2) * loud;
+      ctx.lineWidth = Math.max(1, w * 0.0016);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.save();
+    ctx.rotate(t * 0.06);
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.72, 0, Math.PI * 2);
+    ctx.setLineDash([R * 0.006, R * 0.02]);
+    ctx.strokeStyle = colour;
+    ctx.globalAlpha = 0.22 * loud;
+    ctx.lineWidth = Math.max(1, w * 0.0016);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // The lens mark: two opposed arcs and a slit. Original, drawn from primitives, no emblem borrowed.
+    var lensR = R * 0.3;
+    ctx.beginPath();
+    ctx.arc(-lensR * 0.34, 0, lensR, -Math.PI * 0.62, Math.PI * 0.62);
+    ctx.strokeStyle = colour;
+    ctx.globalAlpha = 0.85 * loud;
+    ctx.lineWidth = Math.max(2, w * 0.005);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(lensR * 0.34, 0, lensR, Math.PI - Math.PI * 0.62, Math.PI + Math.PI * 0.62);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, 0, Math.max(1, w * 0.004), lensR * 0.42, 0, 0, Math.PI * 2);
+    ctx.fillStyle = colour;
+    ctx.globalAlpha = 0.75 * loud;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.restore();
+  }
+
+  function frame(now) { sizeCanvas(); draw(now); raf = window.requestAnimationFrame(frame); }
+  function start() { if (raf === null) raf = window.requestAnimationFrame(frame); }
+  function stop() { if (raf !== null) { window.cancelAnimationFrame(raf); raf = null; } }
+
+  function syncMotion() {
+    if (reduce.matches) { stop(); sizeCanvas(); draw(0); } else { start(); }
+  }
+  if (typeof reduce.addEventListener === 'function') reduce.addEventListener('change', syncMotion);
+
+  // ---------------------------------------------------------------- turns
+  // DOM built by createElement + textContent. No innerHTML anywhere: a transcript is untrusted text and must
+  // never be parsed as markup.
+  function addTurn(who, text, tag, options) {
+    var turns = el('turns');
+    var li = document.createElement('li');
+    li.className = 'turn';
+    li.setAttribute('data-who', who);
+
+    var role = document.createElement('span');
+    role.className = 'turn-role';
+    role.textContent = who === 'owner' ? 'You' : 'APEX';
+    li.appendChild(role);
+
+    var body = document.createElement('span');
+    body.className = 'turn-text';
+    body.textContent = text;
+    li.appendChild(body);
+
+    if (tag) {
+      var badge = document.createElement('span');
+      badge.className = 'turn-tag';
+      badge.setAttribute('data-epistemic', tag.epistemic);
+      badge.textContent = tag.text;
+      li.appendChild(badge);
+    }
+
+    if (options && options.length) {
+      var list = document.createElement('ol');
+      list.className = 'clarify-options';
+      for (var i = 0; i < options.length; i += 1) {
+        var item = document.createElement('li');
+        item.className = 'clarify-option';
+        var num = document.createElement('span');
+        num.className = 'clarify-num';
+        num.textContent = String(options[i].number);
+        item.appendChild(num);
+        item.appendChild(document.createTextNode(String(options[i].label)));
+        list.appendChild(item);
+      }
+      li.appendChild(list);
+    }
+
+    turns.appendChild(li);
+    el('dock-empty').setAttribute('data-hidden', 'true');
+    var body_ = el('dock-body');
+    body_.scrollTop = body_.scrollHeight;
+    return li;
+  }
+
+  function clearEmpty() {
+    var empty = el('dock-empty');
+    if (empty) empty.setAttribute('data-hidden', 'true');
+  }
+
+  // ------------------------------------------------------------- dispatch
+  // THE REAL COMMAND PATH. Nothing is executed here; the line is posted to the same endpoint the deck's command
+  // line uses, and the receipt that comes back is the engine's own answer. The UI never decides what a line
+  // means and never claims an outcome the receipt did not verify.
+  function dispatch(line) {
+    return api('POST', '/api/command/dispatch', { line: line }).then(function (result) {
+      if (!result.ok || !result.body) {
+        var why = result.body && result.body.error ? String(result.body.error) : 'the command endpoint did not answer';
+        addTurn('apex', why, { text: 'unavailable', epistemic: 'unavailable' });
+        return null;
+      }
+      var receipt = result.body;
+      lastReceipt = receipt;
+
+      var tag;
+      if (receipt.routeKind === 'clarify') tag = { text: 'needs your answer', epistemic: 'observed' };
+      else if (receipt.verified === true) tag = { text: 'observed — verified', epistemic: 'observed' };
+      else tag = { text: 'asserted — not verified', epistemic: 'asserted' };
+
+      var options = receipt.understanding && Array.isArray(receipt.understanding.options)
+        ? receipt.understanding.options : null;
+      addTurn('apex', String(receipt.summary || '(no summary)'), tag, options);
+
+      // A numbered clarification stays answerable: the options are posted back as the owner's next line.
+      pendingAnswer = receipt.routeKind === 'clarify' && options && options.length ? options : null;
+      return receipt;
+    });
+  }
+
+  function submitLine(line) {
+    var text = String(line == null ? '' : line).trim();
+    if (text.length === 0) return Promise.resolve(null);
+    addTurn('owner', text, null, null);
+    return dispatch(text).then(function (receipt) {
+      refresh();
+      return receipt;
+    });
+  }
+
+  // ---------------------------------------------------------------- state
+  function paintState(view) {
+    var lock = view && view.lock ? view.lock : null;
+    paintLatch(lock);
+    var core = view && view.core ? view.core : { state: 'DEGRADED', word: 'DEGRADED', reason: 'state unavailable' };
+    desk.setAttribute('data-state', core.state);
+    el('core-word').textContent = core.word;
+    el('core-sub').textContent = core.reason;
+    el('caption').textContent = view && view.caption ? view.caption : 'Reading the engine.';
+  }
+
+  function paintAttention(items) {
+    var holder = el('attention');
+    while (holder.firstChild) holder.removeChild(holder.firstChild);
+    var shown = Array.isArray(items) ? items.slice(0, 3) : [];
+    holder.setAttribute('data-count', String(shown.length));
+    for (var i = 0; i < shown.length; i += 1) {
+      var item = shown[i];
+      var wrap = document.createElement('div');
+      wrap.className = 'attn-item';
+      wrap.setAttribute('data-sev', String(item.severity || 'low'));
+      var dot = document.createElement('span');
+      dot.className = 'attn-dot';
+      wrap.appendChild(dot);
+      var title = document.createElement('div');
+      title.className = 'attn-title';
+      title.textContent = String(item.title || '');
+      wrap.appendChild(title);
+      var why = document.createElement('div');
+      why.className = 'attn-why';
+      why.textContent = String(item.why || '');
+      wrap.appendChild(why);
+      holder.appendChild(wrap);
+    }
+  }
+
+  function refresh() {
+    return api('GET', '/api/desk/state').then(function (result) {
+      if (!result.ok || !result.body) {
+        paintState({ lock: { state: 'unknown', label: 'Latch unavailable' },
+          core: { state: 'DEGRADED', word: 'UNAVAILABLE', reason: 'the desk state could not be read' },
+          caption: 'The engine is not answering, so nothing here should be trusted as current.' });
+        return;
+      }
+      paintState(result.body);
+      paintAttention(result.body.attention);
+    });
+  }
+
+  // ------------------------------------------------------------------ dock
+  function setDock(open) {
+    var next = open ? 'open' : 'closed';
+    desk.setAttribute('data-dock', next);
+    el('dock').setAttribute('aria-hidden', next === 'open' ? 'false' : 'true');
+    if (next === 'open') {
+      var input = el('dock-input');
+      if (input) input.focus();
+    }
+  }
+
+  function wire() {
+    el('command-form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var input = el('command-input');
+      var line = input.value;
+      input.value = '';
+      submitLine(line);
+    });
+
+    el('dock-form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var input = el('dock-input');
+      var line = input.value;
+      input.value = '';
+      submitLine(line);
+    });
+
+    el('dock-close').addEventListener('click', function () { setDock(false); });
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Tab') {
+        // Tab opens the transcript. It is the brief's binding, and this page has no other focus order to break.
+        var focused = document.activeElement;
+        var inField = focused && (focused.tagName === 'INPUT' || focused.tagName === 'TEXTAREA');
+        if (!inField) {
+          event.preventDefault();
+          setDock(desk.getAttribute('data-dock') !== 'open');
+        }
+        return;
+      }
+      if (event.key === 'Escape') { setDock(false); }
+    });
+
+    window.addEventListener('resize', function () {
+      sizeCanvas();
+      if (reduce.matches) draw(0);
+    });
+  }
+
+  // A numbered clarification is answered by typing the number; the engine accepts the digit itself, so the desk
+  // does not have to map it. Nothing is auto-sent: the owner still presses Enter on their own words.
+  function notePending() {
+    if (!pendingAnswer) return;
+    var hint = el('command-hint');
+    hint.textContent = 'Answer with ' + pendingAnswer.map(function (o) { return String(o.number); }).join(' or ');
+  }
+
+  function boot() {
+    tickClock();
+    window.setInterval(tickClock, 10000);
+    wire();
+    syncMotion();
+    refresh();
+    window.setInterval(function () { refresh(); }, 5000);
+    window.setInterval(notePending, 1500);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+}());
+`;
