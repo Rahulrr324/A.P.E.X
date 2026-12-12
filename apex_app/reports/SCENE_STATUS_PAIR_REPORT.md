@@ -201,3 +201,74 @@ root cause would have to explain both.
 - No cause is inferred from the annotation text, and no fix is proposed here.
 - **`/desk` and `/scene` visual appearance remain explicitly UNVERIFIED**, pending owner review. This entry
   adds no visual claim of any kind.
+
+## 9. T-41 diagnostics: the instrument fired, and it separated the sites (2026-12-12)
+
+Test-only diagnostic change, commit `1cb17a5`. **No product code, no root-cause claim, no assertion condition
+altered.** Recorded here because the result changes what is known about T-41.
+
+### What was added, and why in this shape
+
+The failure logs are still unreachable from this environment (`productionresultssa0.blob.core.windows.net`
+answers `EOF`), and flake-hunt publishes `error.message[:300]`. **Measured:** the earlier failing message was
+**62 characters** — far under the cap — so it was **not truncated**; the row genuinely rendered as just
+`src/greeting.js`. The problem was never truncation, it was that 62 characters carried no evidence about
+*which source* produced the "verified" badge.
+
+So both counts assertions now compute a diagnostic **only after the regex has already failed**:
+`counts=`, `verified-by=` (read from the product's own ledger `title`, which it sets only on the
+ledger-derived badge), `sandbox-meta=`, `proposal-attr=`, `id=`, `row=`. Measured line lengths 137–142 chars.
+
+### Run `48990246445` at `1cb17a5` — failure, and the diagnostic reported
+
+**Attempt 2 of 5** failed at the **bridge** site, and published:
+
+```
+Error: the row states the runner's counts:
+  counts=2 passed, 0 failed
+  verified-by=PAGE-VERIFICATION
+  badge=verified
+  sandbox-meta=sandbox test · exit 0 · 2 passed, 0 fail
+  proposal-attr=yes
+  id=wsc-8b38ebb5837c
+  row=src/greeting.jswsc-8b38ebb5837cverifiedVerifyPromoteInspect DiffApply to Workspacebase c69
+```
+
+### FACT: the assertion failed on a row that DID carry the counts
+
+This is the decisive observation, and it is internal to the published evidence. The message is built **only
+when the regex returned null**, yet the diagnostic's own regex — run on the same row, moments later — returned
+`2 passed, 0 failed`. The pattern is identical in both places, so text present at the second read was present
+at the first. Two conclusions follow directly and are **facts, not inference**:
+
+1. **Neither explanation (1) nor (2) is what happened.** `verified-by=PAGE-VERIFICATION` rules out the
+   ledger-derived badge, and `sandbox-meta=` is present, so the row was not missing its verification data.
+2. **The failure is assertion-specific** — explanation (3) — and it is **not** a missing counts line.
+
+### HYPOTHESIS (unproven)
+
+The only mechanism I can account for is a **live-locator re-evaluation**: `bridgedCard` is a Playwright locator
+scoped by `[data-candidate-id]`, and the row is rebuilt by `renderCandidates()` → `replaceChildren()`. The page
+does this on its own SSE-driven refreshes. A read taken across a rebuild would see a **different, attached**
+`<li>` without the counts yet.
+
+**This is consistent with the evidence, not established by it.** The diagnostic does not record whether a
+rebuild occurred between the two reads, so it cannot distinguish this from any other mechanism that makes one
+read miss and the next hit.
+
+### The other thing this run showed — and a discrepancy I will not smooth over
+
+- **Attempt 5 failed on a DIFFERENT test**: `T-37 … console errors: Failed to load resource: … 503
+  (Service Unavailable)`. Unrelated to T-41 and untouched here.
+- **The Node job passed T-41** (`passingTest … verified=True passed=2 failed=0`); `t41-diagnostics` was absent,
+  as designed — nothing fired on a green run.
+- **Two summaries are truncated at ~300 chars and disagree with their own counts**: attempt 5 reports
+  `2 failed` but lists one, and the flake table reports `2 flaky` but names one. Both artifacts are
+  undownloadable from here, so the second failure is **unidentified**. Recorded as a gap, not explained.
+
+### Standing
+
+**T-41 remains OPEN. No product fix was made and none is justified by this evidence yet** — the next step needs
+a diagnostic that captures **whether the row was rebuilt between the two reads** (for example the row's
+`data-candidate-id` and a rebuild counter sampled at both reads), which is a further test-only change.
+T-39 remains OPEN. `/desk` and `/scene` appearance remain **UNVERIFIED** pending owner review.
