@@ -272,3 +272,69 @@ read miss and the next hit.
 a diagnostic that captures **whether the row was rebuilt between the two reads** (for example the row's
 `data-candidate-id` and a rebuild counter sampled at both reads), which is a further test-only change.
 T-39 remains OPEN. `/desk` and `/scene` appearance remain **UNVERIFIED** pending owner review.
+
+## 10. Run on the same-snapshot diagnostic: T-41 passed, T-38 failed (2026-12-12)
+
+Additive. §9 and everything above stand. This entry records CI run **`48995471736`** on **`19b5642`**, the
+commit that replaced the live-locator re-read with a single shared-evaluation snapshot (`takeRowSnapshot`).
+
+**Overall: failure. 8 jobs, 1 failed.**
+
+| Job | Result |
+|---|---|
+| Node.js test suite | **FAILED** |
+| Flake hunt (run 1 of 5) | success |
+| Flake hunt (run 2 of 5) | success |
+| Flake hunt (run 3 of 5) | success |
+| Flake hunt (run 4 of 5) | success |
+| Flake hunt (run 5 of 5) | success |
+| Windows native adapters (toast, autostart, daemon) | success |
+| Flake table | success |
+
+**All five flake-hunt attempts passed**, each reporting `82 test(s), 0 failed, 0 skipped`, and the table over
+them reads `82 distinct test(s): 0 flaky, 0 always failing, 82 always passing`.
+
+### The failure is T-38, and its cause is unknown
+
+The Node.js job's real-browser verification failed on **T-38**, not T-41:
+
+```
+t38-values-workspace-trace.spec.mjs -> 0 passed, 1 FAILED
+```
+
+The annotation reads, quoted verbatim:
+
+```
+failures: [broken candidate caught and refused] locator.click: Target page, context or browser has been
+closed Call log:  - waiting for locator('#ws-candidates li').first().locator('button').filter({ hasTe
+```
+
+The same annotation records `screenshots 0`, `trace results None kinds  chain None complete=None`,
+`console 0 page 0 requests 0 reloadAborts 0`.
+
+**T-38's cause is UNKNOWN.** No cause is inferred here. In particular, *no teardown explanation is claimed*:
+the message says the page, context or browser had closed, and that is recorded as what the error says — not
+as a diagnosis of why it closed or of which step closed it. T-38 was not investigated, and no code, test,
+assertion or fixture was changed in this pass. **T-38 is a different test from T-41**; the two are recorded
+separately and neither explains the other.
+
+### T-41 passed, and its diagnostic stayed silent
+
+```
+t41-sandbox-test-and-evolution-bridge.spec.mjs -> 1 passed      (annotation level: notice)
+t41 diagnostics fired: False
+```
+
+The snapshot diagnostic reports only when a counts regex fails, so silence on a green run is its designed
+behaviour and is evidence of nothing else. **T-41 did not reproduce in this run.**
+
+### T-41 remains OPEN
+
+**Not reproducing is not resolution.** The new instrument has still never fired on a real failure — the only
+run that exercised it, `48990246445`, used the superseded revision-1 live-locator read. T-41 stays **OPEN**
+because no diagnostic has yet captured the DOM snapshot at the moment a counts assertion fails. **T-39 also
+remains OPEN.**
+
+No CI was rerun for this entry, and no code, test, assertion or product change was made. **`/desk` and
+`/scene` visual appearance remain UNVERIFIED** pending the owner's review. No cutover, no merge, no old-UI
+deletion, no DESK-2.
