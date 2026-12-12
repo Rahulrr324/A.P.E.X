@@ -125,3 +125,79 @@ distinct non-nested elements — and the three controls (plain, lockdown alone, 
 **What this does NOT prove:** that the chip *looks* right. No screenshot review, no mockup comparison, no
 bloom/phone-layout judgement. `/scene` appearance stays **UNVERIFIED** and no owner-hardware latency claim is
 made. T-41 and T-39 remain **OPEN**.
+
+## 8. A later run on a report-only commit FAILED — T-41 (2026-12-12, recorded additively)
+
+Immediately after §7, a CI run on the **next** commit finished red. It is recorded here rather than
+replacing anything above. **§7 remains a true statement about the commit it names.**
+
+**Run `48979947804` at `40a7607` — overall: failure, 8 jobs, 1 failed.**
+
+| Job | Result |
+|---|---|
+| Flake hunt (run 1 of 5) | success |
+| Flake hunt (run 2 of 5) | success |
+| Flake hunt (run 3 of 5) | success |
+| Flake hunt (run 4 of 5) | success |
+| **Flake hunt (run 5 of 5)** | **failure** |
+| Node.js test suite | success |
+| Windows native adapters | success |
+| Flake table | success |
+
+The failed job's own annotation, quoted verbatim:
+
+```
+attempt 5: failure - 82 test(s), 1 failed, 0 skipped
+attempt 5 FAILED: T-41: the governance boundary refuses, a failing sandbox test blocks the apply,
+  a passing one allows it, and the trace holds the chain
+  => Error: the row must state the runner's counts: src/greeting.js
+```
+
+That run's flake table classifies it exactly as a flake, and its own counts are the primary evidence:
+`82 distinct test(s): 1 flaky, 0 always failing, 81 always passing`, with
+`#1=passed; #2=passed; #3=passed; #4=passed; #5=failed`.
+
+### The commit difference is nil
+
+`72e97a5` (run `48978754301`, **success 8/8**) → `40a7607` (run `48979947804`, **failure**):
+
+```
+git diff --stat 72e97a5 40a7607
+ apex_app/reports/SCENE_STATUS_PAIR_REPORT.md | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+```
+
+**The only changed file is this report.** No product code, no test, no gate, no assertion, no fixture, no
+config differs between the green run and the red one. `40a7607` is `72e97a5` plus a single report commit —
+`git merge-base --is-ancestor 72e97a5 40a7607` confirms the linear relationship.
+
+### What this is, and what it is not
+
+**It is a repeat failure signal.** T-41 has now failed on two separate runs of this branch
+(`48839534611`@`9e7711d` and `48979947804`@`40a7607`), and in the second one four of five identical attempts
+passed. A test that fails intermittently on a commit that differs from a green one only by a Markdown file is
+telling us something about the test or the machine it runs on.
+
+**It is not an established root cause.** No cause is established, claimed or implied here. Two observations
+are recorded as facts, not as an explanation:
+
+1. The failure is intermittent within a single run: attempts 1–4 passed, attempt 5 failed, same code.
+2. The two occurrences do **not** name the same assertion site. `9e7711d` failed at
+   `t41-sandbox-test-and-evolution-bridge.spec.mjs:458` on `expect(bridgedCounts, 'the row states the
+   runner's counts…')`, whereas `40a7607` names the differently-worded assertion at
+   `.spec.mjs:301`, `expect(passedMatch, "the row must state the runner's counts: …")`. Note the wording
+   difference — `states` versus `must state` — because it identifies which of the two sites fired.
+
+**Recording that the sites differ is not a diagnosis.** It is the reason a diagnosis is still owed: a single
+root cause would have to explain both.
+
+### Standing constraints, unchanged
+
+- **T-41 remains OPEN.** T-39 remains OPEN. Neither is resolved by this entry.
+- **The assertion was not edited, weakened or skipped**, and no product code, test, gate or fixture was
+  changed by this pass. This entry is report-only.
+- **The green run does not cancel the failure.** `48978754301` proves what it ran; `48979947804` is a later,
+  separate result on a later commit. Both stand, side by side.
+- No cause is inferred from the annotation text, and no fix is proposed here.
+- **`/desk` and `/scene` visual appearance remain explicitly UNVERIFIED**, pending owner review. This entry
+  adds no visual claim of any kind.
