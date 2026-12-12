@@ -369,9 +369,74 @@ describe('074: Batch F integrated acceptance', () => {
 
     const appSources = [...walkFiles(path.join(APP_ROOT, 'src'), ['.js']), ...walkFiles(path.join(APP_ROOT, 'bin'), ['.js'])];
     assert.ok(appSources.length > 0);
+    // [T-30 Package 5, 2026-11-19] One reviewed exception, and only one: the thin desktop shell
+    // starts the owner's browser. That is a launcher, not a capability - it cannot run the research
+    // tree, load a native addon, or reach the ECP - and the exception is scoped to this file for
+    // process spawning only. Its launch arguments are pinned in tests/desktop-shell.test.js.
+    // [T-32 Step 3, 2026-11-19] A second reviewed exception, and only for one file: the host and
+    // workspace sensor reads the workspace's git state with a fixed-argument `execFileSync('git', …)`
+    // under a hard timeout and with no shell. It is a read-only observation of the machine the owner
+    // already sits at, it takes no caller-supplied command, and its argument list is pinned in
+    // tests/perception-sensor.test.js.
+    // [T-38 Step 2, 2026-11-21] A third reviewed exception, and only for one file: the Workshop's
+    // sandbox verifier runs the owner's own Node binary as a parser - `execFileSync(process.execPath,
+    // ['--check', <staged path>])` - with a fixed three-element argument vector, no shell, a hard
+    // timeout and a capped buffer. It takes no caller-supplied command, it parses a file the owner
+    // staged inside the APEX data directory, and it executes nothing: a parse check only reads. The
+    // argument vector and the no-shell setting are pinned in tests/t38-workshop-sandbox.test.js.
+    // [T-43 Package 1, 2026-11-19] A fourth reviewed exception, and only for one file: the git
+    // executive runs the owner's own git binary - `execFileSync('git', [...])` - with an explicit
+    // argument vector, `shell: false`, a 3-second timeout and a path containment check. It takes no
+    // caller-supplied command: every subcommand is a literal in that file, every branch/ref is
+    // validated against a strict pattern, any argument beginning with '-' is refused as
+    // INVALID_GIT_ARGUMENT, and every path is resolved inside the workspace root first. The argument
+    // vectors, the shell setting and the refusals are pinned in tests/git-executive.test.js.
+    // [T-43 Package 2, 2026-11-19] A fifth reviewed exception, and only for one file: the process and
+    // port inspector reads the machine the owner already sits at - `/proc/net/tcp` and `/proc/<pid>/…`
+    // on Linux, `netstat` and `tasklist` on Windows, `ps` on macOS - with fixed argument vectors, no
+    // shell and a 2-second timeout. It runs no caller-supplied command and it deliberately returns no
+    // environment variable and no raw command line. Its parsers and its exclusions are pinned in
+    // tests/process-port-inspector.test.js.
+    // [STAGE C1, 2026-11-19] A sixth reviewed exception, and only for one file: the daemon spawns THE
+    // APPLICATION ITSELF as a detached child - `spawn(process.execPath, [<this cli.js>, 'daemon', 'run',
+    // ...])`. That is the entire purpose of a daemon: a process that outlives the terminal that started it.
+    // It takes no caller-supplied command - the executable is `process.execPath` and the argument vector is
+    // a literal - it runs no shell, and the only value threaded through is a port number validated as an
+    // integer 0-65535. The pid file it writes is read back and probed before anything is reported as
+    // running. Pinned in tests/stage-c-daemon-autostart.test.js.
+    //
+    // [STAGE C2/C5, 2026-11-19] A seventh reviewed exception, and only for one file: the OS adapters for
+    // autostart and toast. Both exist SOLELY to reach the operating system - a registry write cannot be done
+    // any other way - and both are inert unless a transport is explicitly constructed with a real runner.
+    // The autostart `reg` calls take a fixed verb from a literal set, a key path that a test overrides into a
+    // sandbox, and a value that is the quoted APEX command. The toast call is PowerShell with a FIXED script
+    // whose only variable inputs arrive as environment variables, so no caller text is ever parsed as
+    // PowerShell. That last property is the reason a toast body cannot become command execution, and it is
+    // pinned in tests/stage-c-c4-semantics.test.js (C4.5) rather than left to this comment.
+    const processSpawnAllowlist = new Set([
+      path.join(APP_ROOT, 'src', 'ui', 'desktop-shell.js'),
+      path.join(APP_ROOT, 'src', 'perception', 'host-workspace-sensor.js'),
+      path.join(APP_ROOT, 'src', 'workshop', 'sandbox.js'),
+      path.join(APP_ROOT, 'src', 'capabilities', 'git-executive.js'),
+      path.join(APP_ROOT, 'src', 'perception', 'process-port-inspector.js'),
+      path.join(APP_ROOT, 'src', 'daemon', 'daemon.js'),
+      path.join(APP_ROOT, 'src', 'daemon', 'autostart.js'),
+      path.join(APP_ROOT, 'src', 'daemon', 'toast.js'),
+      // DESK-0 PART C. The environment probe shells out to `powershell`, `lspci`, `sw_vers` and reads /proc
+      // files, and it must: there is no zero-dependency way to ask Windows for its GPU name, and the whole
+      // point of the probe is to report the machine rather than guess at it.
+      //
+      // It is admitted to this list on the same terms as every entry above - a FIXED command with FIXED
+      // arguments, no caller text in any argument position, a timeout on every call, and every failure
+      // turned into an unreadable field rather than an exception. It downloads nothing and starts nothing.
+      // That last property is pinned in tests/bench-env.test.js (BE-7: the module contains no network call).
+      path.join(APP_ROOT, 'src', 'system', 'bench-env.js'),
+    ]);
     for (const file of appSources) {
       const text = fs.readFileSync(file, 'utf8');
-      assert.doesNotMatch(text, /node:child_process|require\(['"]child_process|from ['"]child_process/, `process spawning is linked in ${file}`);
+      if (!processSpawnAllowlist.has(file)) {
+        assert.doesNotMatch(text, /node:child_process|require\(['"]child_process|from ['"]child_process/, `process spawning is linked in ${file}`);
+      }
       assert.doesNotMatch(text, /\.node['"]|process\.dlopen|node:ffi/, `a native addon is loaded in ${file}`);
       assert.doesNotMatch(text, /from ['"][^'"]*stark|require\(['"][^'"]*stark/, `the application imports the research tree in ${file}`);
     }

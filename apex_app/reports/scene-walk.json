@@ -1,0 +1,55 @@
+{
+  "schema": "apex.scene-walk/1",
+  "startedAt": "2026-12-05T01:18:06.621Z",
+  "head": "unknown",
+  "runId": "local",
+  "viewports": [],
+  "gates": {},
+  "failures": [
+    "the scene walk could not run: NO BROWSER: no Chromium-family browser is installed on this host, so no real-browser check ran; tried: /home/user/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome, microsoft-edge, microsoft-edge-stable, google-chrome, google-chrome-stable, chromium, chromium-browser, /usr/bin/microsoft-edge, /usr/bin/microsoft-edge-stable, /usr/bin/google-chrome, /usr/bin/google-chrome-stable, /usr/bin/chromium, /usr/bin/chromium-browser, /snap/bin/chromium"
+  ],
+  "measurementsError": null,
+  "walkError": "NO BROWSER: no Chromium-family browser is installed on this host, so no real-browser check ran; tried: /home/user/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome, microsoft-edge, microsoft-edge-stable, google-chrome, google-chrome-stable, chromium, chromium-browser, /usr/bin/microsoft-edge, /usr/bin/microsoft-edge-stable, /usr/bin/google-chrome, /usr/bin/google-chrome-stable, /usr/bin/chromium, /usr/bin/chromium-browser, /snap/bin/chromium",
+  "measurementsChecks": [
+    {
+      "name": "the walk ran",
+      "ok": false,
+      "detail": "NO BROWSER: no Chromium-family browser is installed on this host, so no real-browser check ran; tried: /home/user/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome, microsoft-edge, microsoft-edge-stable, google-chrome, google-chrome-stable, chromium, chromium-browser, /usr/bin/microsoft-edge, /usr/bin/microsoft-edge-stable, /usr/bin/google-chrome, /usr/bin/google-chrome-stable, /usr/bin/chromium, /usr/bin/chromium-browser, /snap/bin/chromium"
+    },
+    {
+      "name": "no write error",
+      "ok": true,
+      "detail": "none"
+    },
+    {
+      "name": "the file has content",
+      "ok": false,
+      "detail": "0 bytes"
+    },
+    {
+      "name": "the file begins with the scene header",
+      "ok": false,
+      "detail": "(missing)"
+    },
+    {
+      "name": "the header names the head",
+      "ok": false,
+      "detail": "(missing)"
+    },
+    {
+      "name": "the header names the run",
+      "ok": false,
+      "detail": "(missing)"
+    },
+    {
+      "name": "every scene gate row is present",
+      "ok": true,
+      "detail": "all 14 present"
+    },
+    {
+      "name": "no scene gate reads \"not measured\"",
+      "ok": true,
+      "detail": "none"
+    }
+  ]
+}
