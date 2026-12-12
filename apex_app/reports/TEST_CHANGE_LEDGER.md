@@ -1817,3 +1817,22 @@ shape in this pass and are recorded rather than left to be diffed.
 
 **No test was deleted. No assertion was removed. No existing gate was weakened.** The scene gates, the T-46
 syntax gate, the deck and `/scene` are untouched.
+
+---
+
+### L-129 · T-41: the two counts assertions gained failure diagnostics, and neither condition moved
+
+| | |
+| --- | --- |
+| **File** | `apex_app/tests/e2e/t41-sandbox-test-and-evolution-bridge.spec.mjs` |
+| **Old (panel site, L301)** | ```expect(passedMatch, `the row must state the runner's counts: ${rowText.slice(0, 200)}`).toBeTruthy();``` |
+| **New (panel site, L301)** | ```expect(passedMatch, `the row must state the runner's counts: ${passedDiagnostic ? describeCountsRowLine(passedDiagnostic) : rowText.slice(0, 200)}`).toBeTruthy();``` |
+| **Old (bridge site, L458)** | ```expect(bridgedCounts, `the row states the runner's counts: ${bridgedRowText.slice(0, 200)}`).toBeTruthy();``` |
+| **New (bridge site, L458)** | ```expect(bridgedCounts, `the row states the runner's counts: ${bridgedDiagnostic ? describeCountsRowLine(bridgedDiagnostic) : bridgedRowText.slice(0, 200)}`).toBeTruthy();``` |
+| **Reason** | T-41 has failed twice at two different counts assertions, and both times CI delivered only a fragment: flake-hunt publishes `error.message[:300]`, and that message is mostly row text. The Playwright JSON/log that would explain it is an artifact this environment cannot download. So on failure the message now names **which source produced the "verified" badge** (`FROM-LEDGER` via the product's own ledger title, versus `PAGE-VERIFICATION`), whether the row's `sandbox test` meta line rendered, whether the row carries `[data-source-proposal]`, the matched counts string, and the row's first 100 characters. |
+| **Strength** | **equal.** The expression under `expect()` is byte-identical (`passedMatch` / `bridgedCounts`), the four count guards (`toBeGreaterThanOrEqual`, `toBe(0)`) are untouched, and nothing is skipped, retried or relaxed. Only the **message** computed when the assertion is about to fail changed. The diagnostic reads are taken *after* the regex has already failed, so a passing run performs one extra regex and no extra round trip. `describeCountsRow` swallows its own errors and degrades to `diagnostic-failed:…`, so a diagnostic can never mask the failure it was meant to explain. |
+
+**Supporting change (not a test):** the T-41 publish step in `.github/workflows/apex-app-tests.yml` emits the
+collected diagnostic as a short `t41-diagnostics:` part. It is evidence only, asserts nothing, and cannot fail
+a job. Verified: the workflow still parses, and `stage-a-scene-gates` / `stage-a-scene-collected` — the two
+suites that read this file — pass 169/169.

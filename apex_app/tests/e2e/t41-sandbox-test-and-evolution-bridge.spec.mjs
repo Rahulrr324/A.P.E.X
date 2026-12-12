@@ -70,6 +70,8 @@ const run = {
   scheduledRefusals: [],
   screenshots: 0,
   failures: [],
+  // T-41 DIAGNOSTICS: filled only when a counts assertion is about to fail. See describeCountsRow().
+  diagnostics: [],
   skip: null,
 };
 
@@ -85,6 +87,82 @@ function checkpoint(phase, detail = null) {
   run.phases = Array.isArray(run.phases) ? run.phases : [];
   run.phases.push({ phase, at: new Date().toISOString(), detail });
   writeSummary();
+}
+
+// T-41 DIAGNOSTICS (2026-12-12). TEST-ONLY: no product code, no assertion condition, no strictness changed.
+//
+// The counts assertions have now failed twice, at two DIFFERENT sites, and both times what reached CI was a
+// fragment: flake-hunt publishes error.message[:300], and that message was the row's own text. The Playwright
+// log and JSON that would explain it are an artifact this environment cannot download (the blob host is
+// unreachable), so the failure has to carry its own evidence in the first 300 characters.
+//
+// What is collected, and what each field separates:
+//
+//   verified-by=FROM-LEDGER   The badge says "verified" and carries the product's ledger title. The renderer
+//                             sets that title ONLY on the ledger-derived badge (assets.js:6414), where
+//                             `verification === null` - so a counts line cannot exist on that row at all.
+//                             This is explanation (1): a verified badge with no sandbox counts.
+//   verified-by=PAGE-VERIFICATION  The badge is backed by a page verification record. If the counts line is
+//                             still absent, the record lost its sandboxTestResult - which is what a lost
+//                             write on a bridged row would look like. This is explanation (2).
+//   counts=                   The matched "N passed, M failed" string, or none.
+//   sandbox-meta=             The row's own "sandbox test . exit N . P passed, F failed" line, if it rendered.
+//   proposal-attr=            Whether the row carries [data-source-proposal]; the bridged row does.
+//   row=                      The row's first 100 characters of rendered text, whitespace-collapsed.
+//
+// Nothing here runs on a passing assertion: the regex is tested first and the read only happens when it did
+// not match, so a green run costs one regex and no extra round trip.
+async function describeCountsRow(locator, candidateId) {
+  try {
+    const facts = await locator.evaluate((node) => {
+      const badge = node.querySelector('.badge');
+      const text = (node.innerText || '').replace(/\s+/g, ' ').trim();
+      const counts = /(\d+) passed, (\d+) failed/.exec(text);
+      const metas = Array.from(node.querySelectorAll('p.meta'))
+        .map((p) => (p.textContent || ''))
+        .filter((t) => /sandbox test/.test(t));
+      return {
+        badge: badge ? (badge.textContent || '').trim() : 'no-badge',
+        badgeClass: badge ? String(badge.className) : 'no-badge',
+        badgeTitle: badge ? (badge.getAttribute('title') || '') : '',
+        counts: counts ? counts[0] : 'none',
+        sandboxMeta: metas.length ? metas[0].replace(/\s+/g, ' ').trim() : 'none',
+        proposalAttr: node.querySelector('[data-source-proposal]') ? 'yes' : 'no',
+        text,
+      };
+    });
+    // The title is read, not inferred: the product writes it only on the ledger-derived badge, so it is a
+    // direct statement of WHICH source produced "verified" rather than a guess from the missing counts.
+    const fromLedger = facts.badgeTitle.indexOf('candidate ledger') >= 0;
+    return {
+      candidateId,
+      badge: facts.badge,
+      badgeClass: facts.badgeClass,
+      verifiedBy: fromLedger ? 'FROM-LEDGER' : (facts.badgeTitle ? 'title:' + facts.badgeTitle.slice(0, 40) : 'PAGE-VERIFICATION'),
+      counts: facts.counts,
+      sandboxMeta: facts.sandboxMeta,
+      proposalAttr: facts.proposalAttr,
+      rowText: facts.text,
+    };
+  } catch (error) {
+    // A diagnostic that throws must never replace the failure it was meant to explain.
+    return { candidateId, unavailable: String(error && error.message ? error.message : error).slice(0, 80) };
+  }
+}
+
+/** One line, front-loaded, so it survives flake-hunt's 300-character cut. */
+function describeCountsRowLine(diagnostic) {
+  if (!diagnostic) return 'diagnostic-unavailable';
+  if (diagnostic.unavailable) return 'diagnostic-failed:' + diagnostic.unavailable;
+  return [
+    'counts=' + diagnostic.counts,
+    'verified-by=' + diagnostic.verifiedBy,
+    'badge=' + diagnostic.badge,
+    'sandbox-meta=' + diagnostic.sandboxMeta.slice(0, 40),
+    'proposal-attr=' + diagnostic.proposalAttr,
+    'id=' + String(diagnostic.candidateId).slice(0, 24),
+    'row=' + diagnostic.rowText.slice(0, 100),
+  ].join(' ');
 }
 
 function acceptNextDialog(page, text) {
@@ -298,7 +376,11 @@ test('T-41: the governance boundary refuses, a failing sandbox test blocks the a
     // The pass count is the runner's own: two assertions, and the row says two.
     const rowText = await passing.candidate.innerText();
     const passedMatch = /(\d+) passed, (\d+) failed/.exec(rowText);
-    expect(passedMatch, `the row must state the runner's counts: ${rowText.slice(0, 200)}`).toBeTruthy();
+    // DIAGNOSTIC ONLY. The assertion below is unchanged in condition and strictness; when it is about to
+    // fail, the message now carries which source produced the badge and what the row actually said.
+    const passedDiagnostic = passedMatch ? null : await describeCountsRow(passing.candidate, passing.candidateId);
+    if (passedDiagnostic) { run.diagnostics.push({ site: 'panel-passing', ...passedDiagnostic }); writeSummary(); }
+    expect(passedMatch, `the row must state the runner's counts: ${passedDiagnostic ? describeCountsRowLine(passedDiagnostic) : rowText.slice(0, 200)}`).toBeTruthy();
     expect(Number(passedMatch[1])).toBeGreaterThanOrEqual(2);
     expect(Number(passedMatch[2])).toBe(0);
 
@@ -455,7 +537,10 @@ test('T-41: the governance boundary refuses, a failing sandbox test blocks the a
     await expect(bridgedCard.locator('.badge').first()).toHaveText('verified', { timeout: 30_000 });
     const bridgedRowText = await bridgedCard.innerText();
     const bridgedCounts = /(\d+) passed, (\d+) failed/.exec(bridgedRowText);
-    expect(bridgedCounts, `the row states the runner's counts: ${bridgedRowText.slice(0, 200)}`).toBeTruthy();
+    // DIAGNOSTIC ONLY, as at the panel site: same condition, same strictness, message carries the evidence.
+    const bridgedDiagnostic = bridgedCounts ? null : await describeCountsRow(bridgedCard, bridgedCandidateId);
+    if (bridgedDiagnostic) { run.diagnostics.push({ site: 'bridge', ...bridgedDiagnostic }); writeSummary(); }
+    expect(bridgedCounts, `the row states the runner's counts: ${bridgedDiagnostic ? describeCountsRowLine(bridgedDiagnostic) : bridgedRowText.slice(0, 200)}`).toBeTruthy();
     expect(Number(bridgedCounts[1])).toBeGreaterThanOrEqual(1);
     expect(Number(bridgedCounts[2])).toBe(0);
     checkpoint('bridge candidate verified in the workshop');

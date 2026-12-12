@@ -1032,6 +1032,18 @@ jobs:
                       return (f'[{phase}] {message}' if phase else message)
                   return str(failure)
               parts.append('failures: ' + ' ~ '.join(failure_text(failure)[:200] for failure in failures[:10]))
+          # T-41 DIAGNOSTICS (test-only). The counts assertions now carry their own evidence, and it has to
+          # reach the reader: flake-hunt publishes error messages truncated to 300 characters, so the fields
+          # are emitted here as a short, front-loaded line. Evidence only - it describes what the row
+          # rendered and asserts nothing.
+          diagnostics = list(run.get('diagnostics') or [])
+          if diagnostics:
+              def diag_text(entry):
+                  return ('[{site}] counts={counts} verified-by={by} badge={badge} sandbox-meta={meta} proposal-attr={attr} id={cid}').format(
+                      site=entry.get('site'), counts=entry.get('counts'), by=entry.get('verifiedBy'),
+                      badge=entry.get('badge'), meta=str(entry.get('sandboxMeta'))[:40],
+                      attr=entry.get('proposalAttr'), cid=str(entry.get('candidateId'))[:24])
+              parts.append('t41-diagnostics: ' + ' ~~ '.join(diag_text(entry) for entry in diagnostics[:2])[:600])
           message = ' | '.join(str(part) for part in parts).replace('%', '%25').replace('\r', '').replace('\n', ' ')
           print(f'::{level} title=t41-sandbox-test-and-evolution-bridge::{message[:20000]}')
           if failures:
