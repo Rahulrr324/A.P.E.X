@@ -100,3 +100,28 @@ no existing gate was edited.
   **owner design decision, not taken here**; the state tag's existing phone behaviour is unchanged.
 - `#scene-status` remains the dead badge it was; this pass did not revive or remove it.
 - **T-41 and T-39 remain OPEN** — untouched, no root-cause evidence produced or consumed.
+
+## 7. CI result — the four tests really ran in a browser
+
+Run **`48978754301`** at **`72e97a5`**: **success, 8 of 8 jobs** (Node.js test suite, all five flake-hunt
+attempts, Windows native adapters, flake table).
+
+```
+each attempt: 82 test(s), 0 failed, 0 skipped      (was 78 before this pass - +4, exact)
+t48-identity-states.spec.mjs -> 9 passed           (5 existing + 4 new)
+t49-desk.spec.mjs            -> 6 passed
+t41-sandbox-test-and-evolution-bridge.spec.mjs -> 1 passed
+flake table: 82 distinct test(s): 0 flaky, 0 always failing, 82 always passing
+```
+
+**`0 skipped` is the load-bearing part.** The four tests launch a real Edge/Chromium on the runner and drive
+the shipped page, so this is browser evidence and not the local DOM-stub result re-stated. The +4 delta
+confirms the new tests were collected, executed and passed.
+
+**What this proves:** on a real browser, with a real incident fixture and a real lockdown typed into the
+scene's own command line, `#scene-mode` reads **EDITH** while `#scene-persona-status` reads **ENGAGED**, in two
+distinct non-nested elements — and the three controls (plain, lockdown alone, incident alone) hold.
+
+**What this does NOT prove:** that the chip *looks* right. No screenshot review, no mockup comparison, no
+bloom/phone-layout judgement. `/scene` appearance stays **UNVERIFIED** and no owner-hardware latency claim is
+made. T-41 and T-39 remain **OPEN**.
