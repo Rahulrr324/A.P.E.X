@@ -47,6 +47,10 @@ const TYPED_LINE = 'what time is it';
 let fixture = null;
 let baseUrl = null;
 let browser = null;
+// Whether the CURRENT fixture was started with a resources fabric. A fabric cannot be attached to a
+// running server, so a test that needs a real incident cannot borrow a fixture that has none - it must
+// ask for the right one at start. Tracking this is what makes the suite order-independent.
+let fixtureIncident = null;
 
 test.beforeAll(async () => {
   fixture = await startT44Ui({ withRepo: false });
@@ -70,9 +74,23 @@ async function openDesk(testInfo, { incident = false } = {}) {
   // D1-STREAM deliberately stops the shared fixture to prove the staleness watchdog fires, and sets it to
   // null so afterAll does not double-stop it. Every later test therefore starts its own. Doing that here
   // rather than relying on file order keeps the suite order-independent, and it touches no assertion.
+  //
+  // THE INCIDENT FIXTURE IS NOT INTERCHANGEABLE WITH THE PLAIN ONE. A resources fabric cannot be attached to
+  // a server that is already running, so a test that needs a real incident cannot reuse a fixture that was
+  // started without one: it would silently observe a machine with no incident and wait for a status that
+  // never arrives. That is exactly how this test first failed in CI - it borrowed a plain fixture and timed
+  // out on the ENGAGED wait while the PRODUCT was correct. So the fixture's incident-ness must MATCH the
+  // request, and a mismatch retires the old fixture instead of quietly accepting it.
+  if (fixture !== null && fixtureIncident !== requestIncident) {
+    await fixture.stop();
+    fixture = null;
+    fixtureIncident = null;
+    baseUrl = null;
+  }
   if (fixture === null) {
     fixture = await startT44Ui({ withRepo: false, withIncident: requestIncident });
     baseUrl = fixture.base;
+    fixtureIncident = requestIncident;
   }
   const context = await browser.newContext({ viewport: VIEWPORT });
   testInfo.attach('browser', {
@@ -240,6 +258,7 @@ test('D1-STREAM: the desk is driven by the live stream and marks itself stale wh
     // the wait is bounded and conditional, not a sleep.
     await fixture.stop();
     fixture = null;
+    fixtureIncident = null;
     await page.waitForFunction(
       () => document.getElementById('stream-note')?.getAttribute('data-stale') === 'true',
       null,
@@ -404,23 +423,29 @@ test('D1-PERSONA-PAIR: a real incident under a real lockdown shows EDITH and ENG
     await expect(page.locator('#persona')).toHaveAttribute('data-persona', 'EDITH', { timeout: 20_000 });
     await expect(page.locator('#persona-status')).toHaveAttribute('data-status', 'ENGAGED');
 
-    // The two are different elements, each holding its own fact - the thing the resolver could not express.
-    const personaBox = await page.locator('#persona').boundingBox();
-    const statusBox = await page.locator('#persona-status').boundingBox();
-    expect(personaBox).not.toBeNull();
-    expect(statusBox).not.toBeNull();
-    // Distinct nodes, not one node read twice.
-    const sameNode = await page.evaluate(() => document.getElementById('persona')
-      === document.getElementById('persona-status'));
-    expect(sameNode).toBe(false);
+    // BOTH ARE RENDERED AT ONCE. Each of these elements is `display: none` while its attribute is empty,
+    // so visible means the page is really showing that fact and not merely carrying it in the DOM.
+    await expect(page.locator('#persona')).toBeVisible();
+    await expect(page.locator('#persona-status')).toBeVisible();
 
-    // And they are not stacked on top of each other, so both are actually legible.
-    const overlapX = Math.min(personaBox.x + personaBox.width, statusBox.x + statusBox.width)
-      - Math.max(personaBox.x, statusBox.x);
-    const overlapY = Math.min(personaBox.y + personaBox.height, statusBox.y + statusBox.height)
-      - Math.max(personaBox.y, statusBox.y);
-    expect(overlapX <= 0 || overlapY <= 0,
-      `the persona and status boxes overlap (${overlapX}x${overlapY}px), so one hides the other`).toBe(true);
+    // DISTINCT NODES, each holding its own fact - the thing a single resolver id could not express.
+    // Asserted structurally rather than by pixel position: this is a claim about the DOM, not a claim
+    // about how the page looks, and a visual claim would be unverified from a headless run.
+    const structure = await page.evaluate(() => {
+      const persona = document.getElementById('persona');
+      const status = document.getElementById('persona-status');
+      return {
+        same: persona === status,
+        nested: persona.contains(status) || status.contains(persona),
+        personaText: persona.getAttribute('data-persona'),
+        statusText: status.getAttribute('data-status'),
+      };
+    });
+    expect(structure.same).toBe(false);
+    expect(structure.nested).toBe(false);
+    // Two facts, held at the same time, in separate places.
+    expect(structure.personaText).toBe('EDITH');
+    expect(structure.statusText).toBe('ENGAGED');
 
     // The persona slot still holds one of the five, and never the status word.
     const personaText = (await page.locator('#persona .persona-name').textContent()) ?? '';

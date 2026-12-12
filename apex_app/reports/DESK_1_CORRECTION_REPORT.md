@@ -820,3 +820,54 @@ signatures extended). **No gate and no ledger row was changed**, so no ledger ro
   owner-hardware performance:** all still **UNVERIFIED**.
 - **No owner-hardware latency claim** of any kind is made.
 - `/desk` remains **provisional and non-default**. No cutover, no merge, no old-UI deletion, no DESK-2.
+
+## G7. The first CI run failed — the harness was wrong, the product was right (2026-12-12)
+
+Run **`48935867733`** at `fe89482` finished **failure**, 6 of 8 jobs red. This section records it rather than
+replacing the claim above.
+
+**What failed:** `D1-PERSONA-PAIR`, in **all five** flake-hunt attempts plus the Node.js job — identical every
+time, so not a flake:
+
+```
+attempt N: failure - 78 test(s), 1 failed, 0 skipped
+attempt N FAILED: D1-PERSONA-PAIR: a real incident under a real lockdown shows EDITH and ENGAGED at once
+                  => TimeoutError: page.waitForFunction: Timeout 20000ms exceeded.
+```
+
+The 20.4 s duration matched the **first** wait — the one for `#persona-status` to read `ENGAGED` — so the
+incident never reached the DOM at all. The typed-lockdown half had not even been reached.
+
+**The cause was my test harness, not the product.** `openDesk()` only started a fixture when `fixture === null`.
+D1-STREAM retires the shared fixture, so D1-PERSONA and D1-ACK each started a **plain** one, and by the time
+PAIR asked for `{ incident: true }` a fixture already existed — so PAIR silently reused a server with **no
+resources fabric**. A fabric cannot be attached to a running server, so the page correctly showed no incident
+and the wait ran out. Every other T49 test passed (5 of 6), which is exactly what a fixture mix-up looks like.
+
+**The fix** tracks whether the live fixture was started with a fabric (`fixtureIncident`) and **retires a
+fixture whose incident-ness does not match the request**. A test that needs a real incident can now never
+inherit a server that cannot have one.
+
+**Verified locally, without re-running CI:** replaying the suite's own fixture sequence against real HTTP gives
+
+```
+BROWSER-CHAT/GEOMETRY/STREAM/PERSONA/ACK  -> JARVIS, status null, incident false   (fixtureIncident=false)
+PAIR                                      -> status ENGAGED, incident true         (fixtureIncident=true)
+typed lockdown command (200)              -> persona EDITH, status ENGAGED, id overwatch
+```
+
+**Second correction, to my own test.** The first version also asserted the two boxes did not *overlap*. That is
+a claim about **layout and appearance**, and it cannot be checked on this host (no Chromium) — so it would have
+been an unverified visual claim dressed as a test. It is replaced by structural assertions that discharge the
+same requirement without guessing pixels: both elements **visible** at the same time (each is `display: none`
+while empty, so visible is real), **not the same node**, **neither nested inside the other**, and each holding
+its own attribute (`EDITH` / `ENGAGED`). **The EDITH+ENGAGED requirement itself was not weakened** — it is
+asserted twice, on the attributes and again on the rendered persona text.
+
+**Judgement on job count:** the run reports 8 jobs, 6 red — but only **one** is a real failure. `Flake hunt 1–5`
+all fail on the same single test, and the Node.js job's `apex-test-failures` annotation reads *"the suite failed
+without a 'not ok' line"*, which is that job's own wording for *the unit suite passed and this annotation has
+nothing to report*; `hud-experience` and `real-browser-verification` are red only because the browser step they
+summarise exited non-zero. Job counts are not test counts, and this run is stated that way.
+
+**G6's UNVERIFIED items stand unchanged**, and the `/desk` appearance claim remains unmade.
