@@ -871,3 +871,35 @@ nothing to report*; `hud-experience` and `real-browser-verification` are red onl
 summarise exited non-zero. Job counts are not test counts, and this run is stated that way.
 
 **G6's UNVERIFIED items stand unchanged**, and the `/desk` appearance claim remains unmade.
+
+## G8. Second CI run — green, with the browser test really executed (2026-12-12)
+
+Run **`48937559774`** at **`8a0cc6f`**: **success, 8 of 8 jobs**.
+
+| Job | Result |
+|---|---|
+| Node.js test suite | **success** |
+| Flake hunt (run 1 of 5) | **success** |
+| Flake hunt (run 2 of 5) | **success** |
+| Flake hunt (run 3 of 5) | **success** |
+| Flake hunt (run 4 of 5) | **success** |
+| Flake hunt (run 5 of 5) | **success** |
+| Windows native adapters | **success** |
+| Flake table | **success** |
+
+Each attempt: `78 test(s), 0 failed, 0 skipped`. **Not skipped** — the browser ran, so the new assertions
+were really executed.
+
+```
+t49-desk.spec.mjs -> 6 passed          (D1-PERSONA-PAIR among them)
+t41-sandbox-test-and-evolution-bridge.spec.mjs -> 1 passed
+flake table: 78 distinct test(s): 0 flaky, 0 always failing, 78 always passing
+```
+
+**What this proves:** on a real browser, against the shipped server, with a real incident fixture and a real
+typed lockdown command, `#persona` reads **EDITH** and `#persona-status` reads **ENGAGED** at the same time, in
+two distinct non-nested elements. That is the joint state the resolver previously could not express.
+
+**What this does NOT prove, and is not claimed:** that the page *looks* right. The test asserts structure and
+visibility, not appearance — no screenshot review, no mockup comparison, no bloom/phone-rail/toast judgement
+exists. `/desk` appearance stays **UNVERIFIED**, and no owner-hardware latency claim is made.
