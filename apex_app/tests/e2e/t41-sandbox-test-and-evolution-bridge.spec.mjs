@@ -70,7 +70,7 @@ const run = {
   scheduledRefusals: [],
   screenshots: 0,
   failures: [],
-  // T-41 DIAGNOSTICS: filled only when a counts assertion is about to fail. See describeCountsRow().
+  // T-41 DIAGNOSTICS: filled only when a counts assertion fails. See takeRowSnapshot().
   diagnostics: [],
   skip: null,
 };
@@ -89,79 +89,64 @@ function checkpoint(phase, detail = null) {
   writeSummary();
 }
 
-// T-41 DIAGNOSTICS (2026-12-12). TEST-ONLY: no product code, no assertion condition, no strictness changed.
+// T-41 DIAGNOSTICS (2026-12-12, second revision). TEST-ONLY: no product code, no assertion condition, no
+// strictness change.
 //
-// The counts assertions have now failed twice, at two DIFFERENT sites, and both times what reached CI was a
-// fragment: flake-hunt publishes error.message[:300], and that message was the row's own text. The Playwright
-// log and JSON that would explain it are an artifact this environment cannot download (the blob host is
-// unreachable), so the failure has to carry its own evidence in the first 300 characters.
+// REVISION 1 WAS WRONG ON ITS OWN TERMS, and the run that used it said so. It re-read the LIVE locator after
+// the assertion's own read had already failed, so the row was resolved a second time in a LATER DOM state.
+// When that later read showed "2 passed, 0 failed", it could not establish what the first read saw - the row
+// is rebuilt by renderCandidates() -> replaceChildren() on the page's own SSE refreshes, so a read taken
+// across a rebuild may describe a different element. Evidence has to come from the snapshot the assertion
+// actually judged.
 //
-// What is collected, and what each field separates:
+// So the read is now ONE evaluation returning the text AND the evidence from the same element resolve:
 //
-//   verified-by=FROM-LEDGER   The badge says "verified" and carries the product's ledger title. The renderer
-//                             sets that title ONLY on the ledger-derived badge (assets.js:6414), where
-//                             `verification === null` - so a counts line cannot exist on that row at all.
-//                             This is explanation (1): a verified badge with no sandbox counts.
-//   verified-by=PAGE-VERIFICATION  The badge is backed by a page verification record. If the counts line is
-//                             still absent, the record lost its sandboxTestResult - which is what a lost
-//                             write on a bridged row would look like. This is explanation (2).
-//   counts=                   The matched "N passed, M failed" string, or none.
-//   sandbox-meta=             The row's own "sandbox test . exit N . P passed, F failed" line, if it rendered.
-//   proposal-attr=            Whether the row carries [data-source-proposal]; the bridged row does.
-//   row=                      The row's first 100 characters of rendered text, whitespace-collapsed.
+//   takeRowSnapshot(row) -> { text, id, badge, badgeTitle, verifiedBy, counts, sandboxMeta, proposalAttr }
 //
-// Nothing here runs on a passing assertion: the regex is tested first and the read only happens when it did
-// not match, so a green run costs one regex and no extra round trip.
-async function describeCountsRow(locator, candidateId) {
-  try {
-    const facts = await locator.evaluate((node) => {
-      const badge = node.querySelector('.badge');
-      const text = (node.innerText || '').replace(/\s+/g, ' ').trim();
-      const counts = /(\d+) passed, (\d+) failed/.exec(text);
-      const metas = Array.from(node.querySelectorAll('p.meta'))
-        .map((p) => (p.textContent || ''))
-        .filter((t) => /sandbox test/.test(t));
-      return {
-        badge: badge ? (badge.textContent || '').trim() : 'no-badge',
-        badgeClass: badge ? String(badge.className) : 'no-badge',
-        badgeTitle: badge ? (badge.getAttribute('title') || '') : '',
-        counts: counts ? counts[0] : 'none',
-        sandboxMeta: metas.length ? metas[0].replace(/\s+/g, ' ').trim() : 'none',
-        proposalAttr: node.querySelector('[data-source-proposal]') ? 'yes' : 'no',
-        text,
-      };
-    });
-    // The title is read, not inferred: the product writes it only on the ledger-derived badge, so it is a
-    // direct statement of WHICH source produced "verified" rather than a guess from the missing counts.
-    const fromLedger = facts.badgeTitle.indexOf('candidate ledger') >= 0;
+// The regex and the diagnostic both consume `snapshot.text`. There is no second read on failure, on success,
+// or anywhere else - the diagnostic branch is pure formatting over data already captured.
+//
+// STRICTNESS IS PRESERVED DELIBERATELY. locator.innerText() resolves the FIRST match (markTargets: "first")
+// while locator.evaluate() waits with strict: true and THROWS when more than one element matches. Swapping
+// them naively would have introduced a strict-mode failure the original read never had. `.first()` appends
+// `>> nth=0`, which pins a single element, so this reproduces first-match semantics exactly and cannot throw
+// on multiple matches. No timeout is passed, so the default action timeout applies unchanged.
+async function takeRowSnapshot(row) {
+  return row.first().evaluate((node) => {
+    const text = node.innerText || '';
+    const badge = node.querySelector('.badge');
+    const title = badge ? (badge.getAttribute('title') || '') : '';
+    const counts = /(\d+) passed, (\d+) failed/.exec(text);
+    const metas = Array.from(node.querySelectorAll('p.meta')).map((p) => p.textContent || '');
+    // The product writes this title ONLY on the ledger-derived badge (assets.js:6414), where
+    // verification === null and therefore no counts line can exist. Reading the title is a direct
+    // statement of which source produced "verified", not an inference from a missing counts line.
+    const fromLedger = title.indexOf('candidate ledger') >= 0;
+    const idNode = node.querySelector('[data-candidate-id]');
     return {
-      candidateId,
-      badge: facts.badge,
-      badgeClass: facts.badgeClass,
-      verifiedBy: fromLedger ? 'FROM-LEDGER' : (facts.badgeTitle ? 'title:' + facts.badgeTitle.slice(0, 40) : 'PAGE-VERIFICATION'),
-      counts: facts.counts,
-      sandboxMeta: facts.sandboxMeta,
-      proposalAttr: facts.proposalAttr,
-      rowText: facts.text,
+      text,
+      id: idNode ? idNode.getAttribute('data-candidate-id') : null,
+      badge: badge ? (badge.textContent || '').trim() : 'no-badge',
+      badgeTitle: title,
+      verifiedBy: fromLedger ? 'FROM-LEDGER' : (title ? 'title:' + title.slice(0, 40) : 'PAGE-VERIFICATION'),
+      counts: counts ? counts[0] : 'none',
+      sandboxMeta: (metas.find((t) => /sandbox test/.test(t)) || 'none').replace(/\s+/g, ' ').trim(),
+      proposalAttr: node.querySelector('[data-source-proposal]') ? 'yes' : 'no',
     };
-  } catch (error) {
-    // A diagnostic that throws must never replace the failure it was meant to explain.
-    return { candidateId, unavailable: String(error && error.message ? error.message : error).slice(0, 80) };
-  }
+  });
 }
 
-/** One line, front-loaded, so it survives flake-hunt's 300-character cut. */
-function describeCountsRowLine(diagnostic) {
-  if (!diagnostic) return 'diagnostic-unavailable';
-  if (diagnostic.unavailable) return 'diagnostic-failed:' + diagnostic.unavailable;
+/** One line, front-loaded, so it survives flake-hunt's 300-character cut. Formatting only - no reads. */
+function describeSnapshotLine(snapshot) {
+  if (!snapshot) return 'diagnostic-unavailable';
   return [
-    'counts=' + diagnostic.counts,
-    'verified-by=' + diagnostic.verifiedBy,
-    'badge=' + diagnostic.badge,
-    'sandbox-meta=' + diagnostic.sandboxMeta.slice(0, 40),
-    'proposal-attr=' + diagnostic.proposalAttr,
-    'id=' + String(diagnostic.candidateId).slice(0, 24),
-    'row=' + diagnostic.rowText.slice(0, 100),
+    'counts=' + snapshot.counts,
+    'verified-by=' + snapshot.verifiedBy,
+    'badge=' + snapshot.badge,
+    'sandbox-meta=' + String(snapshot.sandboxMeta).slice(0, 40),
+    'proposal-attr=' + snapshot.proposalAttr,
+    'id=' + String(snapshot.id).slice(0, 24),
+    'chars=' + snapshot.text.length,
   ].join(' ');
 }
 
@@ -374,13 +359,20 @@ test('T-41: the governance boundary refuses, a failing sandbox test blocks the a
     await passing.candidate.locator('button', { hasText: 'Verify' }).click();
     await expect(passing.candidate.locator('.badge').first()).toHaveText('verified', { timeout: 30_000 });
     // The pass count is the runner's own: two assertions, and the row says two.
-    const rowText = await passing.candidate.innerText();
-    const passedMatch = /(\d+) passed, (\d+) failed/.exec(rowText);
-    // DIAGNOSTIC ONLY. The assertion below is unchanged in condition and strictness; when it is about to
-    // fail, the message now carries which source produced the badge and what the row actually said.
-    const passedDiagnostic = passedMatch ? null : await describeCountsRow(passing.candidate, passing.candidateId);
-    if (passedDiagnostic) { run.diagnostics.push({ site: 'panel-passing', ...passedDiagnostic }); writeSummary(); }
-    expect(passedMatch, `the row must state the runner's counts: ${passedDiagnostic ? describeCountsRowLine(passedDiagnostic) : rowText.slice(0, 200)}`).toBeTruthy();
+    //
+    // ONE EVALUATION, ONE DOM SNAPSHOT. The regex and the diagnostic both consume `snapshot.text`, taken
+    // from a single element resolve, so the evidence can never describe a different DOM state than the one
+    // the assertion judged. The previous version re-read the live locator after the assertion's read had
+    // already failed, which is why a later sighting of counts could not establish what the first read saw.
+    //
+    // `.first()` is load-bearing: innerText() resolves the FIRST match, while locator.evaluate() is
+    // `strict: true` and throws on multiple matches. `>> nth=0` reproduces the original first-match
+    // semantics exactly, so this cannot introduce a strict-mode violation that the old read never had.
+    // The default action timeout is unchanged.
+    const snapshot = await takeRowSnapshot(passing.candidate);
+    const passedMatch = /(\d+) passed, (\d+) failed/.exec(snapshot.text);
+    if (!passedMatch) { run.diagnostics.push({ site: 'panel-passing', ...snapshot }); writeSummary(); }
+    expect(passedMatch, `the row must state the runner's counts: ${passedMatch ? snapshot.text.slice(0, 200) : describeSnapshotLine(snapshot)}`).toBeTruthy();
     expect(Number(passedMatch[1])).toBeGreaterThanOrEqual(2);
     expect(Number(passedMatch[2])).toBe(0);
 
@@ -535,12 +527,11 @@ test('T-41: the governance boundary refuses, a failing sandbox test blocks the a
     // Verify in the Workshop: the sandbox runs the companion test that travelled with the proposal.
     await bridgedCard.locator('button', { hasText: 'Verify' }).click();
     await expect(bridgedCard.locator('.badge').first()).toHaveText('verified', { timeout: 30_000 });
-    const bridgedRowText = await bridgedCard.innerText();
-    const bridgedCounts = /(\d+) passed, (\d+) failed/.exec(bridgedRowText);
-    // DIAGNOSTIC ONLY, as at the panel site: same condition, same strictness, message carries the evidence.
-    const bridgedDiagnostic = bridgedCounts ? null : await describeCountsRow(bridgedCard, bridgedCandidateId);
-    if (bridgedDiagnostic) { run.diagnostics.push({ site: 'bridge', ...bridgedDiagnostic }); writeSummary(); }
-    expect(bridgedCounts, `the row states the runner's counts: ${bridgedDiagnostic ? describeCountsRowLine(bridgedDiagnostic) : bridgedRowText.slice(0, 200)}`).toBeTruthy();
+    // ONE EVALUATION, ONE DOM SNAPSHOT, as at the panel site.
+    const bridgedSnapshot = await takeRowSnapshot(bridgedCard);
+    const bridgedCounts = /(\d+) passed, (\d+) failed/.exec(bridgedSnapshot.text);
+    if (!bridgedCounts) { run.diagnostics.push({ site: 'bridge', ...bridgedSnapshot }); writeSummary(); }
+    expect(bridgedCounts, `the row states the runner's counts: ${bridgedCounts ? bridgedSnapshot.text.slice(0, 200) : describeSnapshotLine(bridgedSnapshot)}`).toBeTruthy();
     expect(Number(bridgedCounts[1])).toBeGreaterThanOrEqual(1);
     expect(Number(bridgedCounts[2])).toBe(0);
     checkpoint('bridge candidate verified in the workshop');

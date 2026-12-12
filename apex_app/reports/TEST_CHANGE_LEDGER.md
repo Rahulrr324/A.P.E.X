@@ -1822,15 +1822,25 @@ syntax gate, the deck and `/scene` are untouched.
 
 ### L-129 · T-41: the two counts assertions gained failure diagnostics, and neither condition moved
 
+**Revised 2026-12-12 (second revision).** The first version re-read the live locator AFTER the assertion's
+own read failed, so it reported a later DOM state and could not establish what the assertion saw. The run that
+used it proved the point: it published `counts=2 passed, 0 failed` for a row whose regex had just returned
+null. The read is now a single evaluation shared by the regex and the diagnostic.
+
 | | |
 | --- | --- |
 | **File** | `apex_app/tests/e2e/t41-sandbox-test-and-evolution-bridge.spec.mjs` |
-| **Old (panel site, L301)** | ```expect(passedMatch, `the row must state the runner's counts: ${rowText.slice(0, 200)}`).toBeTruthy();``` |
-| **New (panel site, L301)** | ```expect(passedMatch, `the row must state the runner's counts: ${passedDiagnostic ? describeCountsRowLine(passedDiagnostic) : rowText.slice(0, 200)}`).toBeTruthy();``` |
-| **Old (bridge site, L458)** | ```expect(bridgedCounts, `the row states the runner's counts: ${bridgedRowText.slice(0, 200)}`).toBeTruthy();``` |
-| **New (bridge site, L458)** | ```expect(bridgedCounts, `the row states the runner's counts: ${bridgedDiagnostic ? describeCountsRowLine(bridgedDiagnostic) : bridgedRowText.slice(0, 200)}`).toBeTruthy();``` |
-| **Reason** | T-41 has failed twice at two different counts assertions, and both times CI delivered only a fragment: flake-hunt publishes `error.message[:300]`, and that message is mostly row text. The Playwright JSON/log that would explain it is an artifact this environment cannot download. So on failure the message now names **which source produced the "verified" badge** (`FROM-LEDGER` via the product's own ledger title, versus `PAGE-VERIFICATION`), whether the row's `sandbox test` meta line rendered, whether the row carries `[data-source-proposal]`, the matched counts string, and the row's first 100 characters. |
-| **Strength** | **equal.** The expression under `expect()` is byte-identical (`passedMatch` / `bridgedCounts`), the four count guards (`toBeGreaterThanOrEqual`, `toBe(0)`) are untouched, and nothing is skipped, retried or relaxed. Only the **message** computed when the assertion is about to fail changed. The diagnostic reads are taken *after* the regex has already failed, so a passing run performs one extra regex and no extra round trip. `describeCountsRow` swallows its own errors and degrades to `diagnostic-failed:…`, so a diagnostic can never mask the failure it was meant to explain. |
+| **Old (panel site)** | ```const rowText = await passing.candidate.innerText();``` |
+| **New (panel site)** | ```const snapshot = await takeRowSnapshot(passing.candidate);``` |
+| **Old (bridge site)** | ```const bridgedRowText = await bridgedCard.innerText();``` |
+| **New (bridge site)** | ```const bridgedSnapshot = await takeRowSnapshot(bridgedCard);``` |
+| **Old (panel assertion)** | ```expect(passedMatch, `the row must state the runner's counts: ${rowText.slice(0, 200)}`).toBeTruthy();``` |
+| **New (panel assertion)** | ```expect(passedMatch, `the row must state the runner's counts: ${passedMatch ? snapshot.text.slice(0, 200) : describeSnapshotLine(snapshot)}`).toBeTruthy();``` |
+| **Old (bridge assertion)** | ```expect(bridgedCounts, `the row states the runner's counts: ${bridgedRowText.slice(0, 200)}`).toBeTruthy();``` |
+| **New (bridge assertion)** | ```expect(bridgedCounts, `the row states the runner's counts: ${bridgedCounts ? bridgedSnapshot.text.slice(0, 200) : describeSnapshotLine(bridgedSnapshot)}`).toBeTruthy();``` |
+| **Reason** | T-41 has failed at two different counts assertions, and CI delivers only `error.message[:300]`. Revision 1 answered with a second live read, which cannot describe the state the assertion judged. Revision 2 takes ONE evaluation per site returning the rendered text plus the evidence from the same element resolve: `text`, `id`, `badge`, `badgeTitle`, `verifiedBy`, `counts`, `sandboxMeta`, `proposalAttr`. `takeRowSnapshot` is called exactly once per site and the regex and diagnostic both consume `snapshot.text`, so no second read exists on the failure path or any other. |
+| **Strength** | **equal.** The expression under `expect()` is unchanged in both cases (`passedMatch` / `bridgedCounts`), computed from the same string the diagnostic describes; the four count guards are untouched (they do not appear in the diff at all); nothing is skipped, retried or relaxed. |
+| **Strictness note** | `locator.innerText()` resolves the FIRST match while `locator.evaluate()` waits with `strict: true` and throws on multiple matches. `.first()` appends `>> nth=0`, pinning a single element, so first-match semantics are reproduced and no new strict-mode failure can appear. **No timeout argument is passed** — the default action timeout applies, unchanged from before. |
 
 **Supporting change (not a test):** the T-41 publish step in `.github/workflows/apex-app-tests.yml` emits the
 collected diagnostic as a short `t41-diagnostics:` part. It is evidence only, asserts nothing, and cannot fail
