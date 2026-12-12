@@ -347,3 +347,198 @@ test('A4/item 4: a manual selection shows the PREVIEW tag, and a state cannot be
     await context.close();
   }
 });
+
+// ===============================================================================================
+// /scene CONSUMES THE SHARED PERSONA/STATUS RESULT (2026-12-12).
+//
+// The resolver returns two fields: `id` (who owns the persona slot) and `statusMode` (what is also
+// true). /desk consumed both from the start of this change; /scene did not, so during a lockdown WITH a
+// real critical incident the scene could show EDITH and had nowhere to say ENGAGED.
+//
+// The chip is a NEW, separate element (#scene-persona-status) rather than the existing
+// #scene-state-tag, because that tag is reserved to state-driven identities and its documented contract
+// is "no state, no claim" - and during a lockdown the identity is `overwatch`, a presentation posture
+// with stateDriven:false. Reusing it would have broken a gate to make a test pass.
+//
+// WHAT IS REAL HERE: the incident is the same injected ResourceFabric reading 98% memory that the
+// ENGAGED tests above use (the PRODUCT derives critical from the numbers); the lockdown is engaged by
+// TYPING THE COMMAND into the scene's own command line, so the ECP latch is really set. Nothing tells
+// the page it is in an incident, and nothing sets statusMode by hand.
+//
+// FOUR CASES ARE PROVEN, and the last two are the controls that make the first two mean anything:
+//   1. a plain machine          -> no ENGAGED anywhere, chip hidden (no status invented)
+//   2. lockdown ALONE           -> EDITH, and NO ENGAGED (a latch is not an incident)
+//   3. incident ALONE           -> ENGAGED, with the existing persona semantics UNCHANGED
+//   4. lockdown + incident      -> the lockdown identity PRESERVED, ENGAGED shown SEPARATELY
+// ===============================================================================================
+test.describe('/scene: the shared persona/status pair', () => {
+  test.describe.configure({ mode: 'serial' });
+
+  /** Start a page on a named fixture and wait for the scene to finish booting. */
+  async function openOn(f, base, testInfo) {
+    test.skip(!resolution.executable, noBrowserDiagnostic(resolution));
+    const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    const page = await context.newPage();
+    const url = new URL('/scene', base);
+    url.searchParams.set('token', f.token);
+    await page.goto(url.href, { waitUntil: 'load' });
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-boot') === 'done', null, { timeout: 20_000 });
+    return { context, page };
+  }
+
+  /** The chip and the persona slot, read straight from the live DOM. */
+  const readSlots = (page) => page.evaluate(() => ({
+    persona: (document.querySelector('#scene-mode')?.textContent ?? '').trim(),
+    identity: document.querySelector('#scene-mode')?.getAttribute('data-identity') ?? null,
+    statusText: (document.querySelector('#scene-persona-status')?.textContent ?? '').trim(),
+    statusAttr: document.querySelector('#scene-persona-status')?.getAttribute('data-status') ?? null,
+    statusHidden: document.querySelector('#scene-persona-status')?.hidden !== false,
+    // The reserved tag must stay reserved: it is only ever shown for a state-driven identity.
+    stateTagHidden: document.querySelector('#scene-state-tag')?.hidden !== false,
+  }));
+
+  /** Engage a REAL lockdown through the scene's own command line, not the API. */
+  async function typeLockdown(page) {
+    const input = page.locator('#scene-input');
+    await input.click();
+    await input.type('lockdown because the scene status test needs the latch', { delay: 5 });
+    await input.press('Enter');
+  }
+
+  test('with no incident and no lockdown, nothing claims ENGAGED', async ({}, testInfo) => {
+    // The control for every test below: without it, a build that showed ENGAGED always would pass.
+    const { context, page } = await openOn(fixture, baseUrl, testInfo);
+    try {
+      const resolved = await page.evaluate(async () => (await (await fetch('/scene/identity')).json()));
+      expect(resolved.signals.incident, 'the shared fixture must NOT be critical').toBe(false);
+      expect(resolved.statusMode, 'the resolver reports no second fact').toBeNull();
+
+      const slots = await readSlots(page);
+      expect(slots.statusText, 'no status means NO status word on screen').toBe('');
+      expect(slots.statusHidden, 'and the chip is hidden rather than blank-and-visible').toBe(true);
+      expect(slots.persona).not.toBe('ENGAGED');
+      expect(slots.stateTagHidden, 'no state, no tag - the reserved tag stays hidden').toBe(true);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a lockdown ALONE shows EDITH and does NOT invent ENGAGED', async ({}, testInfo) => {
+    // The distinction that matters: the latch is a presentation posture, not an incident. A page that
+    // showed ENGAGED here would be reporting a critical incident that does not exist.
+    const { context, page } = await openOn(fixture, baseUrl, testInfo);
+    try {
+      await typeLockdown(page);
+
+      await expect.poll(async () => (await readSlots(page)).identity, { timeout: 20_000 }).toBe('overwatch');
+      const slots = await readSlots(page);
+      expect(slots.persona, 'the lockdown posture owns the persona slot').toBe('EDITH');
+      expect(slots.statusText, 'a lockdown is NOT an incident: no ENGAGED').toBe('');
+      expect(slots.statusHidden, 'and the chip stays hidden').toBe(true);
+
+      const resolved = await page.evaluate(async () => (await (await fetch('/scene/identity')).json()));
+      expect(resolved.id).toBe('overwatch');
+      expect(resolved.statusMode, 'the resolver agrees: lockdown alone yields no status').toBeNull();
+      expect(resolved.signals.incident).toBe(false);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('an incident ALONE reports ENGAGED with the existing identity semantics unchanged', async ({}, testInfo) => {
+    // The incident fixture is its own server: an incident is a property of the MACHINE the page reads.
+    const f = await startT44Ui({ withRepo: true, withIncident: true });
+    try {
+      const { context, page } = await openOn(f, f.base, testInfo);
+      try {
+        await expect.poll(async () => (await readSlots(page)).statusAttr, { timeout: 20_000 }).toBe('ENGAGED');
+        const slots = await readSlots(page);
+
+        // THE EXISTING BEHAVIOUR IS UNCHANGED: with an incident alone the persona slot still reads the
+        // state-driven identity ENGAGED. This pass deliberately did NOT move it - the owner kept it.
+        expect(slots.persona, 'incident alone still puts ENGAGED in the persona slot').toBe('ENGAGED');
+        expect(slots.identity).toBe('engaged');
+
+        // And the separate chip agrees, in its own element.
+        expect(slots.statusText).toBe('ENGAGED');
+        expect(slots.statusHidden).toBe(false);
+
+        // The reserved state tag still does its own job for this state-driven identity.
+        expect(slots.stateTagHidden, 'ENGAGED is state-driven, so its tag still shows').toBe(false);
+
+        const resolved = await page.evaluate(async () => (await (await fetch('/scene/identity')).json()));
+        expect(resolved.id).toBe('engaged');
+        expect(resolved.statusMode).toBe('ENGAGED');
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await f.stop();
+    }
+  });
+
+  test('lockdown PLUS a real incident keeps the lockdown identity and shows ENGAGED separately', async ({}, testInfo) => {
+    // THE CASE THE WHOLE CHANGE EXISTS FOR. Before the resolver returned a second field, this state was
+    // unrepresentable: lockdown outranked the incident and returned a single id, so "EDITH and ENGAGED"
+    // could not be said at once by any surface.
+    const f = await startT44Ui({ withRepo: true, withIncident: true });
+    try {
+      const { context, page } = await openOn(f, f.base, testInfo);
+      try {
+        // The incident is real before anything else happens.
+        await expect.poll(async () => (await readSlots(page)).statusAttr, { timeout: 20_000 }).toBe('ENGAGED');
+
+        // Now a real lockdown, typed through the scene's own command line.
+        await typeLockdown(page);
+        await expect.poll(async () => (await readSlots(page)).identity, { timeout: 20_000 }).toBe('overwatch');
+
+        const slots = await readSlots(page);
+        // 1. THE LOCKDOWN IDENTITY IS PRESERVED, not replaced by ENGAGED.
+        expect(slots.persona, 'the lockdown posture keeps the persona slot').toBe('EDITH');
+        // 2. AND THE INCIDENT IS STILL REPORTED, in its own element.
+        expect(slots.statusText, 'the separate chip says ENGAGED').toBe('ENGAGED');
+        expect(slots.statusHidden).toBe(false);
+
+        // 3. SEPARATELY means separately: two distinct, non-nested nodes, each holding its own fact.
+        const structure = await page.evaluate(() => {
+          const persona = document.querySelector('#scene-mode');
+          const status = document.querySelector('#scene-persona-status');
+          return {
+            same: persona === status,
+            nested: persona.contains(status) || status.contains(persona),
+            personaText: (persona.textContent ?? '').trim(),
+            statusText: (status.textContent ?? '').trim(),
+          };
+        });
+        expect(structure.same, 'the status is not the persona node read twice').toBe(false);
+        expect(structure.nested, 'neither is inside the other').toBe(false);
+        expect(structure.personaText).toBe('EDITH');
+        expect(structure.statusText).toBe('ENGAGED');
+        // The persona slot never holds the status word.
+        expect(slots.persona).not.toBe('ENGAGED');
+
+        // 4. The reserved state tag is NOT what carries this - it belongs to state-driven identities.
+        expect(slots.stateTagHidden, 'the lockdown tag contract is untouched: no state, no claim').toBe(true);
+
+        // 5. The header still fits: a seventh badge must not push a 48px nowrap row out of its box.
+        const header = await page.evaluate(() => ({
+          height: document.querySelector('#scene-header')?.getBoundingClientRect().height ?? 0,
+          overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        }));
+        expect(header.height, 'the header stays 48px with the chip shown').toBeLessThanOrEqual(48.5);
+        expect(header.overflowX, 'and the chip introduces no horizontal overflow').toBeLessThanOrEqual(0);
+
+        // 6. The resolver's own account of this state, read from the product's route.
+        const resolved = await page.evaluate(async () => (await (await fetch('/scene/identity')).json()));
+        expect(resolved.id).toBe('overwatch');
+        expect(resolved.drivenBy).toBe('lockdown');
+        expect(resolved.statusMode).toBe('ENGAGED');
+        expect(resolved.signals.incident).toBe(true);
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await f.stop();
+    }
+  });
+});

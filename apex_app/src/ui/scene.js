@@ -569,6 +569,15 @@ const SCENE_PAGE_BASE = `<!doctype html>
   <span class="badge" id="owner-badge">owner</span>
   <span class="clock" id="scene-clock" role="status" aria-live="off">--:--:--</span>
   <span class="badge" id="scene-mode" data-identity="classic">JARVIS</span>
+  <!-- THE SEPARATE STATUS CHIP. A second fact rendered in its own element, never in the persona slot.
+       During a lockdown WITH a real critical incident the persona slot holds the lockdown posture (EDITH)
+       and this chip says ENGAGED beside it, because the machine is both in that posture and in a critical
+       state, and collapsing the two into one word loses one of them. The resolver reports this as
+       statusMode; a separate field so the single id keeps its meaning for every existing caller.
+       It is deliberately NOT #scene-state-tag: that tag is reserved to state-driven identities and its
+       documented contract is "no state, no claim", while a lockdown is a presentation posture, not a state.
+       Hidden with no attribute value, so no status means nothing is claimed on screen. -->
+  <span class="badge persona-status" id="scene-persona-status" data-status="" hidden></span>
   <!-- A4: the PREVIEW tag. It is present in the DOM from the start and hidden until a manual selection
        makes it true - a tag that is created on demand can be forgotten by the code path that needs it,
        and a manual selection that is not marked is an identity change the owner did not authorize. -->
@@ -1061,6 +1070,14 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
    header or push the command line down. It is bounded, truncated with an ellipsis, and carries the full
    text in the title attribute for a pointer. The colour follows the accent, so ULTRON reads cool and
    ENGAGED reads red without any per-state CSS. */
+/* THE SEPARATE STATUS CHIP. Critical-incident styling, because that is what it means, and it follows the
+   same header rules as the state tag: a nowrap row whose every other child is flex: 0 0 auto, so this one
+   must be able to YIELD. It is short by construction (one word), but a chip that cannot shrink is how the
+   48px header was broken twice before, so it shrinks for the same reason rather than by luck. */
+.persona-status { color: var(--red) !important; border-color: rgba(255, 90, 77, .55) !important;
+  flex: 0 1 auto; min-width: 0; max-width: 12ch;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 720px) { .persona-status { display: none; } }
 .state-tag { color: var(--accent) !important; border-color: currentColor !important;
   /* It must SHRINK, not just be capped. Every child of the header is flex: 0 0 auto (the header is a
      nowrap row and nothing in it may reflow), so a tag with only a max-width keeps its full intrinsic
@@ -2468,6 +2485,12 @@ export const SCENE_CLIENT = `'use strict';
           input.focus();
           // A dispatched line changes the machine, so re-read rather than waiting for the next poll.
           refresh();
+          // AND RE-READ THE IDENTITY. A lockdown typed here sets the ECP latch, which changes BOTH the
+          // identity and the separate status chip - and nothing else on this page would re-read them. The
+          // identity is not polled (B3 removed the 2s timer), so without this the page would keep showing
+          // the pre-command persona until a storage event, a tab switch or a reload. Found by driving the
+          // real command line, in the same way the same defect was found on /desk.
+          refreshIdentity();
         });
     });
     // Completing the typewriter on the second press is the same rule as the reduced-motion one: the
@@ -2536,8 +2559,10 @@ export const SCENE_CLIENT = `'use strict';
 
         // STAGE B1/B3: THE MODULES ARE FED BY THE STREAM, NOT BY THIS READ.
         //
-        // refresh() still runs - the state word, the progress arc and the identity all need it - but it
-        // no longer builds module markup. What it does now is project the parts of /api/state that the
+        // refresh() still runs - the state word and the progress arc need it - but it no longer builds
+        // module markup. (This comment used to claim the identity needed refresh() too; it never did.
+        // Identity is read by refreshIdentity(), which is why a command that changes it must call that
+        // explicitly - see the submit handler.) What it does now is project the parts of /api/state that the
         // STREAM DOES NOT CARRY into the same shape the telemetry frames use, and hand that to the same
         // applyReading() the stream calls. One code path, so a module cannot render differently
         // depending on which of the two woke it up.
@@ -2860,6 +2885,7 @@ export const SCENE_CLIENT = `'use strict';
   var previewTag = document.getElementById('scene-preview-tag');
   var stateTag = document.getElementById('scene-state-tag');
   var modeEl = document.getElementById('scene-mode');
+  var personaStatusEl = document.getElementById('scene-persona-status');
 
   // A4: STORED-MODE MIGRATION.
   // The deck that this scene replaces stored its mode under 'apex.mode'. That value was a presentation
@@ -2909,6 +2935,16 @@ export const SCENE_CLIENT = `'use strict';
       modeEl.setAttribute('data-identity', entry.id);
     }
     if (previewTag) previewTag.hidden = resolved.preview !== true;
+    // THE SEPARATE STATUS. statusMode is the resolver's SECOND field, rendered in its own element so a
+    // lockdown posture (in the persona slot) and a real critical incident (here) can be true at once.
+    // Text and attribute both come from the resolver; nothing on this page invents a status, and an empty
+    // value hides the chip so no status means no claim.
+    var statusMode = typeof resolved.statusMode === 'string' ? resolved.statusMode : '';
+    if (personaStatusEl) {
+      personaStatusEl.textContent = statusMode;
+      personaStatusEl.setAttribute('data-status', statusMode);
+      personaStatusEl.hidden = statusMode === '';
+    }
     // STAGE A RESIDUAL (item 1): a state-driven identity shows WHAT limits it.
     //
     // ULTRON and ENGAGED take the screen away from the owner without asking, so the reason has to be on
@@ -2956,6 +2992,11 @@ export const SCENE_CLIENT = `'use strict';
       accent: accent,
       preview: resolved.preview === true,
       locked: resolved.locked === true,
+      // Published beside id, not folded into it: id stays the single persona decision that every
+      // existing caller reads, and this is the second fact those callers must not have to parse out.
+      // null rather than an empty string, so this field speaks the resolver's own vocabulary and a
+      // caller can test it exactly the way it tests the resolver's.
+      statusMode: statusMode === '' ? null : statusMode,
     };
   }
   window.__apexScene.applyIdentity = applyIdentity;
