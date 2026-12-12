@@ -600,6 +600,22 @@ The flake-hunt matrix is a **browser** matrix; it does not run the Node suite, a
 the job that carries the T-41 browser step. **A green flake-hunt matrix does not cancel a failure in another
 job**, and the latest CI on this branch is **red**.
 
+## F1a. CI on the final review commit — RUN AND GREEN, and still not a root-cause analysis
+
+| Run | Commit | Conclusion | Detail |
+|---|---|---|---|
+| **`48915397140`** | **`b921074`** (final code) | **success — 8/8 jobs** | `t41-sandbox-…spec.mjs -> 1 passed`, `t49-desk.spec.mjs -> 5 passed`, flake table **77 distinct: 0 flaky, 0 always failing, 77 always passing** |
+
+All eight jobs green, including **Node.js test suite** — the job that carries the real-browser step and therefore
+the T-41 assertion that failed on `48839534611`. Both new desk browser tests (`D1-PERSONA`, `D1-ACK`) ran and
+passed in a real Chromium, which is the first execution of either.
+
+**This does not close T-41.** It passed here, passed on `48837127541`, and failed once on `48839534611` with no
+code difference between those two commits. That is a flake observed three times in one direction and once in the
+other; **the cause is still not established** and the assertion is still not touched. Under **L-117** a flake is
+not closed by non-recurrence, and a green run is not a root-cause analysis. T-39 is likewise still **OPEN** and
+was not examined.
+
 ## F2. Superseded literal colours removed from active CSS
 
 The token declarations were correct but **three active rules still hardcoded DESK-0's reds and ambers**. That
