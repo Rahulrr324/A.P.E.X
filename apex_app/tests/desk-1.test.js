@@ -24,7 +24,7 @@ import { createApp } from '../src/app.js';
 import { ModelGateway, NoBackend } from '../src/model/gateway.js';
 import { createUiServer } from '../src/ui/server.js';
 import {
-  DESK_SCHEMA, DESK_STATES, DOCK_STATES, EPISTEMIC, DESK_PERSONAS,
+  DESK_SCHEMA, DESK_STATES, DOCK_STATES, EPISTEMIC, DESK_PERSONAS, DESK_PERSONA_NAMES, DESK_STATUS_MODES,
   classifyReceipt, receiptLabel, readLatch, coreState, caption, personaLine,
   DESK_PAGE, DESK_CLIENT, DESK_CSS,
 } from '../src/ui/desk.js';
@@ -613,6 +613,11 @@ describe('DESK-1 review - the persona surface reads a real signal and invents no
     for (const id of Object.keys(DESK_PERSONAS)) {
       assert.ok(IDENTITIES.some((entry) => entry.id === id), `${id} is not an identity the resolver can return`);
     }
+    // EXACTLY FIVE, in the owner's order. A sixth name appearing here is the failure this pins.
+    assert.deepEqual([...DESK_PERSONA_NAMES], ['JARVIS', 'FRIDAY', 'EDITH', 'ULTRON', 'VISION']);
+    assert.deepEqual(Object.values(DESK_PERSONAS).sort(), [...DESK_PERSONA_NAMES].sort());
+    assert.equal(JSON.stringify(DESK_PERSONAS).includes('HER'), false, 'HER is mapped as a sixth persona');
+    assert.equal(Object.hasOwn(DESK_PERSONAS, 'engaged'), false, 'ENGAGED is in the persona map');
   });
 
   it('REFUSES to guess when the resolver could not answer', () => {
@@ -626,8 +631,9 @@ describe('DESK-1 review - the persona surface reads a real signal and invents no
   });
 
   it('passes PREVIEW through and never sets it itself', () => {
-    // A manual selection is the ONLY thing that produces preview:true, and the resolver decides it.
-    assert.equal(personaLine({ id: 'quiet', preview: true }).preview, true);
+    // A manual selection is the ONLY thing that produces preview:true, and the resolver decides it. `quiet`
+    // is no longer a persona, so the preview case is exercised on a mapped id.
+    assert.equal(personaLine({ id: 'classic', preview: true }).preview, true);
     assert.equal(personaLine({ id: 'classic', preview: false }).preview, false);
     // ULTRON and ENGAGED are states, so they can never be preview.
     assert.equal(personaLine({ id: 'ultron', preview: false, locked: true }).preview, false);
@@ -681,6 +687,78 @@ describe('DESK-1 review - the persona surface reads a real signal and invents no
       assert.equal(view.body.signals.lockdown, true, 'the latch was not read from the ECP');
       assert.equal(view.body.preview, false);
     });
+  });
+});
+
+describe('DESK-1 final - persona and status mode are separate', () => {
+  it('PS-SEP: quiet yields NO persona rather than a sixth name', () => {
+    const line = personaLine({ id: 'quiet', preview: false });
+    assert.equal(line.persona, null, 'the quiet mode produced a persona name');
+    assert.equal(line.status, null);
+    // The absence must be legible, not silent.
+    assert.match(String(line.unavailable), /no persona is defined for identity id: quiet/);
+    // And it must not quietly borrow a real name to fill the slot.
+    for (const name of DESK_PERSONA_NAMES) {
+      assert.notEqual(line.persona, name);
+    }
+  });
+
+  it('PS-STATUS: engaged is a status, never a persona', () => {
+    const line = personaLine({ id: 'engaged', locked: true });
+    assert.equal(line.persona, null, 'ENGAGED occupied the persona slot');
+    assert.equal(line.status, 'ENGAGED');
+    assert.equal(line.preview, false, 'a state-driven status must never be a preview');
+  });
+
+  it('PS-DISJOINT: the persona and status id sets cannot overlap', () => {
+    const personas = Object.keys(DESK_PERSONAS);
+    const statuses = Object.keys(DESK_STATUS_MODES);
+    for (const id of statuses) {
+      assert.equal(personas.includes(id), false, `${id} is both a persona and a status`);
+    }
+    assert.equal(statuses.includes('quiet'), false, 'quiet is neither a persona nor a status');
+  });
+
+  it('PS-EDITH: under lockdown the persona stays and the status is separate', () => {
+    // The resolver reports `overwatch` for lockdown, which IS EDITH. Both facts must survive.
+    const line = personaLine({ id: 'overwatch', locked: true, drivenBy: 'lockdown' });
+    assert.equal(line.persona, 'EDITH');
+    assert.equal(line.status, null, 'lockdown must not also invent a status string');
+    assert.equal(line.locked, true);
+  });
+
+  it('PS-ULTRON: only a real routine maps to ULTRON', async () => {
+    await withServer(async ({ app, get }) => {
+      const before = await get('/api/desk/persona');
+      assert.notEqual(before.body.persona, 'ULTRON');
+
+      const realList = app.standingOrders.list.bind(app.standingOrders);
+      app.standingOrders.list = () => {
+        const view = realList();
+        return { ...view, orders: [{ id: 'so_final', title: 'a real routine', enabled: true, runnable: true, runCount: 2 }] };
+      };
+      const after = await get('/api/desk/persona');
+      assert.equal(after.body.persona, 'ULTRON');
+      assert.equal(after.body.preview, false);
+    });
+  });
+
+  it('PS-CSS: no superseded literal colour survives in active CSS', () => {
+    // Strip CSS comments first: the provenance note legitimately names the old hexes, and a check that could
+    // not tell a comment from a rule would force the comment to be deleted, which is the opposite of honest.
+    const css = DESK_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+    const legacy = [
+      /#FF5B4A/i, /#FFB347/i, /#FFD8D3/i, /#FFE0B0/i,
+      /rgba\(\s*255\s*,\s*91\s*,\s*74/, /rgba\(\s*255\s*,\s*179\s*,\s*71/,
+    ];
+    for (const pattern of legacy) {
+      const hit = pattern.exec(css);
+      assert.equal(hit, null, `active CSS still hardcodes a superseded colour: ${hit && hit[0]}`);
+    }
+    // And the rules that used to hardcode them now use the owner's variables.
+    assert.match(css, /latch-pill\[data-latch="latched"\][^}]*var\(--critical-rgb\)/);
+    assert.match(css, /latch-pill\[data-latch="unknown"\][^}]*var\(--warn-rgb\)/);
+    assert.match(css, /data-state="LOCKDOWN"\][^}]*var\(--critical-rgb\)/);
   });
 });
 

@@ -194,6 +194,7 @@ export const DESK_PAGE = `<!doctype html>
     </div>
     <div class="wordmark">APEX</div>
     <div class="persona" id="persona" data-persona="" data-preview="false"></div>
+    <div class="persona-status" id="persona-status" data-status=""></div>
     <div class="topright">
       <span class="latch-pill" id="latch-pill" data-latch="unknown" role="status" aria-live="polite">
         <span class="dot" aria-hidden="true"></span><span id="latch-text">Latch unavailable</span>
@@ -368,6 +369,15 @@ html, body {
   border: 1px solid rgba(var(--warn-rgb), 0.55); color: var(--warn); border-radius: var(--radius);
 }
 .persona-tag[data-hidden="true"] { display: none; }
+
+/* The status mode, distinct from the persona. Critical-incident styling, because that is what it means. */
+.persona-status {
+  position: absolute; top: 5.19vh; left: 50%; transform: translateX(-50%); z-index: 6;
+  font-size: clamp(6.5px, 0.85vh, 9px); letter-spacing: 0.26em; text-transform: uppercase;
+  color: var(--critical); border: 1px solid rgba(var(--critical-rgb), 0.55);
+  border-radius: var(--radius); padding: 1px 6px; white-space: nowrap;
+}
+.persona-status[data-status=""] { display: none; }
 .topright { display: flex; align-items: center; justify-content: flex-end; gap: 0.7vw; }
 
 .latch-pill {
@@ -380,9 +390,9 @@ html, body {
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); flex: none; }
 .latch-pill[data-latch="clear"] .dot { background: var(--ok); }
 .latch-pill[data-latch="clear"] { color: var(--text); }
-.latch-pill[data-latch="latched"] { border-color: rgba(255,91,74,0.55); background: rgba(255,91,74,0.10); color: #FFD8D3; }
+.latch-pill[data-latch="latched"] { border-color: rgba(var(--critical-rgb), 0.55); background: rgba(var(--critical-rgb), 0.10); color: var(--text); }
 .latch-pill[data-latch="latched"] .dot { background: var(--critical); }
-.latch-pill[data-latch="unknown"] { border-color: rgba(255,179,71,0.55); background: rgba(255,179,71,0.10); color: #FFE0B0; }
+.latch-pill[data-latch="unknown"] { border-color: rgba(var(--warn-rgb), 0.55); background: rgba(var(--warn-rgb), 0.10); color: var(--text); }
 .latch-pill[data-latch="unknown"] .dot { background: var(--warn); }
 
 .provisional-badge {
@@ -509,7 +519,7 @@ html, body {
 .dock-input { flex: 1; min-width: 0; background: rgba(8,16,26,0.9); border: 1px solid rgba(var(--accent-rgb),0.2); border-radius: var(--radius); padding: 0.5vh 0.6vw; font-family: inherit; font-size: clamp(9px, 1.05vh, 11.5px); color: var(--text); outline: none; }
 
 /* --------------------------------------------------------------- states */
-.desk[data-state="LOCKDOWN"]::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 9; box-shadow: inset 0 0 0 1px rgba(255,91,74,0.55), inset 0 0 90px rgba(255,91,74,0.12); }
+.desk[data-state="LOCKDOWN"]::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 9; box-shadow: inset 0 0 0 1px rgba(var(--critical-rgb), 0.55), inset 0 0 90px rgba(var(--critical-rgb), 0.12); }
 .desk[data-state="DEGRADED"] #core-canvas { filter: saturate(0.6); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -842,29 +852,36 @@ export const DESK_CLIENT = `'use strict';
     while (holder.firstChild) holder.removeChild(holder.firstChild);
     var line = view && typeof view === 'object' ? view : null;
     var name = line && typeof line.persona === 'string' ? line.persona : '';
-    if (name === '') {
-      // No persona is a real answer. The element collapses rather than inventing a default - a page that
-      // showed JARVIS whenever it could not read the engine would be reporting a trait nothing provided.
-      holder.setAttribute('data-persona', '');
-      holder.setAttribute('data-preview', 'false');
-      if (line && line.unavailable) holder.setAttribute('title', String(line.unavailable));
-      return;
-    }
-    var text = document.createElement('span');
-    text.className = 'persona-name';
-    text.textContent = name;
-    holder.appendChild(text);
-    var preview = line.preview === true;
+    var status = line && typeof line.status === 'string' ? line.status : '';
+    var preview = line ? line.preview === true : false;
+
+    // THE PERSONA SLOT HOLDS A PERSONA OR NOTHING. A status mode never goes here - it is rendered as a
+    // separate element below - so the five allowed names are the only strings that can occupy this slot.
     holder.setAttribute('data-persona', name);
     holder.setAttribute('data-preview', preview ? 'true' : 'false');
-    var tag = document.createElement('span');
-    tag.className = 'persona-tag';
-    tag.setAttribute('data-hidden', preview ? 'false' : 'true');
-    tag.textContent = 'PREVIEW';
-    // The tag is only ever a label. It carries no capability and the server's payload says authorizesExecution
-    // is false; this is presentation of a presentation choice.
-    holder.appendChild(tag);
-    if (line.reason) holder.setAttribute('title', String(line.reason));
+    if (name !== '') {
+      var text = document.createElement('span');
+      text.className = 'persona-name';
+      text.textContent = name;
+      holder.appendChild(text);
+      var tag = document.createElement('span');
+      tag.className = 'persona-tag';
+      tag.setAttribute('data-hidden', preview ? 'false' : 'true');
+      tag.textContent = 'PREVIEW';
+      // The tag is only ever a label. It carries no capability, and the server's payload says
+      // authorizesExecution is false: this is the presentation of a presentation choice.
+      holder.appendChild(tag);
+    }
+    if (line && line.reason) holder.setAttribute('title', String(line.reason));
+    else if (line && line.unavailable) holder.setAttribute('title', String(line.unavailable));
+
+    // THE STATUS SLOT, SEPARATE. ENGAGED appears here while a real incident is present and does not displace
+    // the persona: under lockdown the desk shows EDITH *and* ENGAGED, because the machine is both in the
+    // EDITH posture and in a critical state, and collapsing two facts into one word loses one of them.
+    var statusHolder = el('persona-status');
+    if (!statusHolder) return;
+    statusHolder.textContent = status;
+    statusHolder.setAttribute('data-status', status);
   }
 
   function refreshPersona() {
@@ -1130,10 +1147,31 @@ export const DESK_PERSONAS = Object.freeze({
   tactical: 'FRIDAY',
   overwatch: 'EDITH',
   synthesis: 'VISION',
-  quiet: 'HER',
   ultron: 'ULTRON',
-  engaged: 'ENGAGED',
 });
+
+/**
+ * THE FIVE ALLOWED PERSONA NAMES, IN THE OWNER'S ORDER.
+ *
+ * Exactly five. Two of the resolver's outputs are deliberately NOT personas:
+ *
+ *   quiet   -> the resolver's default presentation. There is no owner-approved name for it, so the desk
+ *              shows NO PERSONA. It does not invent "HER" and it does not borrow JARVIS to fill the gap: a
+ *              persona name is a claim about a runtime trait, and a default would be a fabricated one. A
+ *              neutral replacement word would have been an invention too, so the line collapses.
+ *
+ *   engaged -> a STATUS MODE ("a critical incident is in progress"), surfaced separately in `status` while
+ *              a real incident is present. It never occupies the persona slot. Under lockdown the resolver
+ *              reports `overwatch`, which IS EDITH, so the desk shows EDITH *and* the status beside it.
+ */
+export const DESK_PERSONA_NAMES = Object.freeze(['JARVIS', 'FRIDAY', 'EDITH', 'ULTRON', 'VISION']);
+
+/**
+ * Identity ids that are STATUS MODES rather than personas.
+ *
+ * Exported so a test can assert the two sets are disjoint and that the persona set is exactly the five.
+ */
+export const DESK_STATUS_MODES = Object.freeze({ engaged: 'ENGAGED' });
 
 /**
  * The persona line for the desk.
@@ -1146,27 +1184,41 @@ export const DESK_PERSONAS = Object.freeze({
  * the client does that, and a test asserts the pairing.
  */
 export function personaLine(identity) {
+  const none = (extra) => ({ persona: null, id: null, preview: false, reason: null, status: null, ...extra });
   if (identity === null || typeof identity !== 'object' || Array.isArray(identity)) {
-    return { persona: null, id: null, preview: false, reason: null, unavailable: 'identity unavailable' };
+    return none({ unavailable: 'identity unavailable' });
   }
   if (identity.unavailable === true) {
-    return { persona: null, id: null, preview: false, reason: null,
-      unavailable: typeof identity.error === 'string' ? identity.error : 'identity unavailable' };
+    return none({ unavailable: typeof identity.error === 'string' ? identity.error : 'identity unavailable' });
   }
   const id = typeof identity.id === 'string' ? identity.id : null;
+  const reason = typeof identity.reason === 'string' ? identity.reason : null;
+
+  // A STATUS MODE carries no persona. It is reported beside the persona slot, never inside it.
+  if (id !== null && Object.hasOwn(DESK_STATUS_MODES, id)) {
+    return {
+      persona: null, id, preview: false, reason,
+      status: DESK_STATUS_MODES[id],
+      locked: identity.locked === true,
+      drivenBy: typeof identity.drivenBy === 'string' ? identity.drivenBy : null,
+    };
+  }
+
   const persona = id !== null && Object.hasOwn(DESK_PERSONAS, id) ? DESK_PERSONAS[id] : null;
   if (persona === null) {
-    // An id the desk does not recognise is NOT mapped to a default. Saying nothing is correct; guessing a
-    // persona from an unknown id would put a name on screen that no signal produced.
-    return { persona: null, id, preview: false, reason: identity.reason ?? null,
-      unavailable: `unrecognised identity id: ${String(id)}` };
+    // `quiet` lands here, and so does any id the desk does not know. Refusing to name an identity is always
+    // available; guessing one never is.
+    return none({ id, reason, unavailable: id === null
+      ? 'no identity was resolved'
+      : `no persona is defined for identity id: ${id}` });
   }
   return {
     persona,
     id,
     // The resolver's own tag. A manual selection is ALWAYS preview, and preview is never an authorization.
     preview: identity.preview === true,
-    reason: typeof identity.reason === 'string' ? identity.reason : null,
+    reason,
+    status: null,
     locked: identity.locked === true,
     drivenBy: typeof identity.drivenBy === 'string' ? identity.drivenBy : null,
   };

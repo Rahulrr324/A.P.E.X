@@ -558,3 +558,136 @@ latch-read defect (out of scope, not copied).
   on the owner's machine
 
 `/desk` remains **provisional and non-default**. No cutover, no merge, no old-UI deletion, no DESK-2.
+
+---
+
+# FINAL REVIEW PASS — 2026-12-11 (second entry, same day)
+
+> Additive. Everything above is preserved. Where this section contradicts an earlier one, this section is later.
+
+## F1. CI status — the remote head is NOT green, and I am not calling it green
+
+| Run | Commit | Conclusion | Detail |
+|---|---|---|---|
+| `48837127541` | **`ceef7a2`** (code) | **success — 8/8** | flake table 75 distinct, 0 flaky; `t49-desk` 3 passed |
+| **`48839534611`** | **`9e7711d`** (report-only) | **FAILURE** | **Node.js test suite** job: `Real-browser verification` failed on **T-41**; the other 7 jobs passed |
+
+**What failed, precisely.** In `tests/e2e/t41-sandbox-test-and-evolution-bridge.spec.mjs:458`, the row-count
+assertion returned `null`:
+
+```
+expect(bridgedCounts, `the row states the runner's counts: …`).toBeTruthy();
+```
+
+The bridged candidate row rendered as `… verified Verify Promote Inspect Diff Apply to Workspace …` but the
+regex `/(\d+) passed, (\d+) failed/` found no counts in that text. The run reports **1 failed, 74 passed**, and
+`t49-desk.spec.mjs -> 3 passed` — so the desk suite was green in the same run that failed on T-41.
+
+**Why this is a flake signal and not a desk regression.** `9e7711d` is a **report-only** commit: between
+`ceef7a2` and `9e7711d` the only changed file is this report, with no change to `src/`, `tests/`, or the spec.
+T-41 **passed** (`1 passed`) on `48837127541` at `ceef7a2` and **failed** on `48839534611` at `9e7711d`. Same
+test, same code path, opposite outcomes, no code difference between the commits.
+
+**T-41 stays OPEN.** I have **not** weakened or rewritten its assertion, and I am **not** claiming a root cause.
+The annotation shows the symptom and not the cause: it does not explain why the counts were absent from a row
+whose badge already read `verified`. A candidate explanation exists — the counts render after verification
+settles, and line 457 checks the badge while line 458 reads the row text in the same moment — but that is a
+**hypothesis I did not test**, and under **L-117** a flake is not closed by non-recurrence or by a plausible
+story. T-39 likewise remains **OPEN** and was not touched.
+
+**Correction to the earlier section:** "the owner's five flake hunts passed" is not "the branch is green".
+The flake-hunt matrix is a **browser** matrix; it does not run the Node suite, and the Node suite job is exactly
+the job that carries the T-41 browser step. **A green flake-hunt matrix does not cancel a failure in another
+job**, and the latest CI on this branch is **red**.
+
+## F2. Superseded literal colours removed from active CSS
+
+The token declarations were correct but **three active rules still hardcoded DESK-0's reds and ambers**. That
+made the earlier §R1 claim ("palette corrected") true of the variables and **false of the rendering**.
+
+| Rule | Was | Now |
+|---|---|---|
+| `.latch-pill[data-latch="latched"]` | `rgba(255,91,74,0.55)` / `0.10` / `#FFD8D3` | `rgba(var(--critical-rgb), …)` / `var(--text)` |
+| `.latch-pill[data-latch="unknown"]` | `rgba(255,179,71,0.55)` / `0.10` / `#FFE0B0` | `rgba(var(--warn-rgb), …)` / `var(--text)` |
+| `.desk[data-state="LOCKDOWN"]::after` | `rgba(255,91,74,0.55)` / `0.12` | `rgba(var(--critical-rgb), …)` |
+
+Active CSS now contains **0** superseded literals and **18** `var(--critical…)`/`var(--warn…)` uses. The
+provenance comment that names the old hexes is retained deliberately — it is the record of the change, not a
+usage — so the check **strips CSS comments first** rather than forcing the history to be deleted.
+
+**The palette itself was not altered to satisfy the test**, and **no visual pass happened**.
+
+**Test:** `PS-CSS: no superseded literal colour survives in active CSS` in `tests/desk-1.test.js`.
+
+## F3. The five personas are distinct from status modes
+
+`DESK_PERSONAS` previously contained `quiet -> HER` and `engaged -> ENGAGED`. Both were wrong: HER was an
+invented sixth name, and ENGAGED is a **status**, not an identity.
+
+| Identity id | Now | Behaviour |
+|---|---|---|
+| `classic` | `JARVIS` | persona |
+| `tactical` | `FRIDAY` | persona |
+| `overwatch` | `EDITH` | persona — and the lockdown posture, so EDITH **keeps** the slot under lockdown |
+| `synthesis` | `VISION` | persona (source spells it `Vision`) |
+| `ultron` | `ULTRON` | persona, **only** when a real routine has run (`runCount > 0`) |
+| `quiet` | **no persona** | the slot collapses; the reason is recorded, no substitute name is shown |
+| `engaged` | **status `ENGAGED`** | a separate element, beside the persona, never in its place |
+
+`DESK_PERSONA_NAMES` is exported as the frozen list of exactly five, and `DESK_STATUS_MODES` holds the status ids
+separately, so a test can prove the two sets are disjoint. There is still **no live manual selector**, and
+PREVIEW is still passed straight through from the resolver.
+
+**Tests:** `PS-SEP`, `PS-STATUS`, `PS-DISJOINT`, `PS-EDITH`, `PS-ULTRON` in `tests/desk-1.test.js`; the
+five-name invariant is also pinned in `maps the engine vocabulary onto the owner names without inventing an
+identity`. **Browser:** `D1-PERSONA` in `tests/e2e/t49-desk.spec.mjs` reads the live `/desk` DOM and asserts the
+persona slot holds one of the five **or is empty**, never `HER` and never `ENGAGED`.
+
+## F4. The acknowledgement, verified in the browser
+
+**Test:** `D1-ACK` in `tests/e2e/t49-desk.spec.mjs` — added to the **existing** T49 spec, so the `testMatch`
+contract in `tests/real-browser-harness.test.js` is **unchanged** (still nineteen entries) and no new spec file
+was created.
+
+It routes `**/api/command/dispatch` through a bounded relay that holds the request open, types with real
+keystrokes, and then asserts, **while the response is still outstanding**: `#dock-pending` has
+`data-pending="true"`, is **visible** in a real layout, its text contains "waiting for the engine" and "not yet
+verified", contains **no** `done`/`complete`/`success`, and **no APEX turn has rendered yet** — which is what
+proves the acknowledgement preceded the answer. On release, the real receipt appears and the line clears.
+
+**SIMULATED.** The delay is inserted by the test. **No owner-hardware latency was measured**, and the 150 ms
+target is **not** claimed met.
+
+**A defect I introduced and fixed while adding these:** `D1-STREAM` stops the shared fixture to prove the
+staleness watchdog fires. Appending tests after it would have run them against a dead server. `openDesk` now
+starts a fresh fixture when the previous one was stopped, so the suite is order-independent. This changes **no
+assertion** — it makes the helper self-sufficient.
+
+## F5. Validation
+
+| Check | Result |
+|---|---|
+| `node --check` — `desk.js`, `server.js`, `desk-1.test.js`, `t49-desk.spec.mjs` | **PASS 4/4** |
+| `DESK_CLIENT` parses; zero backticks in all three template bodies | **PASS** |
+| `tests/desk-1.test.js` | **46 tests, 46 pass, 0 fail** |
+| Gate subset (`t46-spec-syntax`, `stage-a-scene-collected`, `real-browser-harness`) | **30/30 PASS** |
+| `t49-desk.spec.mjs` locally | **5 skipped** — no Chromium-family binary on this host |
+| Full suite (once, after the final code edit) | **4896 tests, 4894 pass, 0 fail, 2 skipped, `EXIT=0`** — 758 suites, 1 513 s. Exactly +6 over the previous 4890, matching the six new persona/separation/CSS tests. The 2 skips are pre-existing. |
+
+## F6. Ledger impact — no row owed
+
+No existing gate, test or assertion was modified. `testMatch` and the pinned regex are untouched (still 19
+specs); `tests/desk-1.test.js` is the same stage's own file and its changes are additive plus one corrected
+expectation that the review pass itself ordered (`quiet` is no longer a persona, so the PREVIEW case moved to a
+mapped id). No assertion was weakened and none was deleted.
+
+## F7. Status of this pass
+
+- Behavioural PASS claims above name their exact test id and file.
+- **NOT DELIVERED:** a progress arc (no authoritative source); sense tiles with readings (no real source);
+  a root cause for T-41 or T-39 (neither established, neither touched); a neutral replacement word for the
+  quiet mode (an invention the owner did not authorise, so the slot stays empty).
+- **UNVERIFIED, unchanged:** mockup appearance; **`/desk` appearance**; screenshots; bloom; phone layout;
+  scene feel; rail appearance; toast appearance; owner-hardware performance. **No screenshots and no visual
+  pass exist.** The owner has deferred visual review.
+- `/desk` remains **provisional and non-default**. No cutover, no merge, no default-route change, no DESK-2.

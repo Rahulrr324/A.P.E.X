@@ -63,6 +63,13 @@ test.afterAll(async () => {
 
 async function openDesk(testInfo) {
   test.skip(!resolution.executable, noBrowserDiagnostic(resolution));
+  // D1-STREAM deliberately stops the shared fixture to prove the staleness watchdog fires, and sets it to
+  // null so afterAll does not double-stop it. Every later test therefore starts its own. Doing that here
+  // rather than relying on file order keeps the suite order-independent, and it touches no assertion.
+  if (fixture === null) {
+    fixture = await startT44Ui({ withRepo: false });
+    baseUrl = fixture.base;
+  }
   const context = await browser.newContext({ viewport: VIEWPORT });
   testInfo.attach('browser', {
     body: JSON.stringify({ binary: resolution.browser?.label ?? null, path: resolution.executable }),
@@ -243,6 +250,117 @@ test('D1-STREAM: the desk is driven by the live stream and marks itself stale wh
     const word = (await page.locator('#core-word').textContent()) ?? '';
     const sub = (await page.locator('#core-sub').textContent()) ?? '';
     expect(word.trim(), `the Core read "${word}" / "${sub}" while the stream was cut`).toBe('DEGRADED');
+  } finally {
+    await context.close();
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+// DESK-1 FINAL REVIEW: the persona line, and the acknowledgement actually reaching the screen.
+//
+// Both assertions live in THIS spec deliberately. tests/real-browser-harness.test.js pins the testMatch list
+// as an exact array, so adding a new spec file would mean editing that contract for no gain. The registration
+// is unchanged: this file was already the nineteenth entry and still is.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+test('D1-PERSONA: the live /desk DOM shows an owner persona, and no sixth name', async ({}, testInfo) => {
+  const { context, page } = await openDesk(testInfo);
+  try {
+    // The persona element exists and is populated by the running app.
+    await page.waitForFunction(
+      () => document.getElementById('persona')?.getAttribute('data-persona') !== null,
+      null,
+      { timeout: 15_000 },
+    );
+    const shown = await page.locator('#persona').getAttribute('data-persona');
+
+    // THE FIVE ALLOWED NAMES, OR NOTHING. An empty value is a legitimate answer (the quiet mode has no
+    // owner-approved name), so the assertion is "one of five, or empty" rather than "non-empty".
+    const ALLOWED = ['JARVIS', 'FRIDAY', 'EDITH', 'ULTRON', 'VISION'];
+    expect(ALLOWED.includes(shown) || shown === '',
+      `the persona slot held "${shown}", which is neither one of the five nor empty`).toBe(true);
+
+    // NOT A SIXTH NAME. This is the specific defect the review pass corrected.
+    expect(shown).not.toBe('HER');
+    expect(shown).not.toBe('ENGAGED');
+
+    // A status mode is a separate element and is empty unless a real incident is present.
+    const status = await page.locator('#persona-status').getAttribute('data-status');
+    expect(['', 'ENGAGED']).toContain(status ?? '');
+    // And the two slots never hold the same word: ENGAGED can never be the persona, and a persona can never
+    // be the status.
+    if (status === 'ENGAGED') expect(shown).not.toBe('ENGAGED');
+
+    // PREVIEW is present in the DOM and hidden unless the resolver flagged a manual choice. On a fresh app
+    // with no manual selection it must be hidden - a PREVIEW badge that shows unconditionally would train the
+    // owner to ignore it.
+    const previewTag = page.locator('#persona .persona-tag');
+    if (await previewTag.count() > 0) {
+      const hidden = await previewTag.getAttribute('data-hidden');
+      expect(['true', 'false']).toContain(hidden);
+      expect(hidden).toBe('true');
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('D1-ACK: the acknowledgement is visible while a held response is outstanding', async ({}, testInfo) => {
+  const { context, page } = await openDesk(testInfo);
+  try {
+    // A BOUNDED TEST RELAY. The desk talks to its own server; this routes the page's dispatch through a
+    // local relay that holds the request open. SIMULATED: the delay is inserted by the test, and no claim is
+    // made that the 150 ms budget was met on the owner's hardware.
+    const realBase = new URL(baseUrl);
+    let releaseResponse = null;
+    let requestArrived = false;
+    const held = new Promise((resolve) => { releaseResponse = resolve; });
+
+    await page.route('**/api/command/dispatch', async (route) => {
+      requestArrived = true;
+      await held;
+      // Forward to the real server, unchanged.
+      const response = await route.fetch();
+      await route.fulfill({ response });
+    });
+
+    // Open the chat and type a line with real keystrokes.
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#desk')).toHaveAttribute('data-dock', 'open');
+    const input = page.locator('#dock-input');
+    await input.click();
+    await input.type('what time is it', { delay: 10 });
+    await input.press('Enter');
+
+    // WAIT FOR THE SPECIFIC CONDITION: the request has reached the relay and is being held.
+    const startedAt = Date.now();
+    while (!requestArrived && Date.now() - startedAt < 20_000) {
+      await page.waitForTimeout(50);
+    }
+    expect(requestArrived, 'the dispatch never reached the relay').toBe(true);
+
+    // THE ACKNOWLEDGEMENT IS ON SCREEN, AND THE RESPONSE IS STILL OUTSTANDING. This is the assertion the
+    // earlier pass could not make: it verifies VISIBILITY in a real layout, not merely that a string exists.
+    const ack = page.locator('#dock-pending');
+    await expect(ack).toHaveAttribute('data-pending', 'true', { timeout: 5_000 });
+    await expect(ack).toBeVisible();
+    const ackText = (await ack.textContent()) ?? '';
+    expect(ackText.length).toBeGreaterThan(0);
+
+    // It is explicitly non-final: no completion vocabulary anywhere in it.
+    for (const forbidden of ['done', 'complete', 'success']) {
+      expect(ackText.toLowerCase()).not.toContain(forbidden);
+    }
+    expect(ackText.toLowerCase()).toContain('waiting for the engine');
+    expect(ackText.toLowerCase()).toContain('not yet verified');
+
+    // No answer has been rendered yet - proving the acknowledgement preceded it.
+    expect(await page.locator('#turns .turn[data-who="apex"]').count()).toBe(0);
+
+    // Release, and the acknowledgement gives way to the real receipt.
+    releaseResponse();
+    await expect(page.locator('#turns .turn[data-who="apex"]').first()).toBeVisible({ timeout: 20_000 });
+    await expect(ack).toHaveAttribute('data-pending', 'false', { timeout: 10_000 });
   } finally {
     await context.close();
   }
