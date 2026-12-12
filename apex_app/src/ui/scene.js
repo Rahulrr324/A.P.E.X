@@ -281,6 +281,22 @@ export function resolveIdentityWithSignals({ signals, selected = null, lockdown 
  * every manual choice, and a running standing order forces ENGAGED. Only when neither is true does a
  * manual selection apply - and a manual selection is ALWAYS tagged PREVIEW, because a choice made in
  * a menu is a preview of a presentation, never an instruction to the machine.
+ *
+ * ── `statusMode`: WHO OWNS THE PERSONA SLOT, AND WHAT IS TRUE ALONGSIDE IT (2026-12-11) ──────────────
+ *
+ * `id` stays a SINGLE id, so every existing caller and gate keeps its meaning. What this function used to
+ * lose is a second fact: during a real lockdown WITH a real incident, rule 1 returned `overwatch` and the
+ * incident was silently dropped, so no surface could say both things at once.
+ *
+ * `statusMode` carries that second fact. It is `null` when nothing extra is true, and `'ENGAGED'` when a
+ * critical incident is present. Crucially it is returned for BOTH of these:
+ *
+ *   lockdown + incident -> id 'overwatch' (EDITH), statusMode 'ENGAGED'
+ *   incident alone      -> id 'engaged',            statusMode 'ENGAGED'
+ *
+ * The lockdown posture owns the PERSONA (EDITH), because the latch is the stronger presentation claim, and
+ * the incident rides beside it as a STATUS rather than replacing it. A surface that can only show one thing
+ * still shows the lockdown posture, which is the safer of the two to show alone.
  */
 export function resolveIdentity({
   lockdown = false,
@@ -290,16 +306,31 @@ export function resolveIdentity({
 } = {}) {
   // 1. A lockdown is the safety latch and outranks every other consideration, including an incident.
   if (lockdown) {
-    return { id: 'overwatch', reason: 'lockdown: the latch overrides every selection', preview: false, locked: true, drivenBy: 'lockdown' };
+    return {
+      id: 'overwatch',
+      reason: 'lockdown: the latch overrides every selection',
+      preview: false,
+      locked: true,
+      drivenBy: 'lockdown',
+      // The latch outranks the incident for the PERSONA, but it does not make the incident untrue. A real
+      // critical incident underneath a lockdown is reported rather than discarded.
+      statusMode: incident ? 'ENGAGED' : null,
+    };
   }
   // 2. A critical incident is ENGAGED, and it outranks a routine: something being wrong is more urgent
   //    than something being busy.
   if (incident) {
-    return { id: 'engaged', reason: 'critical incident in progress', preview: false, locked: true, drivenBy: 'critical-incident' };
+    return {
+      id: 'engaged', reason: 'critical incident in progress', preview: false, locked: true,
+      drivenBy: 'critical-incident', statusMode: 'ENGAGED',
+    };
   }
   // 3. A running standing order is ULTRON - routine work under its own authority.
   if (standingOrderRunning) {
-    return { id: 'ultron', reason: 'a standing-order routine is running', preview: false, locked: true, drivenBy: 'standing-order-running' };
+    return {
+      id: 'ultron', reason: 'a standing-order routine is running', preview: false, locked: true,
+      drivenBy: 'standing-order-running', statusMode: null,
+    };
   }
   // 4. A request for a state-driven identity cannot be granted by a selector: states are read, not
   //    chosen. The selection falls back to the default AND still shows PREVIEW, because a person did
@@ -312,13 +343,17 @@ export function resolveIdentity({
       preview: true,
       locked: false,
       drivenBy: null,
+      statusMode: null,
     };
   }
   // 5. A manual selection of a real persona is always a PREVIEW.
   if (selected && IDENTITIES.some((entry) => entry.id === selected && !entry.stateDriven)) {
-    return { id: selected, reason: 'preview of a manual selection', preview: true, locked: false, drivenBy: null };
+    return {
+      id: selected, reason: 'preview of a manual selection', preview: true, locked: false, drivenBy: null,
+      statusMode: null,
+    };
   }
-  return { id: 'classic', reason: 'default', preview: false, locked: false, drivenBy: null };
+  return { id: 'classic', reason: 'default', preview: false, locked: false, drivenBy: null, statusMode: null };
 }
 
 /**

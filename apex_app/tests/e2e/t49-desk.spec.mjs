@@ -61,13 +61,17 @@ test.afterAll(async () => {
   if (fixture) await fixture.stop();
 });
 
-async function openDesk(testInfo) {
+async function openDesk(testInfo, { incident = false } = {}) {
   test.skip(!resolution.executable, noBrowserDiagnostic(resolution));
+  // A test that needs a REAL critical incident gets its own fixture: the shared one has no resources
+  // fabric, and a fabric cannot be added to a running server. `withIncident` states the machine's numbers
+  // and the product derives `critical` through its own thresholds - no signal is faked.
+  const requestIncident = incident === true;
   // D1-STREAM deliberately stops the shared fixture to prove the staleness watchdog fires, and sets it to
   // null so afterAll does not double-stop it. Every later test therefore starts its own. Doing that here
   // rather than relying on file order keeps the suite order-independent, and it touches no assertion.
   if (fixture === null) {
-    fixture = await startT44Ui({ withRepo: false });
+    fixture = await startT44Ui({ withRepo: false, withIncident: requestIncident });
     baseUrl = fixture.base;
   }
   const context = await browser.newContext({ viewport: VIEWPORT });
@@ -361,6 +365,67 @@ test('D1-ACK: the acknowledgement is visible while a held response is outstandin
     releaseResponse();
     await expect(page.locator('#turns .turn[data-who="apex"]').first()).toBeVisible({ timeout: 20_000 });
     await expect(ack).toHaveAttribute('data-pending', 'false', { timeout: 10_000 });
+  } finally {
+    await context.close();
+  }
+});
+
+test('D1-PERSONA-PAIR: a real incident under a real lockdown shows EDITH and ENGAGED at once', async ({}, testInfo) => {
+  // THE PATH EXERCISED HERE IS THE PRODUCT'S OWN, END TO END:
+  //
+  //   1. the fixture states the machine's numbers (98% memory used). Nothing says "you are in an incident";
+  //      the shipped ResourceFabric derives `critical` from those numbers through its own threshold, and
+  //      hudStatus -> identitySignalsFrom turn that into `incident: true`. This is `withIncident`, the same
+  //      real fixture the T-44 and T-48 walks use - not a flag and not a query parameter.
+  //   2. the lockdown is engaged by TYPING THE COMMAND into the desk's own command line, so the ECP latch is
+  //      really set and the server really reads it.
+  //
+  // Only then can both be true at once, which is the state the resolver used to be unable to express.
+  const { context, page } = await openDesk(testInfo, { incident: true });
+  try {
+    // --- the incident alone: a status, and NO persona claiming it --------------------------------
+    await page.waitForFunction(
+      () => document.getElementById('persona-status')?.getAttribute('data-status') === 'ENGAGED',
+      null,
+      { timeout: 20_000 },
+    );
+    const statusOnly = await page.locator('#persona').getAttribute('data-persona');
+    // With an incident and no lockdown the resolver returns `engaged`, which is a status and not one of the
+    // five names, so the persona slot is empty rather than borrowing a name.
+    expect(statusOnly).toBe('');
+
+    // --- now a REAL lockdown, typed through the UI ------------------------------------------------
+    const command = page.locator('#command-input');
+    await command.click();
+    await command.type('lockdown because the desk browser test needs the latch', { delay: 5 });
+    await command.press('Enter');
+
+    // --- and now BOTH are shown, in DISTINCT elements ---------------------------------------------
+    await expect(page.locator('#persona')).toHaveAttribute('data-persona', 'EDITH', { timeout: 20_000 });
+    await expect(page.locator('#persona-status')).toHaveAttribute('data-status', 'ENGAGED');
+
+    // The two are different elements, each holding its own fact - the thing the resolver could not express.
+    const personaBox = await page.locator('#persona').boundingBox();
+    const statusBox = await page.locator('#persona-status').boundingBox();
+    expect(personaBox).not.toBeNull();
+    expect(statusBox).not.toBeNull();
+    // Distinct nodes, not one node read twice.
+    const sameNode = await page.evaluate(() => document.getElementById('persona')
+      === document.getElementById('persona-status'));
+    expect(sameNode).toBe(false);
+
+    // And they are not stacked on top of each other, so both are actually legible.
+    const overlapX = Math.min(personaBox.x + personaBox.width, statusBox.x + statusBox.width)
+      - Math.max(personaBox.x, statusBox.x);
+    const overlapY = Math.min(personaBox.y + personaBox.height, statusBox.y + statusBox.height)
+      - Math.max(personaBox.y, statusBox.y);
+    expect(overlapX <= 0 || overlapY <= 0,
+      `the persona and status boxes overlap (${overlapX}x${overlapY}px), so one hides the other`).toBe(true);
+
+    // The persona slot still holds one of the five, and never the status word.
+    const personaText = (await page.locator('#persona .persona-name').textContent()) ?? '';
+    expect(personaText.trim()).toBe('EDITH');
+    expect(personaText.trim()).not.toBe('ENGAGED');
   } finally {
     await context.close();
   }

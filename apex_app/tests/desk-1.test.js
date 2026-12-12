@@ -28,7 +28,7 @@ import {
   classifyReceipt, receiptLabel, readLatch, coreState, caption, personaLine,
   DESK_PAGE, DESK_CLIENT, DESK_CSS,
 } from '../src/ui/desk.js';
-import { IDENTITIES } from '../src/ui/scene.js';
+import { IDENTITIES, resolveIdentity } from '../src/ui/scene.js';
 
 const TOKEN = 'DESK-1-real-http-reachability-0123456789';
 const DESK_SOURCE = path.resolve(import.meta.dirname, '../src/ui/desk.js');
@@ -759,6 +759,85 @@ describe('DESK-1 final - persona and status mode are separate', () => {
     assert.match(css, /latch-pill\[data-latch="latched"\][^}]*var\(--critical-rgb\)/);
     assert.match(css, /latch-pill\[data-latch="unknown"\][^}]*var\(--warn-rgb\)/);
     assert.match(css, /data-state="LOCKDOWN"\][^}]*var\(--critical-rgb\)/);
+  });
+});
+
+describe('DESK-1 follow-up - the resolver can express a persona AND a status at once', () => {
+  // The resolver used to return a single id, so lockdown+incident returned `overwatch` and silently dropped
+  // the incident. `statusMode` carries the second fact. `id` is unchanged, so every existing gate still
+  // means what it meant.
+  it('RS-PAIR: lockdown + incident returns EDITH\'s id AND the ENGAGED status', () => {
+    const both = resolveIdentity({ lockdown: true, incident: true });
+    assert.equal(both.id, 'overwatch', 'the existing gate: lockdown wins the id');
+    assert.equal(both.statusMode, 'ENGAGED', 'the second fact was dropped');
+    assert.equal(both.preview, false);
+    assert.equal(both.locked, true);
+  });
+
+  it('RS-SINGLE: each condition alone reports only what is true', () => {
+    assert.equal(resolveIdentity({ lockdown: true }).statusMode, null, 'a lockdown alone is not ENGAGED');
+    const incident = resolveIdentity({ incident: true });
+    assert.equal(incident.id, 'engaged');
+    assert.equal(incident.statusMode, 'ENGAGED');
+    for (const input of [{}, { standingOrderRunning: true }, { selected: 'tactical' }, { selected: 'ultron' }]) {
+      assert.equal(resolveIdentity(input).statusMode, null, `${JSON.stringify(input)} invented a status mode`);
+    }
+  });
+
+  it('RS-PRECEDENCE-UNCHANGED: every pre-existing id rule still holds', () => {
+    // The four assertions from tests/stage-a-scene-gates.test.js, restated here so a change to the new field
+    // cannot quietly move the ladder underneath them.
+    assert.equal(resolveIdentity({ lockdown: true, incident: true, standingOrderRunning: true }).id, 'overwatch');
+    assert.equal(resolveIdentity({ incident: true, standingOrderRunning: true }).id, 'engaged');
+    assert.equal(resolveIdentity({ standingOrderRunning: true }).id, 'ultron');
+    assert.equal(resolveIdentity({}).id, 'classic');
+    assert.equal(resolveIdentity({ selected: 'tactical' }).id, 'tactical');
+    assert.equal(resolveIdentity({ selected: 'ultron' }).id, 'classic', 'a state is still not selectable');
+  });
+
+  it('RS-LINE: the desk shows the pair in distinct slots', () => {
+    const both = personaLine({ ...resolveIdentity({ lockdown: true, incident: true }) });
+    assert.equal(both.persona, 'EDITH', 'the lockdown posture owns the persona slot');
+    assert.equal(both.status, 'ENGAGED', 'the incident rides beside it as a status');
+  });
+
+  it('RS-HTTP: a real incident under a real lockdown produces the pair over HTTP', async () => {
+    // A real resources fabric producing critical pressure, and a real lockdown through the command path.
+    const { criticalIncidentFabric } = await import('./e2e/t44-fixtures.mjs');
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'apex-desk1-pair-'));
+    const app = createApp({ dataDir: dir, gateway: new ModelGateway({ backend: new NoBackend() }),
+      resources: criticalIncidentFabric() });
+    const ui = createUiServer({ app, token: TOKEN, host: '127.0.0.1', port: 0 });
+    const started = await ui.start();
+    const base = `http://127.0.0.1:${started.port}`;
+    const auth = { authorization: `Bearer ${TOKEN}`, 'x-apex-ui': '1', 'content-type': 'application/json' };
+    try {
+      // The incident alone: a status, no persona.
+      const incidentOnly = await (await fetch(`${base}/api/desk/persona`, { headers: auth })).json();
+      assert.equal(incidentOnly.status, 'ENGAGED');
+      assert.equal(incidentOnly.persona, null, 'a status mode must not occupy the persona slot');
+      assert.equal(incidentOnly.signals.incident, true, 'the incident is not a fake: the fabric produced it');
+
+      // Engage the real latch through the real command endpoint.
+      const lock = await fetch(`${base}/api/command/dispatch`, {
+        method: 'POST', headers: auth,
+        body: JSON.stringify({ line: 'lockdown because a desk test needs the latch' }),
+      });
+      assert.equal(lock.status, 200);
+      assert.equal(app.ecp.killSwitchStatus().active, true, 'the authoritative latch is really set');
+
+      // Both true at once.
+      const both = await (await fetch(`${base}/api/desk/persona`, { headers: auth })).json();
+      assert.equal(both.persona, 'EDITH');
+      assert.equal(both.status, 'ENGAGED');
+      assert.equal(both.id, 'overwatch');
+      assert.equal(both.signals.lockdown, true);
+      assert.equal(both.signals.incident, true);
+      assert.equal(both.authorizesExecution, false);
+    } finally {
+      await ui.stop().catch(() => {});
+      await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
   });
 });
 

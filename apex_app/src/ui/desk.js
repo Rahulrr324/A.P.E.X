@@ -820,6 +820,10 @@ export const DESK_CLIENT = `'use strict';
       if (receipt) settleAck('clear');
       else settleAck('error', 'Unavailable — the command endpoint did not answer. Nothing was confirmed.');
       refresh();
+      // The persona is a RUNTIME TRAIT and a command can change it: a lockdown makes it EDITH, and a
+      // standing-order run makes it ULTRON. Re-reading it here means the trait follows the command that
+      // changed it instead of waiting for an unrelated stream frame to happen to arrive afterwards.
+      refreshPersona();
       return receipt;
     });
   }
@@ -1194,11 +1198,15 @@ export function personaLine(identity) {
   const id = typeof identity.id === 'string' ? identity.id : null;
   const reason = typeof identity.reason === 'string' ? identity.reason : null;
 
-  // A STATUS MODE carries no persona. It is reported beside the persona slot, never inside it.
+  // A STATUS MODE owns the STATUS slot. The resolver also tells us which persona owns the persona slot:
+  // during lockdown+incident it returns id 'overwatch' (EDITH) with statusMode 'ENGAGED', so EDITH and
+  // ENGAGED are shown together in distinct elements. `statusMode` from the resolver wins over the id-derived
+  // status, because it is the field that carries the second fact rather than replacing the first.
+  const statusFromResolver = typeof identity.statusMode === 'string' ? identity.statusMode : null;
   if (id !== null && Object.hasOwn(DESK_STATUS_MODES, id)) {
     return {
       persona: null, id, preview: false, reason,
-      status: DESK_STATUS_MODES[id],
+      status: statusFromResolver ?? DESK_STATUS_MODES[id],
       locked: identity.locked === true,
       drivenBy: typeof identity.drivenBy === 'string' ? identity.drivenBy : null,
     };
@@ -1218,7 +1226,9 @@ export function personaLine(identity) {
     // The resolver's own tag. A manual selection is ALWAYS preview, and preview is never an authorization.
     preview: identity.preview === true,
     reason,
-    status: null,
+    // THE SECOND FACT. Non-null only when the resolver reports one, which today means a real critical
+    // incident - including underneath a lockdown, where the persona above stays EDITH.
+    status: statusFromResolver,
     locked: identity.locked === true,
     drivenBy: typeof identity.drivenBy === 'string' ? identity.drivenBy : null,
   };

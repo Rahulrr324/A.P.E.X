@@ -707,3 +707,116 @@ mapped id). No assertion was weakened and none was deleted.
   scene feel; rail appearance; toast appearance; owner-hardware performance. **No screenshots and no visual
   pass exist.** The owner has deferred visual review.
 - `/desk` remains **provisional and non-default**. No cutover, no merge, no default-route change, no DESK-2.
+
+---
+
+# FOLLOW-UP — browser proof of EDITH + ENGAGED (2026-12-11, third entry)
+
+> Additive. Everything above is preserved. This entry records a change to **`src/ui/scene.js`**, so it is
+> larger in blast radius than the earlier desk-only passes and is stated as such.
+
+## G1. The blocker that was found before any edit — and the decision taken
+
+The request was to prove in a browser that `#persona` shows **EDITH** and `#persona-status` shows **ENGAGED** at
+the same time. Investigation established that **the shipped resolver could not produce that state**:
+
+```
+resolveIdentity({ incident: true })                        -> { id: 'engaged' }      // ENGAGED, no persona
+resolveIdentity({ lockdown: true })                        -> { id: 'overwatch' }    // EDITH
+resolveIdentity({ lockdown: true, incident: true })         -> { id: 'overwatch' }    // incident DISCARDED
+```
+
+Rule 1 (lockdown) outranks rule 2 (incident) and returns a **single id**, so `personaLine()` could never see
+both facts. During a real lockdown the route *did* compute `signals.incident = true` but never passed it
+onward — the incident was visible in diagnostics and never in the DOM.
+
+I stopped and asked rather than picking a reading, because the two available readings implied different
+product behaviour. **The owner chose: change the resolver, and let EDITH own the persona slot during
+lockdown + incident.**
+
+## G2. The resolver change — one additive field, `id` untouched
+
+`resolveIdentity()` now also returns **`statusMode`**, which carries the second fact:
+
+| Input | `id` (unchanged) | `statusMode` (new) |
+|---|---|---|
+| `{}` | `classic` | `null` |
+| `{ incident: true }` | `engaged` | `ENGAGED` |
+| `{ lockdown: true }` | `overwatch` | `null` |
+| **`{ lockdown: true, incident: true }`** | **`overwatch`** | **`ENGAGED`** |
+| `{ standingOrderRunning: true }` | `ultron` | `null` |
+| `{ selected: 'tactical' }` | `tactical` | `null` |
+
+**`id` is deliberately unchanged**, which is why every pre-existing gate still passes unmodified: the four
+resolution assertions in `tests/stage-a-scene-gates.test.js` (including
+`resolveIdentity({lockdown:true,incident:true,standingOrderRunning:true}).id === 'overwatch'`) were not touched
+and still hold. A lockdown alone is still **not** ENGAGED — the status is reported only when a real incident
+exists beneath it.
+
+`personaLine()` now passes `statusMode` through instead of synthesising a status from the id, so:
+
+- lockdown + incident → `persona: 'EDITH'`, `status: 'ENGAGED'` (distinct slots)
+- incident alone → `persona: null`, `status: 'ENGAGED'`
+- everything else → unchanged from the previous pass
+
+**Also fixed while testing:** a submitted command re-read the state but **not** the persona, so a lockdown
+typed into the desk would only have updated the persona slot if an unrelated stream frame happened to arrive
+afterwards. `submitLine` now re-reads the persona too. This was a real staleness bug that the new browser test
+would have exposed.
+
+## G3. The browser test — real signals end to end, no fakes
+
+**`D1-PERSONA-PAIR`** in `tests/e2e/t49-desk.spec.mjs` (existing spec; `testMatch` untouched at 19 entries):
+
+1. starts the fixture with **`withIncident: true`** — `criticalIncidentFabric()` states the machine's *numbers*
+   (98% memory used) and the shipped fabric derives `critical` through its own threshold, so `incident: true`
+   is a real reading, not a flag;
+2. asserts the incident alone gives `#persona` **empty** and `#persona-status` **ENGAGED** — a status must not
+   occupy the persona slot;
+3. **types a real `lockdown …` command** into `#command-input` and presses Enter, so the ECP latch is really
+   set by the product;
+4. asserts `#persona` is **EDITH** and `#persona-status` is **ENGAGED** simultaneously, that they are
+   **different DOM nodes**, and that their boxes **do not overlap** — so neither hides the other;
+5. asserts the persona text is one of the five and never the status word.
+
+**Verified the path before writing the test**, over real HTTP:
+
+```
+incident, no lockdown : persona=null    status=ENGAGED  signals.incident=true
+after lockdown        : persona=EDITH   status=ENGAGED  id=overwatch
+                        signals {standingOrderRunning:false, incident:true, lockdown:true, pressureLevel:critical}
+```
+
+## G4. Validation
+
+| Check | Result |
+|---|---|
+| `node --check` — `scene.js`, `desk.js`, `server.js`, `t49-desk.spec.mjs` | **PASS 4/4** |
+| `DESK_CLIENT` parses | **PASS** |
+| Gate subset incl. `stage-a-scene-gates` (A4 identity rules), `source-syntax`, `t46-spec-syntax`, `stage-a-scene-collected`, `real-browser-harness` | **186/186 PASS** |
+| `tests/desk-1.test.js` | **51 tests, 51 pass, 0 fail** |
+| Full suite (once, after the final code edit) | **4901 tests, 4899 pass, 0 fail, 2 skipped, `EXIT=0`** — +5 exact |
+| `t49-desk.spec.mjs` locally | **6 skipped** — no Chromium-family binary on this host |
+
+**No assertion was removed or weakened** (`git diff` on `tests/` shows only an import line and two helper
+signatures extended). **No gate and no ledger row was changed**, so no ledger row is owed.
+
+## G5. Ledger impact
+
+**None.** `tests/stage-a-scene-gates.test.js`, `tests/source-syntax.test.js`,
+`tests/t46-spec-syntax.test.js`, `tests/real-browser-harness.test.js` and `playwright.config.mjs` are
+**unmodified**, and the resolver change is additive — a new field beside an unchanged `id`.
+
+## G6. Remaining UNVERIFIED, and what stays open
+
+- **`D1-PERSONA-PAIR` has not run in a browser on this host** (no Chromium here). Its first real execution is
+  CI; the run ID and job result are recorded in the response, not assumed.
+- **`/desk` appearance** with both chips on screen: **UNVERIFIED**. The test asserts the boxes do not overlap;
+  it does not assert that they look right. No visual pass exists.
+- **`/scene`'s own use of `statusMode`:** the field is available to it but `/scene` does not consume it in this
+  pass. Whether the scene *should* show the incident during lockdown is a separate decision, not taken here.
+- **T-41 and T-39 remain OPEN** — no root-cause evidence, neither touched.
+- **T-39, mockup appearance, screenshots, bloom, phone layout, scene feel, rail appearance, toast appearance,
+  owner-hardware performance:** all still **UNVERIFIED**.
+- **No owner-hardware latency claim** of any kind is made.
+- `/desk` remains **provisional and non-default**. No cutover, no merge, no old-UI deletion, no DESK-2.
