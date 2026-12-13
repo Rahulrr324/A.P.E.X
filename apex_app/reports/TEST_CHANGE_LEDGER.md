@@ -1846,3 +1846,17 @@ null. The read is now a single evaluation shared by the regex and the diagnostic
 collected diagnostic as a short `t41-diagnostics:` part. It is evidence only, asserts nothing, and cannot fail
 a job. Verified: the workflow still parses, and `stage-a-scene-gates` / `stage-a-scene-collected` — the two
 suites that read this file — pass 169/169.
+
+---
+
+### L-130 · T-38's publish step keeps the failure message and stack it already had
+
+| | |
+| --- | --- |
+| **File** | `.github/workflows/apex-app-tests.yml` (T-38 publish step only) |
+| **Old** | ```parts.append('failures: ' + ' ~ '.join(failure_text(failure)[:200] for failure in failures[:10]))``` |
+| **New** | ```parts.append('failures: ' + ' ~ '.join(failure_detail(failure) for failure in failures[:6]))``` with `failure_detail` emitting `[phase] message[:1200]` plus `~~ stack: stack[:900]` |
+| **Reason** | The T-38 walk died on the Promote click and the 200-character slice cut the message at `filter({ hasTe` — before the selector tail, the call log or the stack. The summary **already** contains `message` and `stack[:2000]`; the step truncated one and never read the other. So this is not new instrumentation, it is data that was being discarded. |
+| **Strength** | **equal for tests, stronger for reporting.** No test, assertion, action, retry or timeout changed — nothing in `apex_app/` was touched at all. The 1200-char budget matches the two existing steps in this file (T-45, T-46) that raised it for the same stated reason. |
+| **Caps** | message 1200, stack 900, at most 6 failures. Worst case ≈ 14,100 characters, inside the step's own `message[:20000]` print cap and far inside GitHub's 65,535 annotation limit. |
+| **Verified** | Workflow YAML parses; the extracted Python compiles; the step was executed against a summary carrying the **real observed message shape**, and the emitted annotation now contains `filter({ hasText: 'Promote' })`, the `Call log:`, and the stack call site `t38-values-workspace-trace.spec.mjs:353:58`. Green path unchanged (no failure block, `::notice`, exit 0); a string failure still renders. `stage-a-scene-gates` + `stage-a-scene-collected` 169/169. |

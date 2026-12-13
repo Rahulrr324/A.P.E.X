@@ -874,7 +874,27 @@ jobs:
                       message = str(failure.get('message') or failure)
                       return (f'[{phase}] {message}' if phase else message)
                   return str(failure)
-              parts.append('failures: ' + ' ~ '.join(failure_text(failure)[:200] for failure in failures[:10]))
+              # T-38 FAILURE DETAIL (2026-12-12). The message alone left the cause unreadable: the walk died
+              # on a locator click and the 200-character slice cut the message at 'filter({ hasTe', before the
+              # selector tail, the call log or the stack. The summary ALREADY records message AND stack (the
+              # spec captures stack[:2000] in its catch); this step never read the stack and truncated the
+              # message. No new browser read, no new wait, no test change - the annotation reports data that
+              # was already written.
+              #
+              # Caps, stated so they are not guessed: message 1200 (the same budget the T-45 and T-46 steps
+              # already use for this reason), stack 900, at most 6 failures. Worst case is about 14,100
+              # characters, inside the 20,000 this step prints and far inside GitHub's 65,535 annotation limit.
+              def failure_detail(failure):
+                  if not isinstance(failure, dict):
+                      return str(failure)[:1200]
+                  phase = failure.get('phase')
+                  message = str(failure.get('message') or failure)[:1200]
+                  stack = str(failure.get('stack') or '').strip()
+                  text = (f'[{phase}] {message}' if phase else message)
+                  # The stack names the awaiting call site; the message names the locator. Both are needed to
+                  # tell a dialog/prompt path apart from a closed context, which the message alone cannot.
+                  return text + (' ~~ stack: ' + stack[:900] if stack else '')
+              parts.append('failures: ' + ' ~ '.join(failure_detail(failure) for failure in failures[:6]))
           message = ' | '.join(str(part) for part in parts).replace('%', '%25').replace('\r', '').replace('\n', ' ')
           print(f'::{level} title=t38-values-workspace-trace::{message[:20000]}')
           if failures:
