@@ -356,7 +356,123 @@ test('T-41: the governance boundary refuses, a failing sandbox test blocks the a
       test: T41_TEST_PASSING,
       rationale: 'the corrected attempt, whose test asserts what the candidate does',
     });
-    await passing.candidate.locator('button', { hasText: 'Verify' }).click();
+    // ---------------------------------------------------------------- 3a. the ordering, deterministically ---
+    //
+    // WHAT THIS PROVES, AND WHAT IT DOES NOT.
+    //
+    // It proves the interleaving is POSSIBLE in the running product: the ledger-derived 'verified' badge
+    // with no counts can be on screen while this page's own Verify response is still undelivered. It does
+    // NOT prove that interleaving caused any particular earlier CI failure - that event order is not
+    // recoverable, and this test constructs the order rather than observing it.
+    //
+    // HOW THE ORDER IS FORCED, using only the real server and this fixture:
+    //
+    //   route.fetch() performs the REAL request. The server runs the real parser and test runner, writes
+    //   verification.json, answers the POST and broadcasts the workshop SSE event. route.fetch() resolves
+    //   only after that response exists, so when the handler signals "response ready" the server has
+    //   already finished. The handler then waits on a gate BEFORE route.fulfill(), so the page's fetch
+    //   promise stays pending and verifyCandidate's continuation (assets.js:6938) cannot have stored
+    //   anything. The page meanwhile receives the SSE event and repaints from the listing, which carries
+    //   the verified FLAG but no record (assets.js:6259 sets verifiedFromListing; :6413 renders 'verified'
+    //   with the ledger title when verification is still null). That is the state under test, observed
+    //   while the response is provably in hand and the page has provably not received it.
+    //
+    // THE FETCH COMES FIRST. Holding before route.fetch() would mean the request never reached the
+    // server: no record, no broadcast, no listing flag - and the assertion below could then only be
+    // satisfied by an unrelated timer-driven refresh, which is exactly the nondeterminism this removes.
+    // Used by the held-response assertions below and by the counts wait that follows.
+    const countsLine = passing.candidate.locator('p.meta').filter({ hasText: /(\d+) passed, (\d+) failed/ });
+    const VERIFY_ROUTE = '**/api/workshop/verify-file';
+    let releaseVerifyResponse = null;
+    const verifyGate = new Promise((resolve) => { releaseVerifyResponse = resolve; });
+    let signalResponseReady = null;
+    const verifyResponseReady = new Promise((resolve) => { signalResponseReady = resolve; });
+    let signalHandlerSettled = null;
+    const verifyHandlerSettled = new Promise((resolve) => { signalHandlerSettled = resolve; });
+    let fetchedStatus = null;
+
+    const holdVerifyResponse = async (route) => {
+      try {
+        // 1. The real request goes to the real server, which completes verification and broadcasts.
+        const response = await route.fetch();
+        fetchedStatus = response.status();
+        // 2. The response exists; the page does not have it and will not until the gate opens.
+        signalResponseReady(true);
+        await verifyGate;
+        // 3. Deliver the original response, unmodified, so the page's continuation finally runs.
+        await route.fulfill({ response });
+      } finally {
+        // Always settles, including when route.fetch() throws - the test must never await forever.
+        signalHandlerSettled(true);
+      }
+    };
+
+    let verifyRouteRegistered = false;
+    try {
+      await page.route(VERIFY_ROUTE, holdVerifyResponse, { times: 1 });
+      verifyRouteRegistered = true;
+
+      // The Verify click happens exactly once, here, and the rest of the leg reuses this request.
+      await passing.candidate.locator('button', { hasText: 'Verify' }).click();
+
+      // WAIT FOR THE SPECIFIC CONDITION: the real response has been fetched and is being held.
+      const readyStartedAt = Date.now();
+      let responseIsReady = false;
+      verifyResponseReady.then(() => { responseIsReady = true; });
+      while (!responseIsReady && Date.now() - readyStartedAt < 30_000) {
+        await page.waitForTimeout(50);
+      }
+      expect(responseIsReady, 'the Verify response was never fetched - the route handler did not run').toBe(true);
+      expect(fetchedStatus, 'the real server answered the held Verify request').toBe(200);
+
+      // THE STATE UNDER TEST: the badge says 'verified', it says so FROM THE LEDGER, and the row has no
+      // counts - while the page's own verification response is still being held.
+      //
+      // The title is the discriminator, not the badge text: assets.js:6416 writes the ledger title only
+      // on the fromListing branch (verification === null && verifiedFromListing === true). Matching the
+      // text alone would not say which of the two sources produced the word.
+      const ledgerBadge = passing.candidate.locator('.badge').first();
+      await expect(ledgerBadge, 'T-41 the held-response badge is ledger-derived').toHaveText('verified');
+      await expect(ledgerBadge, 'T-41 the held-response badge says it came from the ledger')
+        .toHaveAttribute('title', /candidate ledger/);
+      // And no counts line exists in that state: 'N passed, M failed' renders only when
+      // candidate.verification is non-null (assets.js:6561) and is emitted at exactly one place (:6565).
+      await expect(countsLine, 'T-41 no counts while the response is held').toHaveCount(0);
+
+      run.ordering = {
+        heldResponseStatus: fetchedStatus,
+        ledgerBadgeTitleWhileHeld: await ledgerBadge.getAttribute('title'),
+        countsWhileHeld: 0,
+      };
+      writeSummary();
+    } finally {
+      // RELEASE, THEN SETTLE, THEN UNROUTE - in that order and unconditionally.
+      //
+      // page.unroute() does not wait for a handler that is mid-flight. Unrouting while the handler is
+      // suspended on the gate would abandon it, and its late route.fulfill() would then throw on a route
+      // whose request nobody owns. Releasing first lets the handler finish; awaiting the settle signal
+      // confirms it did; only then is it safe to remove the route. This holds on the failure path too,
+      // which is the path that matters - an assertion above can throw before the gate is ever opened.
+      //
+      // The settle wait RECORDS its outcome instead of asserting it. An assertion here would throw from
+      // the finally and replace whatever error the body was already unwinding - a diagnostic failure that
+      // hides the real one. The fact is written to the summary and asserted after un-routing, where it
+      // cannot mask anything.
+      releaseVerifyResponse();
+      const settleStartedAt = Date.now();
+      let handlerIsSettled = false;
+      verifyHandlerSettled.then(() => { handlerIsSettled = true; });
+      while (!handlerIsSettled && Date.now() - settleStartedAt < 20_000) {
+        await page.waitForTimeout(50);
+      }
+      run.ordering = { ...(run.ordering ?? {}), handlerSettledBeforeUnroute: handlerIsSettled };
+      if (verifyRouteRegistered) await page.unroute(VERIFY_ROUTE, holdVerifyResponse);
+      // Asserted only now, with the route already removed, so a slow handler cannot mask a real failure.
+      expect(handlerIsSettled, 'the held Verify route handler settled before un-routing').toBe(true);
+    }
+
+    // The response has been delivered, so the page's own record is on the row. The badge assertion and
+    // both numeric guards below are unchanged, and the counts wait is the one this leg already had.
     await expect(passing.candidate.locator('.badge').first()).toHaveText('verified', { timeout: 30_000 });
     // WAIT FOR THE COUNTS, NOT ONLY FOR THE BADGE.
     //
@@ -377,7 +493,6 @@ test('T-41: the governance boundary refuses, a failing sandbox test blocks the a
     // (assets.js:6565), so the ledger badge cannot satisfy it. The wait is bounded and it THROWS if the
     // counts never arrive - there is no fallback, no skip and no relaxed assertion, and the badge
     // assertion above is kept, because the row must still say 'verified'.
-    const countsLine = passing.candidate.locator('p.meta').filter({ hasText: /(\d+) passed, (\d+) failed/ });
     await expect(countsLine.first(), "T-41 the row must state the runner's counts after Verify")
       .toHaveText(/(\d+) passed, (\d+) failed/, { timeout: 30_000 });
     // The pass count is the runner's own: two assertions, and the row says two.
