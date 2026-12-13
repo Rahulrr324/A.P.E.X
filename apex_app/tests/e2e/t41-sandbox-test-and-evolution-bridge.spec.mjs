@@ -408,6 +408,9 @@ test('T-41: the governance boundary refuses, a failing sandbox test blocks the a
     };
 
     let verifyRouteRegistered = false;
+    // Declared outside the inner try so the settle fact survives the cleanup block and can be asserted
+    // AFTER it - on the normal path only.
+    let handlerIsSettled = false;
     try {
       await page.route(VERIFY_ROUTE, holdVerifyResponse, { times: 1 });
       verifyRouteRegistered = true;
@@ -454,22 +457,31 @@ test('T-41: the governance boundary refuses, a failing sandbox test blocks the a
       // confirms it did; only then is it safe to remove the route. This holds on the failure path too,
       // which is the path that matters - an assertion above can throw before the gate is ever opened.
       //
-      // The settle wait RECORDS its outcome instead of asserting it. An assertion here would throw from
-      // the finally and replace whatever error the body was already unwinding - a diagnostic failure that
-      // hides the real one. The fact is written to the summary and asserted after un-routing, where it
-      // cannot mask anything.
+      // THIS BLOCK MUST NOT THROW A SECOND ERROR. If an assertion above already threw, anything that
+      // throws here replaces it, and the reported failure becomes a cleanup artefact that hides the real
+      // one. So the cleanup only RECORDS what happened; the single test assertion about settling lives
+      // after this try/finally, where it runs on the normal path and is skipped when the body is already
+      // unwinding an error.
+      //
+      // The bounded wait uses a timer rather than page.waitForTimeout(): cleanup must not depend on the
+      // page still being usable. If the body failed because the page or browser went away, a page-bound
+      // wait would throw here and mask exactly the failure worth seeing.
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       releaseVerifyResponse();
       const settleStartedAt = Date.now();
-      let handlerIsSettled = false;
       verifyHandlerSettled.then(() => { handlerIsSettled = true; });
       while (!handlerIsSettled && Date.now() - settleStartedAt < 20_000) {
-        await page.waitForTimeout(50);
+        await sleep(50);
       }
       run.ordering = { ...(run.ordering ?? {}), handlerSettledBeforeUnroute: handlerIsSettled };
       if (verifyRouteRegistered) await page.unroute(VERIFY_ROUTE, holdVerifyResponse);
-      // Asserted only now, with the route already removed, so a slow handler cannot mask a real failure.
-      expect(handlerIsSettled, 'the held Verify route handler settled before un-routing').toBe(true);
     }
+
+    // Asserted AFTER the inner try/finally, still inside the test's own try. On the normal path this runs
+    // and the route is already removed, so a handler that never settled is reported plainly. When the body
+    // threw, the error propagates out of the try/finally above and this line is not reached - the original
+    // failure proceeds to the outer catch unchanged, which is the whole point of the placement.
+    expect(handlerIsSettled, 'the held Verify route handler settled before un-routing').toBe(true);
 
     // The response has been delivered, so the page's own record is on the row. The badge assertion and
     // both numeric guards below are unchanged, and the counts wait is the one this leg already had.
