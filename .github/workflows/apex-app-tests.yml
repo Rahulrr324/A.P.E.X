@@ -943,7 +943,30 @@ jobs:
                       message = str(failure.get('message') or failure)
                       return (f'[{phase}] {message}' if phase else message)
                   return str(failure)
-              parts.append('failures: ' + ' ~ '.join(failure_text(failure)[:200] for failure in failures[:10]))
+              # T-39 FAILURE DETAIL (2026-12-13). The message alone made the one historical failure
+              # unreadable. Run 48553582980 ended with a locator.click whose 200-character slice cut the
+              # locator at 'has: locator(\'[data-candidate-id="wsc-cb5a4886b1', before the selector tail,
+              # the call log or the stack - so the failing element could not be named and the cause stayed
+              # unestablished. The summary ALREADY records message AND stack (the spec's catch block
+              # captures stack[:2000] at L448-452); this step never read the stack and truncated the
+              # message. No new browser read, no new wait, no test change - the annotation reports data
+              # that was already being written.
+              #
+              # Caps, stated rather than guessed: message 1200, stack 900, at most 6 failures. Worst case
+              # is about 14,100 characters, inside the 20,000 this step prints and far inside GitHub's
+              # 65,535 annotation limit. This mirrors the T-38 step change already validated in CI
+              # (commit 057cde6), kept deliberately identical so the two steps behave the same way.
+              def failure_detail(failure):
+                  if not isinstance(failure, dict):
+                      return str(failure)[:1200]
+                  phase = failure.get('phase')
+                  message = str(failure.get('message') or failure)[:1200]
+                  stack = str(failure.get('stack') or '').strip()
+                  text = (f'[{phase}] {message}' if phase else message)
+                  # The stack names the awaiting call site; the message names the locator. T-39's one
+                  # failure could name neither, which is exactly why it is still OPEN.
+                  return text + (' ~~ stack: ' + stack[:900] if stack else '')
+              parts.append('failures: ' + ' ~ '.join(failure_detail(failure) for failure in failures[:6]))
           message = ' | '.join(str(part) for part in parts).replace('%', '%25').replace('\r', '').replace('\n', ' ')
           print(f'::{level} title=t39-workshop-apply-rollback::{message[:20000]}')
           if failures:

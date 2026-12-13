@@ -1890,3 +1890,18 @@ suites that read this file — pass 169/169.
 | **What it proves** | The interleaving is **possible** in the running product, and that state renders exactly as observed: `verified`, ledger title, no counts. |
 | **What it does not prove** | That this caused any earlier CI failure. The order is **constructed**, not observed; the earlier event order is not recoverable. Nor does it separate interleaving from record replacement — both present identically here. |
 | **Verified** | Spec parses (`node --check`). Gates: `t46-spec-syntax` 6/6, `t46-gate-integrity` 38/38, `source-syntax` 1/1, `real-browser-harness` 10/10, `stage-a-scene-gates` + `stage-a-scene-collected` 169/169. No browser on this host, so the route protocol and the cleanup ordering were validated by simulation, not execution. CI run `49070408484` @ `0cbe4ea` passed 8/8 with T-41 green and `0 skipped` in all six suite executions, so the held-response block executed; that run predates this cleanup correction. |
+
+---
+
+### L-133 · T-39's publish step keeps the failure message and stack it already had
+
+| | |
+| --- | --- |
+| **File** | `.github/workflows/apex-app-tests.yml` (T-39 publish step only, `Publish the T-39 result`) |
+| **Old** | ```parts.append('failures: ' + ' ~ '.join(failure_text(failure)[:200] for failure in failures[:10]))``` |
+| **New** | ```parts.append('failures: ' + ' ~ '.join(failure_detail(failure) for failure in failures[:6]))``` with `failure_detail` emitting `[phase] message[:1200]` plus `~~ stack: stack[:900]` |
+| **Reason** | T-39's single historical failure, run `48553582980`, was published with a 200-character slice that ended at `has: locator('[data-candidate-id="wsc-cb5a4886b1` — **mid-id**, with the selector tail, the call log and the stack all gone. The summary **already** records `message` and `stack[:2000]` (spec catch block, L448–452); the publish step never read the stack and truncated the message. So this is not new instrumentation: it surfaces data that was being written and then discarded. |
+| **Scope** | **Reporting only.** No test, assertion, action, retry, timeout, product code or assertion condition touched. T-39's spec is unchanged, so nothing can be masked. This mirrors the T-38 step change already validated in CI (`057cde6`), kept deliberately identical. |
+| **Caps** | message 1200, stack 900, at most 6 failures. Worst case ≈ 14,100 characters, inside the step's own `message[:20000]` print cap (`workflow` L948) and far inside GitHub's 65,535 annotation limit. |
+| **What it is for** | Any **future** recurrence. It cannot improve the record of `48553582980`, whose evidence is already lost. |
+| **Verified** | Workflow YAML parses; the extracted Python compiles; the step was executed against a summary carrying the **real historical failure shape**. Emitted fragment grew from 210 to 893 characters and now includes `Call log:`, the stack call site `t39-…spec.mjs:154:46`, the `stageAndVerify` frame and the test entry frame `:164:1` — **all absent before**. Green path unchanged (no failure block, `::notice`, exit 0); a string failure still renders. Gates: `stage-a-scene-gates` + `stage-a-scene-collected` 169/169; `t46-gate-integrity` + `t46-spec-syntax` 44/44; `source-syntax` 1/1; `real-browser-harness` 10/10. |
