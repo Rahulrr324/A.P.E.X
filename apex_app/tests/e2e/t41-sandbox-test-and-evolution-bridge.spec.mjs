@@ -358,6 +358,28 @@ test('T-41: the governance boundary refuses, a failing sandbox test blocks the a
     });
     await passing.candidate.locator('button', { hasText: 'Verify' }).click();
     await expect(passing.candidate.locator('.badge').first()).toHaveText('verified', { timeout: 30_000 });
+    // WAIT FOR THE COUNTS, NOT ONLY FOR THE BADGE.
+    //
+    // 'verified' is not proof that THIS page holds a verification record. The badge reads 'verified' in
+    // two different states: when this page's own verify response has been stored, and when the candidate
+    // ledger's verified flag is set while `verification` is still null (assets.js:6413). The second is
+    // reachable DURING the verify request. The server writes the record, answers the POST and broadcasts
+    // a workshop event; the SSE handler refreshes the listing, whose flag renders the same word before
+    // the fetch continuation (assets.js:6938) has stored anything. A badge wait can therefore be
+    // satisfied by a row with no counts yet, and a snapshot taken at that instant reads no counts.
+    //
+    // This is the supported RACE HYPOTHESIS, not a reconstruction of any particular CI run: the server
+    // writes the response before the broadcast, but that orders two server-side socket writes and says
+    // nothing about which browser-side continuation runs first.
+    //
+    // So wait for the runner's own counts text. It exists only when `verification` is non-null
+    // (assets.js:6561), and 'N passed, M failed' is emitted at exactly one place in the renderer
+    // (assets.js:6565), so the ledger badge cannot satisfy it. The wait is bounded and it THROWS if the
+    // counts never arrive - there is no fallback, no skip and no relaxed assertion, and the badge
+    // assertion above is kept, because the row must still say 'verified'.
+    const countsLine = passing.candidate.locator('p.meta').filter({ hasText: /(\d+) passed, (\d+) failed/ });
+    await expect(countsLine.first(), "T-41 the row must state the runner's counts after Verify")
+      .toHaveText(/(\d+) passed, (\d+) failed/, { timeout: 30_000 });
     // The pass count is the runner's own: two assertions, and the row says two.
     //
     // ONE EVALUATION, ONE DOM SNAPSHOT. The regex and the diagnostic both consume `snapshot.text`, taken
