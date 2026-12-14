@@ -293,3 +293,43 @@ test('T-38 REPORT: the workflow invokes tools/flake-report.mjs for both the hunt
   assert.ok(!workflow.includes('HUNTPY'), 'the old inline attempt publisher must be gone');
   assert.ok(!workflow.includes('TABLEPY'), 'the old inline table publisher must be gone');
 });
+
+// Run 49298769735 taught this the expensive way. The table used to be inline Python, which needs
+// nothing but the runner; a module needs the repository on disk. `flake-summary` had no checkout, so
+// `working-directory: apex_app` resolved to a directory that did not exist and the job died before
+// the table was computed. Any job that calls the module must check the repository out first.
+test('T-38 REPORT: every job that runs the module checks the repository out first', () => {
+  const workflowPath = path.join(APP_ROOT, '..', '.github', 'workflows', 'apex-app-tests.yml');
+  const workflow = fs.readFileSync(workflowPath, 'utf8');
+  const lines = workflow.split('\n');
+
+  // Split the file into jobs by their two-space-indented keys under `jobs:`.
+  const jobs = [];
+  let inJobs = false;
+  let current = null;
+  for (const line of lines) {
+    if (/^jobs:\s*$/.test(line)) { inJobs = true; continue; }
+    if (!inJobs) continue;
+    const jobStart = /^ {2}(\w[\w-]*):\s*$/.exec(line);
+    if (jobStart) { current = { name: jobStart[1], body: [] }; jobs.push(current); continue; }
+    if (current) current.body.push(line);
+  }
+  assert.ok(jobs.length >= 2, `expected to parse jobs, got ${jobs.length}`);
+
+  const callers = jobs.filter((j) => j.body.join('\n').includes('tools/flake-report.mjs'));
+  assert.ok(callers.length >= 2, 'the hunt and the table jobs both call the module');
+  for (const job of callers) {
+    const body = job.body.join('\n');
+    assert.match(
+      body,
+      /uses:\s*actions\/checkout@/,
+      `job "${job.name}" runs tools/flake-report.mjs but never checks the repository out`,
+    );
+    // The module is addressed relative to apex_app, so the caller must be standing in it.
+    assert.match(
+      body,
+      /working-directory:\s*apex_app/,
+      `job "${job.name}" calls the module from a directory where tools/ does not resolve`,
+    );
+  }
+});

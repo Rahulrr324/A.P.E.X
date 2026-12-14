@@ -94,6 +94,10 @@ jobs:
     needs: flake-hunt
     runs-on: ubuntu-latest
     steps:
+      # The table is computed by tools/flake-report.mjs, so this job needs the repository.
+      # The per-attempt publisher runs in a job that already checks out; this one did not.
+      - name: Check out the repository
+        uses: actions/checkout@v4
       - name: Collect every attempt
         uses: actions/download-artifact@v4
         with:
