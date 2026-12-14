@@ -67,96 +67,16 @@ jobs:
       # The JSON reporter keeps each failure's message, so the message travels.
       - name: Publish attempt ${{ matrix.attempt }}
         if: always()
+        working-directory: apex_app
         shell: bash
         run: |
-          python3 - "${{ matrix.attempt }}" "${{ steps.hunt.outcome }}" <<'HUNTPY'
-          import json, os, sys
-          attempt = sys.argv[1]
-          outcome = sys.argv[2] if len(sys.argv) > 2 else 'unknown'
-          temp = os.environ.get('RUNNER_TEMP', '/tmp')
-          path = os.path.join(temp, f'hunt-{attempt}.json')
-          lines = []
-          if not os.path.exists(path):
-              lines.append(f'attempt {attempt}: {outcome} - no JSON report was written')
-          else:
-              data = json.load(open(path, encoding='utf-8'))
-
-              def walk(suite, prefix=''):
-                  """Every spec, recursing into nested describes."""
-                  for spec in suite.get('specs', []):
-                      yield spec
-                  for child in suite.get('suites', []):
-                      yield from walk(child, prefix)
-
-              # A GitHub workflow-command annotation is SINGLE-LINE: everything after the first
-              # newline is discarded by the runner. Playwright's assertion message is multi-line
-              # (`expect(locator).toHaveText(expected) failed`, blank line, `Locator: ...`,
-              # `Expected: ...`, `Received: ...`, `Timeout: ...`, `Call log:`), so the old
-              # `error[:300]` published the header and dropped everything that identifies the
-              # failure - which assertion, which element, what it saw. Collapsing the newlines
-              # keeps all of it on the one line GitHub will actually show.
-              def one_line(text):
-                  return ' '.join(str(text).split())
-
-              # Pull the parts out of the raw message BEFORE collapsing, so the order survives.
-              def failure_brief(error):
-                  if not isinstance(error, dict):
-                      return one_line(error)[:1100] or '(no message)'
-                  message = str(error.get('message') or '')
-                  stack = str(error.get('stack') or '')
-                  # The labelled assertion (`expect(locator, 'T-38 ...')`) leads the message.
-                  # Playwright prefixes it with 'Error: ' and separates it from the matcher
-                  # block with a blank line.
-                  head = one_line(message.split('\n')[0])
-                  rest = one_line(message)
-                  if head and rest.startswith(head):
-                      rest = rest[len(head):].strip()
-                  # The first non-node_modules frame names the line that failed.
-                  frame = ''
-                  for line in stack.split('\n'):
-                      line = line.strip()
-                      if line.startswith('at ') and 'node_modules' not in line:
-                          frame = one_line(line)
-                          break
-                  body = f'{head} | {rest}' if rest else head
-                  if frame:
-                      body += f' | {frame}'
-                  return body[:1100] if body else '(no message)'
-
-              total = 0
-              failed = []
-              skipped = 0
-              for suite in data.get('suites', []):
-                  for spec in walk(suite):
-                      for test in spec.get('tests', []):
-                          results = test.get('results', [])
-                          if not results:
-                              continue
-                          total += 1
-                          final = results[-1]
-                          if final.get('status') == 'skipped':
-                              skipped += 1
-                          elif final.get('status') != 'passed':
-                              # The assertion text, not the title, on ONE LINE - the runner will drop
-                              # anything after a newline. 1100 characters carries the label, the
-                              # locator, Expected/Received and the failing stack frame; the number
-                              # of detailed entries is bounded below (15 x 1100 plus headers stays
-                              # far inside the 65,535-character annotation limit).
-                              failed.append(f"{spec.get('title', '?')} => {failure_brief(final.get('error') or {})}")
-              lines.append(f'attempt {attempt}: {outcome} - {total} test(s), {len(failed)} failed, {skipped} skipped')
-              # BOUNDED DETAIL. 1100 characters of detail for every failure would exceed GitHub's
-              # 65,535-character annotation limit if a whole suite went red (82 x 1100). The first
-              # 15 failures get the full detail; the rest are counted, not silently dropped.
-              for entry in failed[:15]:
-                  lines.append(f'attempt {attempt} FAILED: {entry}')
-              if len(failed) > 15:
-                  lines.append(f'attempt {attempt} FAILED: ... and {len(failed) - 15} more failed test(s), detail omitted (see the attempt artifact)')
-              # A flake is a test that failed in SOME attempts and passed in others. A single attempt
-              # cannot know that, so each attempt publishes its own outcome and the summary job below
-              # intersects them.
-          level = 'warning' if outcome != 'success' else 'notice'
-          print(f'::{"warning" if level == "warning" else "notice"} title=flake-hunt-attempt-{attempt}::' + ' ~ '.join(lines))
-          HUNTPY
+          # ONE ANNOTATION PER ATTEMPT, carrying every failed test's OWN ASSERTION TEXT, drawn from the
+          # Playwright JSON report. The formatter lives in tools/flake-report.mjs so the code CI runs is
+          # the code the unit tests drive (tests/t38-flake-report.test.js) - a formatter that only runs
+          # inside a workflow is a formatter nothing tests. It prints one single-line workflow command
+          # (newlines and `%` escaped) and always exits 0: a reporting step must not turn a red test
+          # into two red steps, and must not hide one either.
+          node tools/flake-report.mjs hunt "${{ matrix.attempt }}" "${{ steps.hunt.outcome }}"
       - name: Keep the attempt's log
         if: always()
         uses: actions/upload-artifact@v4
@@ -183,76 +103,13 @@ jobs:
       # that one test produced different outcomes on identical code. That is decidable from the five JSON
       # reports and it is the only thing this job may claim.
       - name: Compute the flake table
+        working-directory: apex_app
         shell: bash
         run: |
-          python3 <<'TABLEPY'
-          import glob, json, os, collections
-          root = os.path.join(os.environ.get('RUNNER_TEMP', '/tmp'), 'hunt')
-          reports = sorted(glob.glob(os.path.join(root, '**', 'hunt-*.json'), recursive=True))
-          outcomes = collections.defaultdict(list)   # title -> [(attempt, status, message)]
-          attempts_seen = []
-          for path in reports:
-              attempt = os.path.basename(path).replace('hunt-', '').replace('.json', '')
-              attempts_seen.append(attempt)
-              data = json.load(open(path, encoding='utf-8'))
-
-              def walk(suite):
-                  for spec in suite.get('specs', []):
-                      yield spec
-                  for child in suite.get('suites', []):
-                      yield from walk(child)
-
-              for suite in data.get('suites', []):
-                  for spec in walk(suite):
-                      for test in spec.get('tests', []):
-                          results = test.get('results', [])
-                          if not results:
-                              continue
-                          final = results[-1]
-                          message = (final.get('error') or {}).get('message') or ''
-                          outcomes[spec.get('title', '?')].append((attempt, final.get('status'), message))
-
-          lines = []
-          lines.append(f'attempts collected: {len(attempts_seen)} ({", ".join(attempts_seen) or "none"})')
-          if not outcomes:
-              lines.append('NO TABLE: no JSON report was collected, so no variance was measured')
-          else:
-              flaky, always_failed, always_passed = [], [], []
-              for title, records in sorted(outcomes.items()):
-                  statuses = {status for _, status, _ in records}
-                  if len(statuses) > 1 and 'skipped' not in statuses:
-                      flaky.append((title, records))
-                  elif statuses == {'failed'}:
-                      always_failed.append(title)
-                  elif statuses == {'passed'}:
-                      always_passed.append(title)
-              lines.append(f'{len(outcomes)} distinct test(s): {len(flaky)} flaky, {len(always_failed)} always failing, {len(always_passed)} always passing')
-              for title, records in flaky:
-                  # ONE LINE: a workflow-command annotation is single-line, so a multi-line
-                  # Playwright message used to publish its header and drop the expectation. The
-                  # newlines are collapsed here so the label, locator and Expected/Received all
-                  # survive - the same fix the per-attempt annotation needed.
-                  detail = '; '.join(
-                      f"#{attempt}={status}" + (f" [{' '.join(message.split())[:160]}]" if status != 'passed' and message else '')
-                      for attempt, status, message in records)
-                  lines.append(f'FLAKY: {title} ~~ {detail}')
-              for title in always_failed:
-                  lines.append(f'ALWAYS FAILING: {title}')
-              # Deterministic failures are NOT flakes and must not be averaged into a rate. A test that
-              # failed 5/5 is a real defect; calling it flaky would excuse it.
-              if always_failed:
-                  lines.append('the always-failing tests above are DEFECTS, not flakes - they are excluded from the rate')
-          body = ' ~ '.join(lines)
-          # The whole table in one annotation: this environment reads annotations, not artifacts.
-          print(f'::{"warning" if any(l.startswith(("FLAKY", "ALWAYS")) for l in lines) else "notice"} title=flake-table::{body}')
-          # And a plain-text copy, so the table is greppable outside GitHub's UI.
-          out = os.path.join(os.environ.get('RUNNER_TEMP', '/tmp'), 'flake-table.txt')
-          open(out, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
-          with open(os.environ.get('GITHUB_STEP_SUMMARY', os.devnull), 'a', encoding='utf-8') as handle:
-              handle.write('## Flake table (5 identical runs)\n\n')
-              for line in lines:
-                  handle.write(f'- {line}\n')
-          TABLEPY
+          # THE TABLE IS COMPUTED, NOT SUMMARISED, from the five collected JSON reports. The same module
+          # the hunt step uses (tools/flake-report.mjs) prints the annotation, writes flake-table.txt and
+          # appends the markdown copy to the step summary.
+          node tools/flake-report.mjs table
       - name: Keep the table
         if: always()
         uses: actions/upload-artifact@v4

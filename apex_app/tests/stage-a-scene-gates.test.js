@@ -1824,10 +1824,14 @@ test('B3 FLAKE-HUNT: five identical runs exist in CI, and the table is computed 
   assert.match(workflow, /fail-fast: false/);
   // Each attempt publishes its failures' OWN assertion text, not a count.
   assert.match(workflow, /hunt-\$\{\{ matrix\.attempt \}\}\.json/);
-  assert.match(workflow, /\(final\.get\('error'\) or \{\}\)\.get\('message'\)/);
+  // The formatter is one module both the workflow and the unit tests drive, so what CI runs is what
+  // the tests exercise. (It replaced inline Python in L-135; the gate names the call, not the internals.)
+  assert.match(workflow, /node tools\/flake-report\.mjs hunt/);
+  assert.match(workflow, /node tools\/flake-report\.mjs table/);
   // The summary distinguishes a flake from a deterministic failure, because they are different defects.
-  assert.match(workflow, /flaky, always_failed, always_passed = \[\], \[\], \[\]/);
-  assert.match(workflow, /the always-failing tests above are DEFECTS, not flakes/);
+  const reporter = readFileSync(join(appRoot, 'tools', 'flake-report.mjs'), 'utf8');
+  assert.match(reporter, /const flaky = \[\];\n  const alwaysFailed = \[\];\n  const alwaysPassed = \[\];/);
+  assert.match(reporter, /the always-failing tests above are DEFECTS, not flakes/);
 });
 
 test('B1: every module declares a timestamp even when its reading carries none', () => {
