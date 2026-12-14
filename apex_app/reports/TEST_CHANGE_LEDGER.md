@@ -1905,3 +1905,16 @@ suites that read this file — pass 169/169.
 | **Caps** | message 1200, stack 900, at most 6 failures. Worst case ≈ 14,100 characters, inside the step's own `message[:20000]` print cap (`workflow` L948) and far inside GitHub's 65,535 annotation limit. |
 | **What it is for** | Any **future** recurrence. It cannot improve the record of `48553582980`, whose evidence is already lost. |
 | **Verified** | Workflow YAML parses; the extracted Python compiles; the step was executed against a summary carrying the **real historical failure shape**. Emitted fragment grew from 210 to 893 characters and now includes `Call log:`, the stack call site `t39-…spec.mjs:154:46`, the `stageAndVerify` frame and the test entry frame `:164:1` — **all absent before**. Green path unchanged (no failure block, `::notice`, exit 0); a string failure still renders. Gates: `stage-a-scene-gates` + `stage-a-scene-collected` 169/169; `t46-gate-integrity` + `t46-spec-syntax` 44/44; `source-syntax` 1/1; `real-browser-harness` 10/10. |
+
+### L-134 · §11 records T-41's observed state and its constructed reachability as separate facts
+
+| Field | Value |
+|---|---|
+| **Change** | Appended §11 to `reports/SCENE_STATUS_PAIR_REPORT.md`. The report previously ended at §10 (340 lines); it now ends at §11 (450 lines). |
+| **Files** | `apex_app/reports/SCENE_STATUS_PAIR_REPORT.md` (report section), `apex_app/reports/TEST_CHANGE_LEDGER.md` (this entry). Nothing else. |
+| **Scope** | **Reports only.** No test, assertion, retry, timeout, action, product code or assertion condition touched. No workflow change. |
+| **Why it is separate** | Run `49051974523` (`057cde6`) recorded a rendered state — `badge=verified`, `verified-by=FROM-LEDGER`, `counts=none` — in its own annotation. That is a historical **observation**. It is not a record of the event order that produced it. §11 keeps those apart so neither is over-read. |
+| **What §11 does not say** | It does not name a cause, does not claim the historical failure is fixed, and does not claim the constructed ordering is the historical one. The absence of an artificial hold at `057cde6` is **not** treated as evidence that a real response could not have been pending. |
+| **Evidence relied on** | `49051974523`’s own annotation (failure detail); `49070408484` @ `0cbe4ea` and `49080571758` @ `155ecf4`, both 8/8, flake tables `82 distinct: 0 flaky, 0 always failing, 82 always passing`, both T-41 `notice`; spec blobs `f3db7c8` (`0cbe4ea`) vs `2a9988a` (`155ecf4`, `7940453`); `assets.js` blob `b23932b` identical at all four commits cited. |
+| **Timestamps** | GitHub `created_at` values are quoted raw and are future-dated relative to the record date of 2026-12-11 UTC. The discrepancy is stated as unreconciled; no ordering is inferred from it. |
+| **Status after this entry** | **T-41 OPEN** — reachability demonstrated, cause not established. **T-39 OPEN.** `/desk` provisional/non-default; `/desk` and `/scene` appearance UNVERIFIED. No cutover, merge, old-UI deletion, or DESK-2. |

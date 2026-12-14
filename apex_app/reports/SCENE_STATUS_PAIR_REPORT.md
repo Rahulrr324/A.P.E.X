@@ -338,3 +338,113 @@ remains OPEN.**
 No CI was rerun for this entry, and no code, test, assertion or product change was made. **`/desk` and
 `/scene` visual appearance remain UNVERIFIED** pending the owner's review. No cutover, no merge, no old-UI
 deletion, no DESK-2.
+
+## 11. T-41: a state observed historically, and a reachability demonstrated later (recorded additively)
+
+**This section separates three things that must not be merged:** what one historical failure actually recorded, what that record does *not* reveal, and what a later controlled test demonstrated. It does not identify a cause, and it does not resolve T-41.
+
+**All line references are qualified by commit.** They are not interchangeable: the spec file differs across the commits cited here.
+
+### 1. Historical observation — the rendered state, directly recorded
+
+The failure behind T-41 is run **`49051974523`**, at spec commit **`057cde6`**. Measured directly: conclusion `failure`, one failed job — *Flake hunt (run 5 of 5)* — whose annotation at level `warning` reads:
+
+> `attempt 5: failure - 82 test(s), 1 failed, 0 skipped ~ attempt 5 FAILED: T-41: the governance boundary refuses, a failing sandbox test blocks the apply, a passing one allows it, and the trace holds the chain => Error: the row must state the runner's counts: counts=none verified-by=FROM-LEDGER badge=verified sandbox-meta=none proposal-attr=no id=wsc-9aa104398862 chars=181`
+
+**This is direct evidence of the rendered state at the moment the assertion failed:** badge text `verified`, title on the ledger branch (`verified-by=FROM-LEDGER`), and no counts line (`counts=none`). Those three facts were **observed**, in CI, on one specific occasion. They are not a construction and not an inference.
+
+The diagnostic was produced by a single-evaluation snapshot helper so that the evidence describes the same DOM read the assertion judged; at `057cde6` that helper is `takeRowSnapshot` (`L120`–`L136`), consumed once at **L372** and judged at **L375**.
+
+### 2. Historical cause and event order — not revealed
+
+**The diagnostic records a state, not a sequence.** It carries no timestamp, no request-in-flight flag, no listing-refresh counter and no ordering record. From this single line it is **not possible to determine**:
+
+- whether the page's own Verify response had already landed, was still pending, or had landed and been written somewhere the row did not render from;
+- whether a candidate-listing refresh had run, and whether one had replaced or re-merged the candidate objects;
+- what order the response, the SSE event, the refresh and the render actually occurred in.
+
+**The historical test had no artificial test-route hold.** That absence must not be read as evidence either way: it says nothing about whether a *real* response could have been pending at that moment. Nothing in the record excludes a naturally pending response.
+
+What can be said from source is narrower and worth stating precisely, because it bears on how the state can arise at all:
+
+- A `workshop` SSE event triggers `refreshCandidateListing()` (`assets.js:10897` → `:10904`), which re-reads the ledger (`:6322`) and re-merges it (`:6323`).
+- That merge **never synthesises a verification** — `verification: existing.verification ?? null` (`:6256`) — while it does carry the ledger flag, `verifiedFromListing: existing.verifiedFromListing === true || record.verified === true` (`:6259`).
+- Therefore a listing refresh can put the ledger badge on the row **with no counts**, independently of whether this page's own response has arrived. The counts appear only when the response's continuation writes `current.verification = data` (`:6938`).
+- At `057cde6` the test clicked Verify at **L359** and waited **only** for the badge text (**L360**). It had **no wait for the counts line** — that wait was added later (L-131) and first appears at `f1e4fda` — and **no request interception of any kind** (`VERIFY_ROUTE` first appears at `0cbe4ea`).
+
+So the historical snapshot was taken at a point where the badge—not the counts—was the synchronisation. **A response still in flight is a live and consistent possibility.** It is not established: the record contains nothing that would confirm it, and this section does not assert it.
+
+### 3. Controlled reproduction — reachability under a constructed ordering
+
+The later test constructs the ordering deliberately, using only the real server and the existing fixture. The route block is untouched by the cleanup correction described below, so it carries identical line numbers in every commit cited:
+
+- `page.route('**/api/workshop/verify-file', handler, { times: 1 })` — **L385** at `0cbe4ea`, `155ecf4`, `7940453`.
+- The handler calls **`route.fetch()` first** — **L397** in all three. The real request reaches the real server: the parser and the real `node --test` runner execute, `verification.json` is written, the POST is answered, and the `workshop` SSE event is broadcast.
+- `route.fetch()` resolves only once that response exists, so the ready signal at **L400** means **the server has already completed verification**.
+- The handler then awaits a gate **before** `route.fulfill()` — **L401 → L403** — so browser delivery is held while the server has already answered.
+
+Holding before `route.fetch()` would be broken on its own terms: the request would never reach the server, so there would be no record, no broadcast and no listing flag.
+
+#### Run `49070408484` @ `0cbe4ea`
+
+**Success, 8/8 jobs.** Flake table verbatim: `attempts collected: 5 (1, 2, 3, 4, 5) ~ 82 distinct test(s): 0 flaky, 0 always failing, 82 always passing`. All five hunts `82 test(s), 0 failed, 0 skipped` at level `notice`; the browser-verification annotation lists `t41-sandbox-test-and-evolution-bridge.spec.mjs -> 1 passed`.
+
+With the response provably produced and provably undelivered, the test asserted against the **live page**, at that commit's line numbers:
+
+| Assertion | Line at `0cbe4ea` | Result |
+|---|---|---|
+| badge text is `verified` | **L435** | passed |
+| badge `title` matches `/candidate ledger/` | **L437** | passed |
+| `countsLine` `toHaveCount(0)` | **L440** | passed |
+
+The **title** is the discriminator, not the text: `assets.js:6416` writes it **only** on the `fromListing` branch (`:6413`). The counts text renders only when `candidate.verification` is non-null (`:6561`), emitted at exactly one place (`:6565`). The `assets.js` blob is identical at `057cde6`, `0cbe4ea`, `155ecf4` and `7940453`, so these renderer references are stable across every commit cited here.
+
+**After release**, the response was fulfilled and the walk resumed: the counts line appeared (the wait added in L-131, **L496** at `0cbe4ea`), and the snapshot was re-read with both numeric guards unchanged — `>= 2` (**L513**) and `=== 0` (**L514**).
+
+**This demonstrates reachability under a constructed ordering.** It does not reproduce the historical run's ordering, and it does not show that the historical run occurred in the order constructed here.
+
+### 4. The cleanup correction, and which commit carries it
+
+**The spec at `0cbe4ea` and at `155ecf4` are not the same file:** blob `f3db7c8` versus `2a9988a` — **20 insertions, 8 deletions**, all inside the settle/cleanup block.
+
+At **`0cbe4ea`**, `handlerIsSettled` is declared **inside** the `finally` (**L463**), and the settle assertion sits **inside that same `finally`** at **L471**, immediately before the closing brace at **L472**. There it can throw a second error while a body error is already unwinding and thereby **replace the original failure**. The bounded wait also used `page.waitForTimeout(50)`, which requires a usable page.
+
+At **`155ecf4`** — identically at **`7940453`**, same blob `2a9988a` — the declaration was hoisted outside the inner `try` (**L413**), the wait became a timer-based `sleep(50)`, and the assertion moved to **L484**, after the inner `try/finally`, which closes at **L478**. It runs on the normal path and is skipped when the body already holds an error. The cleanup verb **records** the settle rather than asserting it.
+
+#### Run `49080571758` @ `155ecf4`
+
+**Success, 8/8 jobs.** Flake table verbatim: `attempts collected: 5 (1, 2, 3, 4, 5) ~ 82 distinct test(s): 0 flaky, 0 always failing, 82 always passing`. All five hunts `82 test(s), 0 failed, 0 skipped`; `t41-…spec.mjs -> 1 passed`.
+
+Held-state assertions sit at **L438** (badge), **L440** (title), **L443** (counts) — shifted +3 by the hoisted declaration. Post-release counts wait **L508**; numeric guards **L525**, **L526**.
+
+**This run establishes only** that the corrected cleanup does not break the held-response block, and that T-41 passes in all six suite executions. It does **not** re-observe the held state independently.
+
+### 5. What is proven, and what is not
+
+| | Status |
+|---|---|
+| The rendered state (`verified`, ledger-derived title, no counts) occurred **historically**, in `49051974523` | **Observed** — directly recorded by the run's own diagnostic |
+| The state is **reachable** under a constructed ordering — real response produced, browser delivery withheld | **Demonstrated** — runs `49070408484`, `49080571758` |
+| The **event order** that produced the historical snapshot | **Unknown** — no artifact preserves it |
+| Whether the real response was pending, delivered, or written to a stale object at that moment | **Unknown** — the diagnostic cannot distinguish these |
+| A **root cause** | **Not established** |
+| The historical failure being **fixed** | **Not claimed** — a green run cannot close a defect whose occurrence was never reconstructed |
+
+The later test **does not distinguish between the orders** that would each produce this state. A pending response and a listing refresh that re-merged the record before delivery present identically at the assertion: same badge, same ledger title, same absent counts. Both orders are compatible with the historical record; neither is established as its cause.
+
+### 6. What is still missing
+
+The evidence for the constructed reproduction is the **passing assertions themselves**. No screenshot or DOM dump was captured during the held window, and the four screenshots sit at different lines per commit:
+
+- At **`0cbe4ea`**: **L311, L349, L541, L597**; held window **L401 → L461**.
+- At **`155ecf4`** / **`7940453`**: **L311, L349, L553, L609**; held window **L401 → L470**.
+
+All four fall outside the held window in both revisions. The `run.ordering` record lives in `reports/t41-sandbox-test-and-evolution-bridge.json`, which **is not uploaded as an artifact**. For the historical failure, no artifact exists at all: the diagnostic line is the entire record.
+
+### 7. A note on the run timestamps
+
+Every run cited carries **GitHub's raw `created_at`, unmodified**: `49051974523` → `2026-12-13T01:36:21Z`; `49070408484` → `2026-12-13T05:11:58Z`; `49080571758` → `2026-12-13T07:12:19Z`. **All three are future-dated relative to this record's date of 2026-12-11 UTC.** The discrepancy is **unreconciled**: no explanation is offered and none is inferred. These values identify *which* runs are meant; they are not used to establish ordering and are not evidence about the tests. Nothing in this section depends on them.
+
+### 8. Standing
+
+**T-41 remains OPEN** — the rendered state was observed historically, but the ordering that produced it was not, and the later test demonstrates reachability only. **T-39 remains OPEN.** `/desk` remains **provisional and non-default**; **`/desk` and `/scene` visual appearance remain UNVERIFIED** pending owner review. No cutover, no merge, no old-UI deletion, and no DESK-2.
