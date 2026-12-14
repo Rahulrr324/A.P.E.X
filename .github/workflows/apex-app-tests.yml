@@ -88,6 +88,41 @@ jobs:
                   for child in suite.get('suites', []):
                       yield from walk(child, prefix)
 
+              # A GitHub workflow-command annotation is SINGLE-LINE: everything after the first
+              # newline is discarded by the runner. Playwright's assertion message is multi-line
+              # (`expect(locator).toHaveText(expected) failed`, blank line, `Locator: ...`,
+              # `Expected: ...`, `Received: ...`, `Timeout: ...`, `Call log:`), so the old
+              # `error[:300]` published the header and dropped everything that identifies the
+              # failure - which assertion, which element, what it saw. Collapsing the newlines
+              # keeps all of it on the one line GitHub will actually show.
+              def one_line(text):
+                  return ' '.join(str(text).split())
+
+              # Pull the parts out of the raw message BEFORE collapsing, so the order survives.
+              def failure_brief(error):
+                  if not isinstance(error, dict):
+                      return one_line(error)[:1100] or '(no message)'
+                  message = str(error.get('message') or '')
+                  stack = str(error.get('stack') or '')
+                  # The labelled assertion (`expect(locator, 'T-38 ...')`) leads the message.
+                  # Playwright prefixes it with 'Error: ' and separates it from the matcher
+                  # block with a blank line.
+                  head = one_line(message.split('\n')[0])
+                  rest = one_line(message)
+                  if head and rest.startswith(head):
+                      rest = rest[len(head):].strip()
+                  # The first non-node_modules frame names the line that failed.
+                  frame = ''
+                  for line in stack.split('\n'):
+                      line = line.strip()
+                      if line.startswith('at ') and 'node_modules' not in line:
+                          frame = one_line(line)
+                          break
+                  body = f'{head} | {rest}' if rest else head
+                  if frame:
+                      body += f' | {frame}'
+                  return body[:1100] if body else '(no message)'
+
               total = 0
               failed = []
               skipped = 0
@@ -102,13 +137,20 @@ jobs:
                           if final.get('status') == 'skipped':
                               skipped += 1
                           elif final.get('status') != 'passed':
-                              # The assertion text, not the title. Trimmed to keep the annotation readable
-                              # but never trimmed to a count - the first 300 chars carry the expectation.
-                              error = (final.get('error') or {}).get('message') or '(no message)'
-                              failed.append(f"{spec.get('title', '?')} => {error[:300]}")
+                              # The assertion text, not the title, on ONE LINE - the runner will drop
+                              # anything after a newline. 1100 characters carries the label, the
+                              # locator, Expected/Received and the failing stack frame; the number
+                              # of detailed entries is bounded below (15 x 1100 plus headers stays
+                              # far inside the 65,535-character annotation limit).
+                              failed.append(f"{spec.get('title', '?')} => {failure_brief(final.get('error') or {})}")
               lines.append(f'attempt {attempt}: {outcome} - {total} test(s), {len(failed)} failed, {skipped} skipped')
-              for entry in failed:
+              # BOUNDED DETAIL. 1100 characters of detail for every failure would exceed GitHub's
+              # 65,535-character annotation limit if a whole suite went red (82 x 1100). The first
+              # 15 failures get the full detail; the rest are counted, not silently dropped.
+              for entry in failed[:15]:
                   lines.append(f'attempt {attempt} FAILED: {entry}')
+              if len(failed) > 15:
+                  lines.append(f'attempt {attempt} FAILED: ... and {len(failed) - 15} more failed test(s), detail omitted (see the attempt artifact)')
               # A flake is a test that failed in SOME attempts and passed in others. A single attempt
               # cannot know that, so each attempt publishes its own outcome and the summary job below
               # intersects them.
@@ -186,8 +228,12 @@ jobs:
                       always_passed.append(title)
               lines.append(f'{len(outcomes)} distinct test(s): {len(flaky)} flaky, {len(always_failed)} always failing, {len(always_passed)} always passing')
               for title, records in flaky:
+                  # ONE LINE: a workflow-command annotation is single-line, so a multi-line
+                  # Playwright message used to publish its header and drop the expectation. The
+                  # newlines are collapsed here so the label, locator and Expected/Received all
+                  # survive - the same fix the per-attempt annotation needed.
                   detail = '; '.join(
-                      f"#{attempt}={status}" + (f" [{message[:160]}]" if status != 'passed' and message else '')
+                      f"#{attempt}={status}" + (f" [{' '.join(message.split())[:160]}]" if status != 'passed' and message else '')
                       for attempt, status, message in records)
                   lines.append(f'FLAKY: {title} ~~ {detail}')
               for title in always_failed:

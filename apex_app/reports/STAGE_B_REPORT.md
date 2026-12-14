@@ -383,7 +383,8 @@ the eight were in the product or in the harness's account of the product:
 8. **An assertion that could not say its own name** (`48245999992`). Not a product defect but the reason six
    others were invisible: Playwright prints failures in ANSI colour and GitHub truncates from the front, so the
    expected text never survived. All 27 `toContainText` assertions in t38/t40 now carry `T-38 <element>` /
-   `T-40 <element>`, printed **before** the coloured block. The very next run failed with
+   `T-40 <element>`, printed **before** the coloured block. (The four `toHaveText` badge assertions in t38 were
+   not covered by that pass - see the correction in §9.6.) The very next run failed with
    `T-40 greeting-candidate` and `T-40 data-candidate` - which is how (7) was found at all.
 
 **(6) is the one worth reading twice.** L-100 fixed the request list. The next run failed 4/5 on console errors
@@ -411,10 +412,15 @@ so nothing can be said to have fixed it.
 
 ### 9.6 T-38 - the instrument is fixed; the cause is not proven
 
-T-38 flaked **twice** in this sequence (`48208062588`, `48228618005`), both times on `toContainText` with the
-expected text clipped out of GitHub's annotation. **I never changed T-38's assertions or the product code they
-read.** Its final runs are 5/5 and then 5/5 again, which is evidence and not proof: a 2-in-9 historical rate and
-two clean runs are entirely compatible.
+T-38 flaked **twice** in this sequence (`48208062588`, `48228618005`), both times with the expected text
+clipped out of GitHub's annotation. **Correction (2026-12-14): the assertion types were not both
+`toContainText`.** Run `48208062588` (attempt 3) failed on **`toHaveText`**; run `48228618005` (attempt 1)
+failed on `toContainText` - both readable from their own flake-table annotations. This is a misstatement in
+this report, corrected here rather than silently rewritten. No cause is claimed for either failure. Note also
+that the L-107 labelling pass covered `toContainText` and `not.toContainText` only: the four `toHaveText` badge
+assertions in T-38 were unlabelled until the following change. **I never changed T-38's assertions or the
+product code they read.** Its final runs are 5/5 and then 5/5 again, which is evidence and not proof: a 2-in-9
+historical rate and two clean runs are entirely compatible.
 
 **What did change is the instrument.** Every `toContainText` and `not.toContainText` in T-38 now carries
 `T-38 <element>`, printed before Playwright's coloured block, so the next failure will name its element the way
@@ -445,7 +451,8 @@ become **false**, and each replacement is stricter:
 
 ## 11. What remains open
 
-1. **T-38's intermittent `toContainText`, 2 failures in 9 recorded runs, unexplained.** §9.6. It passed 5/5 in
+1. **T-38's intermittent assertion failure, 2 failures in 9 recorded runs, unexplained.** §9.6. One was
+   `toHaveText`, one `toContainText` (see the correction in §9.6; not "both `toContainText`"). It passed 5/5 in
    both final hunts, which is not the same as fixed: nothing was changed, so nothing can be said to have fixed
    it. Its assertions now carry labels so the next occurrence names its element; that is a better instrument,
    not a diagnosis. **Not marked closed.**

@@ -1187,6 +1187,15 @@ does not relax a gate - a wrong value still fails immediately - it stops a corre
 `toContainText` in those files loses its label. It caught two I had missed while writing the labels
 (`not.toContainText` on `#ws-changeset-state`, and `refusalBox`).
 
+**Correction (2026-12-14).** The sentence above reads as if T-38 flaked on `toContainText` in `48245999992`;
+it did not flake in that run at all - the "0/5 this run" already says so, and the run's own attempt annotations
+name T-40 (attempt 2), T-46 (attempt 3) and B4 (attempts 4 and 5). (That run's flake table said "3 flaky" but
+its annotation was cut at a newline after the first entry, so only one name was ever readable.) Separately,
+T-38's two recorded failures elsewhere are not both `toContainText`: `48208062588` (attempt 3) failed on
+`toHaveText`, `48228618005` (attempt 1) on `toContainText` - from their own flake-table annotations. The
+labelling pass described in this entry covered `toContainText` and `not.toContainText` only; the four
+`toHaveText` badge assertions in t38 were left unlabelled until L-135.
+
 ### L-108 - A field the client never read
 
 **Reason.** `48251621873`: **1 flaky, 0 always failing**, and the flake was readable for the first time:
@@ -1918,3 +1927,16 @@ suites that read this file — pass 169/169.
 | **Evidence relied on** | `49051974523`’s own annotation (failure detail); `49070408484` @ `0cbe4ea` and `49080571758` @ `155ecf4`, both 8/8, flake tables `82 distinct: 0 flaky, 0 always failing, 82 always passing`, both T-41 `notice`; spec blobs `f3db7c8` (`0cbe4ea`) vs `2a9988a` (`155ecf4`, `7940453`); `assets.js` blob `b23932b` identical at all four commits cited. |
 | **Timestamps** | GitHub `created_at` values are quoted raw and are future-dated relative to the record date of 2026-12-11 UTC. The discrepancy is stated as unreconciled; no ordering is inferred from it. |
 | **Status after this entry** | **T-41 OPEN** — reachability demonstrated, cause not established. **T-39 OPEN.** `/desk` provisional/non-default; `/desk` and `/scene` appearance UNVERIFIED. No cutover, merge, old-UI deletion, or DESK-2. |
+
+### L-135 · T-38's badge assertions name themselves, and its failure annotation stops losing the evidence
+
+| Field | Value |
+|---|---|
+| **Change** | `.github/workflows/apex-app-tests.yml` (flake-hunt "Publish attempt" step and the flake-summary table), `apex_app/tests/e2e/t38-values-workspace-trace.spec.mjs` (four `toHaveText` labels only), `apex_app/reports/STAGE_B_REPORT.md` (§9 defect list, §9.6, §11 corrections), `apex_app/reports/TEST_CHANGE_LEDGER.md` (this entry and the L-107 correction). Nothing else. |
+| **Why** | Run `49217164829` @ `4c0ba98` failed Flake hunt 1/5 on one T-38 `toHaveText` assertion, and the annotation could not say which: a GitHub workflow-command annotation is single-line, Playwright's assertion message is multi-line, and the publisher passed `error[:300]` through unescaped — so everything after `expect(locator).toHaveText(expected) failed` was dropped. The four badge assertions were also unlabelled (L-107 labelled only `toContainText`/`not.toContainText`). |
+| **Spec change** | Labels only, on the four `.badge` `toHaveText` waits (L283, L287, L325, L327): `T-38 brokenCandidate badge before verify`, `… after verify`, `T-38 validCandidate badge before verify`, `… after verify`. Locators, expected values and timeouts are **unchanged** (25 s kept on L287/L327, default kept on L283/L325). |
+| **Publisher change** | `one_line()` + `failure_brief()` collapse the message to one line and keep label, matcher, `Locator:`, `Expected:`, `Received:`, `Timeout:`, `Call log:` and the first non-`node_modules` stack frame, capped at 1100 chars per failure and 15 detailed failures per attempt. The flake-table's `FLAKY` echo collapses newlines the same way. Green path unchanged (no `::warning`, exit code untouched). |
+| **Strength** | Reporting only. No assertion added, removed or weakened; no timeout, retry, locator, expected value or product code changed. |
+| **Historical correction** | STAGE_B §9.6 and §11 said T-38's two prior flakes were **both** on `toContainText`. `48208062588` (attempt 3) was `toHaveText`; `48228618005` (attempt 1) was `toContainText` — both readable in their own flake-table annotations. Corrected in place with a dated note; L-107's "T-38 flaked on `toContainText`" phrasing corrected too (T-38 did not flake in `48245999992`). No cause is claimed for either failure. |
+| **Verified locally** | YAML parses; both embedded Python blocks compile; the publisher executed against a Playwright-shaped **multiline failure** (annotation is one line, carries label + locator + Expected/Received + stack frame) and a **passing summary** (unchanged `::notice … 0 failed`); flake-table block exercised on always-failing, flaky and passing fixtures. Gates: `source-syntax` + `t46-spec-syntax` + `t46-gate-integrity` 45/45; `stage-a-scene-gates` 155/155; `stage-a-scene-collected` 14/14. |
+| **Status after this entry** | **T-38 OPEN** — this makes the next failure readable; it does not explain the one that occurred. **T-41 OPEN. T-39 OPEN.** `/desk` provisional/non-default; `/desk` and `/scene` appearance UNVERIFIED. No cutover, merge, old-UI deletion, or DESK-2. |

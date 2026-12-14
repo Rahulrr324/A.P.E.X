@@ -280,11 +280,11 @@ test('T-38: safety metadata, the real workspace sandbox, and the causal chain in
 
     // Before verification the candidate says so; it does not show an empty badge or a green one.
     const brokenCandidate = page.locator('#ws-candidates li').first();
-    await expect(brokenCandidate.locator('.badge')).toHaveText('not checked');
+    await expect(brokenCandidate.locator('.badge'), 'T-38 brokenCandidate badge before verify').toHaveText('not checked');
     await expect(brokenCandidate.locator('button', { hasText: 'Promote' })).toBeDisabled();
 
     await brokenCandidate.locator('button', { hasText: 'Verify' }).click();
-    await expect(brokenCandidate.locator('.badge')).toHaveText('not verified', { timeout: 25_000 });
+    await expect(brokenCandidate.locator('.badge'), 'T-38 brokenCandidate badge after verify').toHaveText('not verified', { timeout: 25_000 });
     // The parser's own message is on screen, verbatim enough to name the problem.
     await expect(brokenCandidate, 'T-38 brokenCandidate').toContainText('SyntaxError');
     await expect(brokenCandidate, 'T-38 brokenCandidate').toContainText('real_parse');
@@ -322,9 +322,9 @@ test('T-38: safety metadata, the real workspace sandbox, and the causal chain in
     await expect(page.locator('#ws-stage-status'), 'T-38 ws-stage-status').toContainText('Staged', { timeout: 20_000 });
 
     const validCandidate = page.locator('#ws-candidates li').first();
-    await expect(validCandidate.locator('.badge')).toHaveText('not checked');
+    await expect(validCandidate.locator('.badge'), 'T-38 validCandidate badge before verify').toHaveText('not checked');
     await validCandidate.locator('button', { hasText: 'Verify' }).click();
-    await expect(validCandidate.locator('.badge')).toHaveText('verified', { timeout: 25_000 });
+    await expect(validCandidate.locator('.badge'), 'T-38 validCandidate badge after verify').toHaveText('verified', { timeout: 25_000 });
     // T-41 Step 2 (2026-11-22): eight checks, not six. The sandbox verification gained
     // `sandbox_test_passed` (no companion test was staged, so it states that rather than pretending
     // behaviour was exercised) and `workspace_untouched_by_test` (nothing ran, so nothing could have
