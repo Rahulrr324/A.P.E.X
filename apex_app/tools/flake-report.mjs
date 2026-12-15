@@ -56,6 +56,64 @@ export function oneLine(text) {
 // the annotation rather than silently dropped.
 export const DETAIL_CAP = 1100;
 export const DETAIL_LIMIT = 15;
+export const T39_DIAG_CAP = 600;
+export const T39_FAILURE_MSG_CAP = 200;
+
+function formatElapsedMs(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  if (ms < 1000) return `+${Math.round(ms)}ms`;
+  return `+${(ms / 1000).toFixed(1)}s`;
+}
+
+// Bounded, single-line T-39 phase diagnostic for failed Flake-hunt attempts.
+// Extracts only safe fields: `lastPhase`, ordered phase names with derivable elapsed intervals,
+// and the failure phase/message if present. Never includes full paths, file contents, or stack data.
+export function t39DiagnosticBrief(summary) {
+  if (!summary || typeof summary !== 'object' || Array.isArray(summary)) return null;
+  const lastPhase = typeof summary.lastPhase === 'string' && oneLine(summary.lastPhase)
+    ? oneLine(summary.lastPhase).slice(0, 80)
+    : 'none';
+
+  const phaseParts = [];
+  if (Array.isArray(summary.phases)) {
+    let prevMs = null;
+    for (const entry of summary.phases) {
+      if (!entry || typeof entry !== 'object') continue;
+      const name = typeof entry.phase === 'string' ? oneLine(entry.phase).slice(0, 60) : '';
+      if (!name) continue;
+      const ts = typeof entry.at === 'string' ? Date.parse(entry.at) : NaN;
+      let label = name;
+      if (Number.isFinite(ts)) {
+        if (prevMs !== null) {
+          const delta = formatElapsedMs(ts - prevMs);
+          if (delta) label = `${name}(${delta})`;
+        }
+        prevMs = ts;
+      }
+      phaseParts.push(label);
+    }
+  }
+  const phasesText = phaseParts.length ? `[${phaseParts.join(' -> ')}]` : 'none';
+
+  const parts = [`T-39 diag: lastPhase=${lastPhase}`, `phases=${phasesText}`];
+
+  if (Array.isArray(summary.failures) && summary.failures.length > 0) {
+    const lastFailure = summary.failures[summary.failures.length - 1];
+    if (lastFailure && typeof lastFailure === 'object') {
+      const fPhase = typeof lastFailure.phase === 'string' && oneLine(lastFailure.phase)
+        ? oneLine(lastFailure.phase).slice(0, 80)
+        : null;
+      const fMsg = typeof lastFailure.message === 'string' && oneLine(lastFailure.message)
+        ? oneLine(lastFailure.message).slice(0, T39_FAILURE_MSG_CAP)
+        : null;
+      if (fPhase && fMsg) parts.push(`failure=[${fPhase}] ${fMsg}`);
+      else if (fMsg) parts.push(`failure=${fMsg}`);
+      else if (fPhase) parts.push(`failure=[${fPhase}]`);
+    }
+  }
+
+  return parts.join(' | ').slice(0, T39_DIAG_CAP);
+}
 
 // The Playwright JSON reporter serialises a failure as `results[-1].error` and `results[-1].errors[]`.
 // The reporter's `formatError` keeps the message (with the label prepended by ExpectError as
@@ -93,11 +151,16 @@ export function failureBrief(error) {
 //
 // `data` is the parsed Playwright JSON report (or null when no report was written).
 // Returns the list of summary lines — the caller joins them with ` ~ ` and prefixes the command.
-export function huntLines({ attempt, outcome, data }) {
+export function huntLines({ attempt, outcome, data, t39Summary = null }) {
   const lines = [];
+  const isFailure = outcome !== 'success';
   if (!data) {
     lines.push(`attempt ${attempt}: ${outcome} - no JSON report was written`);
-    return { lines, level: outcome !== 'success' ? 'warning' : 'notice' };
+    if (isFailure) {
+      const diag = t39DiagnosticBrief(t39Summary);
+      if (diag) lines.push(`attempt ${attempt} ${diag}`);
+    }
+    return { lines, level: isFailure ? 'warning' : 'notice' };
   }
   function* walk(suite) {
     for (const spec of suite.specs ?? []) yield spec;
@@ -128,12 +191,16 @@ export function huntLines({ attempt, outcome, data }) {
   if (failed.length > DETAIL_LIMIT) {
     lines.push(`attempt ${attempt} FAILED: ... and ${failed.length - DETAIL_LIMIT} more failed test(s), detail omitted (see the attempt artifact)`);
   }
-  const level = outcome !== 'success' ? 'warning' : 'notice';
+  if (isFailure || failed.length > 0) {
+    const diag = t39DiagnosticBrief(t39Summary);
+    if (diag) lines.push(`attempt ${attempt} ${diag}`);
+  }
+  const level = isFailure ? 'warning' : 'notice';
   return { lines, level };
 }
 
-export function formatHuntAnnotation({ attempt, outcome, data }) {
-  const { lines, level } = huntLines({ attempt, outcome, data });
+export function formatHuntAnnotation({ attempt, outcome, data, t39Summary = null }) {
+  const { lines, level } = huntLines({ attempt, outcome, data, t39Summary });
   return `::${level} title=flake-hunt-attempt-${attempt}::${escapeCommandData(lines.join(' ~ '))}`;
 }
 
@@ -245,7 +312,10 @@ if (isCli) {
     const attempt = attemptArg ?? '1';
     const outcome = outcomeArg ?? 'unknown';
     const data = readJson(path.join(temp, `hunt-${attempt}.json`));
-    console.log(formatHuntAnnotation({ attempt, outcome, data }));
+    const t39Path = process.env.T39_SUMMARY_PATH
+      || path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'reports', 't39-workshop-apply-rollback.json');
+    const t39Summary = readJson(t39Path);
+    console.log(formatHuntAnnotation({ attempt, outcome, data, t39Summary }));
     process.exit(0);
   } else if (mode === 'table') {
     const reports = collectReports(temp);

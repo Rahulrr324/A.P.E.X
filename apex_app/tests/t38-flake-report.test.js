@@ -25,9 +25,11 @@ import { fileURLToPath } from 'node:url';
 import {
   DETAIL_CAP,
   DETAIL_LIMIT,
+  T39_DIAG_CAP,
   escapeCommandData,
   formatHuntAnnotation,
   formatTableAnnotation,
+  t39DiagnosticBrief,
   failureBrief,
   tableLines,
   huntLines,
@@ -362,4 +364,136 @@ test('T-39 DIAGNOSTICS: flake-hunt artifact retains T-39 summary JSON and option
   assert.match(uploadSection, /apex_app\/reports\/t39-workshop-apply-rollback\.json/);
   assert.match(uploadSection, /apex_app\/test-results\/playwright\/t39-\*\/error-context\.md/);
   assert.match(uploadSection, /if-no-files-found:\s*(warn|ignore)/);
+});
+
+// ---------------------------------------------------------------------------------------------------
+// T-39 phase diagnostics in failed Flake-hunt annotations (L-139).
+
+const t39TimeoutReport = () => ({
+  suites: [{
+    specs: [{
+      title: 'T-39: a verified candidate is applied',
+      tests: [{ results: [{ status: 'timedOut', error: { message: 'Test timeout of 180000ms exceeded.' } }] }],
+    }],
+  }],
+});
+
+test('T-39 DIAGNOSTICS: timeout after several checkpoints publishes lastPhase, ordered intervals, and safe failure message', () => {
+  const report = t39TimeoutReport();
+  const summary = {
+    schema: 'apex.t39.v1',
+    resolved: { executable: '/usr/bin/chromium-secret-path' },
+    lastPhase: 'applied screenshot',
+    phases: [
+      { phase: 'boot', at: '2026-12-11T10:00:00.000Z', detail: null },
+      { phase: 'staged', at: '2026-12-11T10:00:00.450Z', detail: null },
+      { phase: 'applied screenshot', at: '2026-12-11T10:00:02.650Z', detail: null },
+    ],
+    failures: [
+      {
+        phase: 'applied screenshot',
+        message: 'locator.click: timeout waiting for candidate button',
+        stack: 'Error: boom\n    at /home/runner/work/A.P.E.X/secret/stack.mjs:99:1',
+      },
+    ],
+  };
+
+  const line = formatHuntAnnotation({ attempt: 2, outcome: 'failure', data: report, t39Summary: summary });
+  assert.ok(isSingleAnnotationLine(line));
+  assert.match(line, /^::warning title=flake-hunt-attempt-2::/);
+  assert.match(line, /T-39 diag: lastPhase=applied screenshot/);
+  assert.match(line, /phases=\[boot -> staged\(\+450ms\) -> applied screenshot\(\+2\.2s\)\]/);
+  assert.match(line, /failure=\[applied screenshot\] locator\.click: timeout waiting for candidate button/);
+  assert.ok(!line.includes('/usr/bin/chromium-secret-path'), 'must not leak full executable paths');
+  assert.ok(!line.includes('/home/runner/work/A.P.E.X/secret/stack.mjs'), 'must not leak stack traces');
+});
+
+test('T-39 DIAGNOSTICS: timeout before any checkpoint publishes lastPhase=none and phases=none', () => {
+  const report = t39TimeoutReport();
+  const partialSummary = { schema: 'apex.t39.v1', failures: [] };
+
+  const line = formatHuntAnnotation({ attempt: 3, outcome: 'failure', data: report, t39Summary: partialSummary });
+  assert.ok(isSingleAnnotationLine(line));
+  assert.match(line, /^::warning title=flake-hunt-attempt-3::/);
+  assert.match(line, /attempt 3 T-39 diag: lastPhase=none \| phases=none/);
+});
+
+test('T-39 DIAGNOSTICS: missing or malformed summary does not crash or mask the test outcome', () => {
+  const report = t39TimeoutReport();
+
+  assert.equal(t39DiagnosticBrief(null), null);
+  assert.equal(t39DiagnosticBrief('not-an-object'), null);
+  assert.equal(t39DiagnosticBrief(['array']), null);
+
+  const lineMissing = formatHuntAnnotation({ attempt: 2, outcome: 'failure', data: report, t39Summary: null });
+  assert.ok(isSingleAnnotationLine(lineMissing));
+  assert.match(lineMissing, /^::warning title=flake-hunt-attempt-2::/);
+  assert.match(lineMissing, /1 failed/);
+  assert.ok(!lineMissing.includes('T-39 diag:'));
+
+  // Exercise the real CLI entry point with a malformed T-39 summary file on disk.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 't39-malformed-'));
+  try {
+    fs.writeFileSync(path.join(tmp, 'hunt-2.json'), JSON.stringify(report));
+    const badPath = path.join(tmp, 't39-bad.json');
+    fs.writeFileSync(badPath, '{not valid json');
+    const out = execFileSync(process.execPath, [TOOL, 'hunt', '2', 'failure'], {
+      env: { ...process.env, RUNNER_TEMP: tmp, T39_SUMMARY_PATH: badPath },
+      encoding: 'utf8',
+    }).trim();
+    assert.ok(isSingleAnnotationLine(out));
+    assert.match(out, /^::warning title=flake-hunt-attempt-2::/);
+    assert.match(out, /1 failed/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('T-39 DIAGNOSTICS: annotation escaping and size limits hold on adversarial summaries', () => {
+  const report = t39TimeoutReport();
+  const adversarial = {
+    lastPhase: 'phase 100%\r\nnext line',
+    phases: Array.from({ length: 40 }, (_, i) => ({
+      phase: `checkpoint-${i}-` + 'x'.repeat(30),
+      at: new Date(Date.UTC(2026, 11, 11, 10, 0, i)).toISOString(),
+    })),
+    failures: [{ phase: 'drift%20\ncheck', message: 'msg '.repeat(200) }],
+  };
+
+  const brief = t39DiagnosticBrief(adversarial);
+  assert.ok(brief.length <= T39_DIAG_CAP, `expected brief <= ${T39_DIAG_CAP}, got ${brief.length}`);
+
+  const line = formatHuntAnnotation({ attempt: 4, outcome: 'failure', data: report, t39Summary: adversarial });
+  assert.ok(isSingleAnnotationLine(line));
+  assert.ok(line.includes('100%25'), 'percent signs in T-39 diag must be escaped');
+  assert.ok(line.length < 65_535, `annotation must stay within GitHub 65,535-char cap, got ${line.length}`);
+});
+
+test('T-39 DIAGNOSTICS: green attempts retain the exact existing notice output even when T-39 summary exists', () => {
+  const report = passingReport('T-39: a verified candidate is applied');
+  const summary = {
+    lastPhase: 'complete',
+    phases: [{ phase: 'boot', at: '2026-12-11T10:00:00.000Z' }],
+    failures: [],
+  };
+
+  const withSummary = formatHuntAnnotation({ attempt: 1, outcome: 'success', data: report, t39Summary: summary });
+  const withoutSummary = formatHuntAnnotation({ attempt: 1, outcome: 'success', data: report, t39Summary: null });
+  assert.equal(withSummary, withoutSummary);
+  assert.equal(withSummary, '::notice title=flake-hunt-attempt-1::attempt 1: success - 1 test(s), 0 failed, 0 skipped');
+
+  // Exercise the real CLI entry point on a green attempt with a T-39 summary file present.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 't39-green-'));
+  try {
+    fs.writeFileSync(path.join(tmp, 'hunt-1.json'), JSON.stringify(report));
+    const okPath = path.join(tmp, 't39-ok.json');
+    fs.writeFileSync(okPath, JSON.stringify(summary));
+    const out = execFileSync(process.execPath, [TOOL, 'hunt', '1', 'success'], {
+      env: { ...process.env, RUNNER_TEMP: tmp, T39_SUMMARY_PATH: okPath },
+      encoding: 'utf8',
+    }).trim();
+    assert.equal(out, '::notice title=flake-hunt-attempt-1::attempt 1: success - 1 test(s), 0 failed, 0 skipped');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
