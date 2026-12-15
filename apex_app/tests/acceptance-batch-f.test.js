@@ -419,6 +419,11 @@ describe('074: Batch F integrated acceptance', () => {
       path.join(APP_ROOT, 'src', 'workshop', 'sandbox.js'),
       path.join(APP_ROOT, 'src', 'capabilities', 'git-executive.js'),
       path.join(APP_ROOT, 'src', 'perception', 'process-port-inspector.js'),
+      // Guarded SendInput is the only input capability admitted here. Its two PowerShell calls use
+      // fixed executable/argument positions, hard 10s timeouts, base64-only text transport, and fail
+      // closed unless UIA/focus/PID/security checks pass immediately before dispatch. The test-scoped
+      // Windows integration check reads back only its isolated Notepad instance.
+      path.join(APP_ROOT, 'src', 'capabilities', 'guarded-input.js'),
       path.join(APP_ROOT, 'src', 'daemon', 'daemon.js'),
       path.join(APP_ROOT, 'src', 'daemon', 'autostart.js'),
       path.join(APP_ROOT, 'src', 'daemon', 'toast.js'),
