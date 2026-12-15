@@ -999,6 +999,7 @@ ${BAR_FILL_RULES}
 .scene-header #scene-sound {
   background: transparent; font: inherit; cursor: pointer; color: var(--muted);
   font-size: .72rem; letter-spacing: .06em;
+  flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
 .scene-header #scene-sound[aria-pressed="true"] { color: var(--cyan); border-color: rgba(53,208,255,.45); }
 body[data-core-state="degraded"] .core-word { color: var(--amber); }

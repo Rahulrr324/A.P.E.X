@@ -114,7 +114,7 @@ test('T-37 router: the module imports no model client and makes no network call'
   // in front of `routeLine`: it imports the registry and the local intent matcher and nothing else. The
   // forbidden-substring loop above still runs first and still covers the whole router source, so a network or
   // model client cannot arrive through the gate either.
-  const ALLOWED = ['../util.js', './understanding-gate.js'];
+  const ALLOWED = ['../util.js', './understanding-gate.js', '../outcomes.js'];
   const imports = [...source.matchAll(/^import\s.*from\s+'([^']+)'/gm)].map((match) => match[1]);
   assert.deepEqual(imports, ALLOWED, `the router may import only ${ALLOWED.join(', ')}, found ${imports.join(', ')}`);
 
@@ -236,20 +236,21 @@ test('T-37 router: an unknown mode is refused by name and lists the real ones', 
   }
 });
 
-test('T-37 router: a general intent runs the T-29 pipeline and returns its record', async () => {
+test('P1: unsupported general requests are refused rather than entering the generic mission pipeline', async () => {
   const dir = tempDir();
   try {
     const app = createApp({ dataDir: dir });
     const receipt = await app.commandRouter.dispatch('summarise the workspace notes');
-    assert.equal(receipt.routeKind, ROUTE_KIND.MISSION);
-    assert.equal(receipt.actionInvoked, 'cognition.run');
-    assert.equal(receipt.ecpDecision, 'allow');
-    assert.equal(receipt.verified, true, receipt.summary);
-    assert.equal(receipt.targetView, 'cognition');
-    assert.deepEqual(receipt.input, { intent: 'summarise the workspace notes' });
-    // The run really exists in the pipeline's own store, not only in the receipt.
+    assert.equal(receipt.routeKind, 'unsupported');
+    assert.equal(receipt.actionInvoked, null);
+    assert.equal(receipt.ecpDecision, 'not_applicable');
+    assert.equal(receipt.verified, false);
+    assert.equal(receipt.authorizesExecution, false);
     const runs = await app.cognition.list({ limit: 5 });
-    assert.ok(runs.runs.length >= 1, 'the pipeline recorded no run');
+    assert.equal(runs.runs.length, 0, 'an unsupported request must not create a cognition mission');
+    const fallbackHelp = app.commandRouter.catalog().commands.find((command) => command.syntax === '<anything else>');
+    assert.equal(fallbackHelp.routeKind, 'unsupported');
+    assert.equal(fallbackHelp.action, null, 'help must not advertise an inferred capability');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

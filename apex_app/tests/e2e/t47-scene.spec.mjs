@@ -562,7 +562,9 @@ test("A-REV 4: an unmatched line shows the router's real answer for that line", 
     ]);
     expect(response.status(), `the page's own dispatch must be accepted`).toBe(200);
     const receipt = await response.json();
-    expect(receipt.routeKind, 'an unmatched line goes to the mission pipeline').toBe('mission');
+    expect(receipt.routeKind, 'an unmatched line is refused instead of becoming a generic mission').toBe('unsupported');
+    expect(receipt.verified).toBe(false);
+    expect(receipt.summary).toMatch(/unsupported|handler|generic mission/i);
     await expect(page.locator('#scene-reply')).toHaveText(`${receipt.summary} (${receipt.routeKind})`, { timeout: 25000 });
   } finally {
     await close();

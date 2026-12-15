@@ -260,11 +260,12 @@ test('T-37: Track 2, the Council with its constraint core, the command router an
     run.receipts.push({ line: 'council: verify release readiness', route: council.route, verified: council.verified });
 
     await page.locator('button.nav-item[data-view="deck"]').click();
-    const mission = await dispatch('summarise the workspace notes', 'mission');
-    expect(mission.route, 'a general intent').toBe('mission');
-    expect(mission.fields.join(' ')).toMatch(/cognition\.run/);
-    expect(await page.locator('body')).toHaveAttribute('data-view', 'cognition');
-    run.receipts.push({ line: 'summarise the workspace notes', route: mission.route, verified: mission.verified });
+    const unsupported = await dispatch('summarise the workspace notes', 'unsupported');
+    expect(unsupported.route, 'an unhandled general intent is refused').toBe('unsupported');
+    expect(unsupported.verified).toBe(false);
+    expect(unsupported.fields.join(' ')).not.toMatch(/cognition\.run/);
+    expect(await page.locator('body')).toHaveAttribute('data-view', 'deck');
+    run.receipts.push({ line: 'summarise the workspace notes', route: unsupported.route, verified: unsupported.verified });
 
     await page.screenshot({ path: path.join(reportDir, '03-command-receipt.png'), fullPage: true });
     run.screenshots += 1;

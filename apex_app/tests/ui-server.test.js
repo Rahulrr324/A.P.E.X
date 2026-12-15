@@ -207,7 +207,11 @@ describe('startup and authentication', () => {
     const body = route.slice(0, route.indexOf('// T-37 Step 3'));
     // A malformed body is still 400 - that is a broken request and a client error is the truth. What
     // must never be 400 is the GOVERNED refusal, and that is the two places below.
-    const governed = body.slice(body.indexOf('const result = await app.controller.systemBootstrap'));
+    const governedStart = body.indexOf('const result = await app.controller.systemBootstrap');
+    const governedEnd = body.indexOf("\n      return;\n    }\n    if (method === 'POST' && url.pathname === '/api/input/arm')", governedStart);
+    assert.notEqual(governedStart, -1, 'the governed bootstrap call is present');
+    assert.notEqual(governedEnd, -1, 'the governed bootstrap route ends before the next route');
+    const governed = body.slice(governedStart, governedEnd);
     assert.doesNotMatch(governed, /sendJson\(res, 400/, 'a governed refusal is never reported as a client error');
     assert.match(body, /sendJson\(res, 409, \{[\s\S]{0,160}status: result\.status/);
     assert.match(body, /catch \(err\) \{[\s\S]{0,200}sendJson\(res, 409,/);

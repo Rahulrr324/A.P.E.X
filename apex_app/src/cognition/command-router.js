@@ -9,8 +9,8 @@
 //
 //   1. **No inference.** Every route is a literal or a narrow pattern over the exact words the brief
 //      named. There is no model call, no embedding, no fuzzy score and no "best match". A line that
-//      does not match a route falls through to the T-29 pipeline, which is the one place a general
-//      intent is interpreted - and which is itself deterministic.
+//      does not match a deterministic handler is refused. The legacy route classifier can still label
+//      unmatched text as `mission`, but dispatch never executes a generic mission fallback.
 //   2. **The receipt is the answer.** Every dispatch returns a `CommandDispatchReceipt` naming the
 //      route kind, the capability invoked, the view to focus, the ECP's decision, whether the result
 //      verified, and a summary. The UI renders the receipt; it never guesses what happened.
@@ -211,9 +211,9 @@ export function routeLine(rawLine) {
     }
   }
 
-  // Anything else is a general request: the T-29 pipeline is the only thing that interprets it, and
-  // it is deterministic too.
-  return { kind: ROUTE_KIND.MISSION, argument: line, summary: 'run the T-29 cognition pipeline' };
+  // Preserve the historical route label for catalog/receipt compatibility. `dispatch` refuses this
+  // route unless a future change adds an explicit deterministic handler for it.
+  return { kind: ROUTE_KIND.MISSION, argument: line, summary: 'unsupported: no deterministic command handler matched' };
 }
 
 function outcomeOf(step) {
@@ -292,13 +292,8 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
     if (app?.commandBar && typeof app.commandBar.parse === 'function') {
       const parsed = app.commandBar.parse(rawLine);
       const operation = operationId ?? `command-bar-${Math.random().toString(36).slice(2, 10)}`;
-      const existingRoute = routeLine(rawLine);
-      const hasNamedRoute = existingRoute.kind !== ROUTE_KIND.MISSION && existingRoute.kind !== ROUTE_KIND.UNMATCHED;
-      if (parsed.kind === 'ambiguous' && !hasNamedRoute) {
+      if (parsed.kind === 'ambiguous' && routeLine(rawLine).kind === ROUTE_KIND.MISSION) {
         return receipt({ routeKind: 'clarify', verified: false, summary: parsed.clarification, input: {} });
-      }
-      if (parsed.kind === 'unsupported' && !hasNamedRoute) {
-        return receipt({ routeKind: 'unsupported', verified: false, summary: parsed.clarification, input: {} });
       }
       if (parsed.kind === 'supported') {
         if (parsed.intent === 'input.arm' || parsed.intent === 'input.kill') {
@@ -397,6 +392,15 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
     }
 
     const route = routeLine(rawLine);
+    if (route.kind === ROUTE_KIND.MISSION || route.kind === ROUTE_KIND.UNMATCHED) {
+      const parsed = app?.commandBar?.parse?.(rawLine);
+      return receipt({
+        routeKind: parsed?.kind === 'ambiguous' ? 'clarify' : 'unsupported',
+        verified: false,
+        summary: parsed?.clarification ?? 'Unsupported command: no deterministic handler matches this request; generic mission fallback is disabled.',
+        input: {},
+      });
+    }
     const id = operationId ?? `dispatch-${Math.random().toString(36).slice(2, 10)}`;
 
     switch (route.kind) {
@@ -713,20 +717,12 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
         });
       }
       case ROUTE_KIND.MISSION:
-      default: {
-        // The T-29 pipeline. This is not the router guessing; it is the router declining to guess and
-        // handing the line to the one component whose job is to interpret it.
-        const outcome = await dispatchAction('cognition.run', { intent: route.argument }, id);
-        const run = outcome.step?.result?.data ?? null;
+      default:
         return receipt({
-          routeKind: ROUTE_KIND.MISSION, actionInvoked: 'cognition.run', targetView: 'cognition',
-          ecpDecision: outcome.ecpDecision, verified: outcome.verified,
-          summary: outcome.verified
-            ? `Run ${run?.status ?? 'completed'}${run?.taskId ? ` · task ${run.taskId}` : ''}`
-            : `The run did not verify: ${outcome.summary}`,
-          detail: outcome.step?.display ?? null, input: { intent: route.argument },
+          routeKind: 'unsupported', verified: false,
+          summary: 'Unsupported command: no deterministic handler matches this request; generic mission fallback is disabled.',
+          input: {},
         });
-      }
     }
   }
 
@@ -801,19 +797,17 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
         capability: capabilityOf(entry.action ?? null),
       });
     }
-    // A line nothing matches is still routed - to the T-29 pipeline - so the help names that too rather
-    // than implying the list above is exhaustive of what the bar accepts.
+    // Unknown input is deliberately not an executable command. Keep the refusal visible in help rather
+    // than implying that free text launches a generic cognition mission.
     rows.push({
       syntax: '<anything else>',
-      routeKind: ROUTE_KIND.MISSION,
-      summary: 'hand the line to the deterministic mission planner as an intent',
-      targetView: 'cognition',
-      // The fallback does invoke a capability - `cognition.run` - so the help names it rather than
-      // implying the line goes nowhere unseen.
-      action: 'cognition.run',
+      routeKind: 'unsupported',
+      summary: 'refuse: no deterministic handler matched; no mission is started',
+      targetView: null,
+      action: null,
       route: null,
       argument: null,
-      capability: capabilityOf('cognition.run'),
+      capability: null,
     });
 
     // STAGE D CLOSURE: THE HELP PALETTE READS THE REGISTRY.

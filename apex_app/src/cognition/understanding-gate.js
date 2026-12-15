@@ -107,22 +107,20 @@ export function createUnderstandingGate({ now = () => Date.now(), ttlMs = PENDIN
     //
     // The gate exists to stop a STATE-CHANGING GUESS and to answer a FOLLOW-UP with nothing behind it. It is not
     // a second router. The first version of this file blocked every line `understand()` did not name, which also
-    // blocked `mode cinematic`, `toggle overlay`, `show playbooks` and the T-29 pipeline fallback - lines that
-    // carry no capability at all and were routed correctly before this stage. That is reach REMOVED, which the
-    // charter forbids outright, and six existing tests caught it.
+    // blocked explicit deterministic routes such as `mode cinematic`, `toggle overlay` and `show playbooks`.
+    // Those continue through normal routing. Unknown text passes this safety gate without execution; the router
+    // refuses it afterward unless a deterministic handler matched.
     //
     // So the boundary is drawn by what the line could DO, not by whether the registry recognises it:
     //
     //   * a state-changing capability that D3 would not clear  -> BLOCK, clarify;
     //   * a follow-up ("undo that") with no referent          -> BLOCK, say so honestly;
-    //   * everything else                                     -> PROCEED to routeLine, exactly as before.
+    //   * everything else                                     -> PROCEED to deterministic routing; unmatched text is refused there.
     //
-    // A `needs-model` answer does NOT block a line the router would route. The T-29 pipeline is the component
-    // Stage C made responsible for unmatched lines and it is not a model; replacing it here would be Stage D
-    // changing another stage's behaviour, not adding reach.
+    // A `needs-model` answer does not block an explicit deterministic route. Unknown text is not an execution
+    // target: after this gate, the router returns an unsupported receipt rather than invoking a generic pipeline.
 
     const routedKind = route.kind;
-    const routedReal = routedKind !== 'unmatched' && routedKind !== 'mission';
     const stateChangingProposal = understanding.stateChanging === true
       || (cap !== null && cap.risk !== RISK.READ);
 
@@ -169,16 +167,9 @@ export function createUnderstandingGate({ now = () => Date.now(), ttlMs = PENDIN
     // the router DOES route it, the router wins - that is the floor.
     // A MODEL LINE IS NOT INTERCEPTED HERE, AND THAT IS DELIBERATE.
     //
-    // `routeLine` sends every unmatched line to the T-29 pipeline (`ROUTE_KIND.MISSION`), so "not routed" never
-    // happens - and `summarise the workspace notes` is pinned by an existing test to reach that pipeline and
-    // invoke `cognition.run`. The pipeline is deterministic and was made the one component responsible for
-    // interpreting an unmatched line in Stage C. Intercepting here would take a route away from it to add
-    // nothing, which is exactly the reach-removal the charter forbids.
-    //
-    // What the closure DOES require is the WORDING: any reply that mentions a model must say the capability is
-    // not available yet (Stage G owns the Gateway). That is enforced in `src/language/replies.js` and asserted by
-    // `D4-needs-model` / `D5-needs-model-wording`. This branch is kept, unreachable by default, so a caller that
-    // configures a router with no pipeline still gets the honest answer instead of silence.
+    // `routeLine` may label unmatched text as `ROUTE_KIND.MISSION`, but the live router refuses that category
+    // unless a deterministic handler claims it. Unknown text cannot create cognition runs. Model availability
+    // wording remains enforced by `src/language/replies.js`; this branch returns that honest answer instead of silence.
     if (routedKind === 'unmatched' && understanding.intent === 'needs-model' && understanding.confidence >= 0.82) {
       return { proceed: false, understanding, reply: { ...needsModelReply(line), pending: false } };
     }
