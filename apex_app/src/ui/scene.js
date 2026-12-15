@@ -1051,14 +1051,11 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
    to change at the same boundary or the two disagree at exactly one width. */
 @media (max-width: 720px) {
   .scene-header { height: 44px; min-height: 44px; max-height: 44px; font-size: .66rem; gap: .35rem; }
-  /* Six no-wrap badges do not fit 390px at a legible size. The daemon and status readings are the two
-     that are also elsewhere on the page (the modules read the same sources), so they are the two that go.
-     Hidden from the STRIP, not removed: a display of "none" would also drop them from the accessibility
-     tree, and the charter's rule is that a control or reading is absent or it works - not that it is
-     present and unreachable. The comment this replaces said it kept them out of the accessibility tree;
-     that is not what display:none-vs-painted means, and the honest statement is the simpler one: at this
-     width the two readings are not shown, and they are still in the DOM for any wider layout. */
-  #scene-daemon, #scene-status { display: none; }
+  /* The no-wrap header must fit without pushing controls beyond the viewport. On phones the owner label
+     is redundant, and daemon/status readings are also available in the modules, so those three are omitted
+     from the narrow strip. They remain in the DOM for wider layouts; they are not controls hidden from
+     keyboard access. The sound button stays visible and can yield width when the state chips are present. */
+  #scene-daemon, #scene-status, #owner-badge { display: none; }
   .scene-header { overflow: hidden; }
   /* A5 owns the full phone layout. What A1 needs here is only that the Core is not a 164px thumbnail:
      the viewport-relative formula below plus three rails do not fit 390px, so on a phone the Core takes
@@ -2853,6 +2850,7 @@ export const SCENE_CLIENT = `'use strict';
     document.documentElement.setAttribute('data-identity', entry.id);
     document.documentElement.setAttribute('data-accent', accent);
     document.documentElement.setAttribute('data-identity-locked', resolved.locked ? 'true' : 'false');
+    document.documentElement.setAttribute('data-identity-driven-by', resolved.drivenBy || 'none');
     if (modeEl) {
       modeEl.textContent = typeof entry.persona === 'string' ? entry.persona : 'PERSONA UNAVAILABLE';
       modeEl.setAttribute('data-identity', entry.id);

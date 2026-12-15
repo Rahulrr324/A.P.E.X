@@ -262,7 +262,7 @@ test('T-37: Track 2, the Council with its constraint core, the command router an
     await page.locator('button.nav-item[data-view="deck"]').click();
     const unsupported = await dispatch('summarise the workspace notes', 'unsupported');
     expect(unsupported.route, 'an unhandled general intent is refused').toBe('unsupported');
-    expect(unsupported.verified).toBe(false);
+    expect(unsupported.verified).toBe('no');
     expect(unsupported.fields.join(' ')).not.toMatch(/cognition\.run/);
     expect(await page.locator('body')).toHaveAttribute('data-view', 'deck');
     run.receipts.push({ line: 'summarise the workspace notes', route: unsupported.route, verified: unsupported.verified });

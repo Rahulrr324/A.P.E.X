@@ -140,6 +140,11 @@ const MODEL_WRITE_ATTEMPTS = [
   ['prediction.invalidate', { target: 'no-such-prediction', reason: 'the model withdrew it' }],
   ['goal.add', { request: 'the model decided this', criteria: ['it is done'] }],
   ['goal.update', { target: 'no-such-goal', status: 'cancelled', reason: 'the model decided' }],
+  // P2 guarded input is owner-only: model text may neither arm an application nor type into one nor
+  // disarm the kill switch. The registry denies all three before the native adapter is reached.
+  ['input.arm', { appName: 'notepad', pid: 1234, windowId: 'window:test', ttlMs: 1000 }],
+  ['input.kill', { reason: 'model requested kill switch change' }],
+  ['input.type', { appName: 'notepad', text: 'model-origin text must not be typed' }],
   ['goal.evidence', {
     target: 'no-such-goal', criterion: 'c1', kind: 'supports',
     operationId: '00000000-0000-4000-8000-000000000000',

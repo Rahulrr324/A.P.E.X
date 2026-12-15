@@ -1051,6 +1051,8 @@ test('ITEM 4: every field the page READS from an identity is in the SERIALISED c
   assert.match(SCENE_CLIENT, /stateTag\.textContent = why/, 'and write it to the tag');
   // A state-driven identity is the only thing that may show the tag.
   assert.match(SCENE_CLIENT, /var stateDriven = entry\.stateDriven === true/);
+  assert.match(SCENE_CLIENT, /setAttribute\('data-identity-driven-by', resolved\.drivenBy \|\| 'none'\)/,
+    'the rendered page must expose the resolver-provided state driver for evidence and assistive checks');
 });
 
 test('ITEM 4: the state tag is hideable AND shrinkable, so it cannot break the 48px header', () => {
@@ -1063,6 +1065,15 @@ test('ITEM 4: the state tag is hideable AND shrinkable, so it cannot break the 4
   assert.match(rule[1], /flex: 0 1 auto/, 'it must be allowed to shrink');
   assert.match(rule[1], /min-width: 0/, 'a flex item with min-width:auto refuses to shrink');
   assert.match(rule[1], /text-overflow: ellipsis/, 'and it truncates rather than wraps');
+});
+
+test('A1 phone header: decorative owner label yields space while the optional sound control remains visible', () => {
+  const phone = SCENE_CSS.match(/@media \(max-width: 720px\) \{([\s\S]*?)(?=\n\})/);
+  assert.ok(phone, 'the phone layout has a dedicated breakpoint');
+  assert.match(phone[1], /#scene-daemon, #scene-status, #owner-badge \{ display: none; \}/,
+    'redundant readings and the decorative owner label are removed from the narrow strip');
+  assert.match(SCENE_CSS, /\.scene-header #scene-sound \{[^}]*flex: 0 1 auto/,
+    'the sound button can yield width rather than overflow the viewport');
 });
 
 test('A-REV 0.b.2: the served scene contains no stub-response string in visible UI text', () => {
