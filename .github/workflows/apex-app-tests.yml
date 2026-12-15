@@ -194,6 +194,10 @@ jobs:
             }
           });
           "
+      - name: Guarded SendInput into isolated Notepad (fail-closed / UNVERIFIED if headless)
+        shell: pwsh
+        working-directory: apex_app
+        run: node tools/windows-sendinput-check.mjs
       - name: Daemon start, status, single instance and graceful stop
         shell: pwsh
         working-directory: apex_app

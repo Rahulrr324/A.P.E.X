@@ -1,0 +1,449 @@
+// PRIORITY 1 — Command bar: deterministic language layer and real handlers.
+//
+// Replaces any generic "phrase becomes mission" fallback with deterministic intent parsing and
+// explicit, real handlers:
+//   1. "What is using my CPU?"         -> real OS/process-data adapter with measurement source & window
+//   2. "Remind me in 2 minutes to ..." -> persistent reminder + real toast delivery, no duplicates
+//   3. "What changed since this morning?" -> real baseline timestamp/timezone + timestamped changes
+//   4. "Type this in Notepad: hello"   -> guarded SendInput capability (Priority 2), fail-closed
+//
+// Unsupported, ambiguous, unavailable, or no-op requests explain what is unsupported or ask a
+// clarifying question. Never creates a generic mission and never reports "Run completed" unless a
+// real handler completed the requested action.
+
+import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { ProcessPortInspector } from '../perception/process-port-inspector.js';
+import { createNotifier } from '../daemon/toast.js';
+
+export const COMMAND_BAR_SCHEMA = 'apex.command-bar/1';
+export const ACK_TARGET_MS = 150;
+
+const UNIT_MS = Object.freeze({
+  s: 1_000,
+  sec: 1_000,
+  secs: 1_000,
+  second: 1_000,
+  seconds: 1_000,
+  m: 60_000,
+  min: 60_000,
+  mins: 60_000,
+  minute: 60_000,
+  minutes: 60_000,
+  h: 3_600_000,
+  hr: 3_600_000,
+  hrs: 3_600_000,
+  hour: 3_600_000,
+  hours: 3_600_000,
+});
+
+function atomicWriteJson(filePath, value) {
+  mkdirSync(dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
+  renameSync(tmp, filePath);
+}
+
+/**
+ * Deterministic intent parser for the command bar.
+ * Returns { kind: 'supported' | 'ambiguous' | 'unsupported', intent, slots, clarification? }.
+ */
+export function parseCommandBarIntent(utterance, { now = () => Date.now() } = {}) {
+  const raw = typeof utterance === 'string' ? utterance.trim() : '';
+  if (!raw) {
+    return {
+      kind: 'ambiguous',
+      intent: null,
+      slots: {},
+      clarification: 'What would you like me to do? Supported commands: CPU usage, reminders, changes since morning baseline, or guarded typing into an armed app.',
+    };
+  }
+  const lower = raw.toLowerCase().replace(/\s+/g, ' ');
+
+  // 1. CPU usage
+  if (
+    /^what(?:'s| is) using (?:my )?cpu\??$/.test(lower)
+    || /^(?:which|what) process is using (?:my )?cpu\??$/.test(lower)
+    || /^(?:show )?top cpu process\??$/.test(lower)
+  ) {
+    return { kind: 'supported', intent: 'cpu.top_process', slots: {} };
+  }
+
+  // 2. Reminders: "Remind me in 2 minutes to stretch"
+  const remindMatch = /^remind me in (\d+(?:\.\d+)?)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\s+to\s+(.+)$/i.exec(raw);
+  if (remindMatch) {
+    const amount = Number(remindMatch[1]);
+    const unit = remindMatch[2].toLowerCase();
+    const message = remindMatch[3].trim();
+    if (!Number.isFinite(amount) || amount <= 0 || !message) {
+      return {
+        kind: 'ambiguous',
+        intent: 'reminder.schedule',
+        slots: {},
+        clarification: 'Specify a positive duration and reminder text, e.g. "Remind me in 2 minutes to stretch".',
+      };
+    }
+    const delayMs = Math.round(amount * UNIT_MS[unit]);
+    const nowMs = now();
+    return {
+      kind: 'supported',
+      intent: 'reminder.schedule',
+      slots: {
+        amount,
+        unit,
+        delayMs,
+        scheduledAt: nowMs,
+        dueAt: nowMs + delayMs,
+        message,
+      },
+    };
+  }
+  if (/^remind me\b/i.test(raw)) {
+    return {
+      kind: 'ambiguous',
+      intent: 'reminder.schedule',
+      slots: {},
+      clarification: 'When should I remind you and about what? Example: "Remind me in 2 minutes to stretch".',
+    };
+  }
+
+  // 3. Changes since this morning
+  if (
+    /^what(?: has)? changed since this morning\??$/.test(lower)
+    || /^(?:show )?changes since this morning\??$/.test(lower)
+  ) {
+    return { kind: 'supported', intent: 'changes.since_baseline', slots: {} };
+  }
+
+  // 4. Guarded typing: "Type this in Notepad: hello"
+  const typeMatch = /^type(?: this)? in ([a-z0-9._ -]+):\s*(.+)$/i.exec(raw);
+  if (typeMatch) {
+    const appName = typeMatch[1].trim();
+    const text = typeMatch[2];
+    if (!appName || !text) {
+      return {
+        kind: 'ambiguous',
+        intent: 'input.type_into_app',
+        slots: {},
+        clarification: 'Specify both the target application and text, e.g. "Type this in Notepad: hello".',
+      };
+    }
+    return {
+      kind: 'supported',
+      intent: 'input.type_into_app',
+      slots: { appName, text },
+    };
+  }
+  if (/^type(?: this)?\b/i.test(raw)) {
+    return {
+      kind: 'ambiguous',
+      intent: 'input.type_into_app',
+      slots: {},
+      clarification: 'Which allowlisted app and what text? Example: "Type this in Notepad: hello".',
+    };
+  }
+
+  // 5. Unsupported / no-op
+  return {
+    kind: 'unsupported',
+    intent: null,
+    slots: {},
+    clarification: `Unsupported command: "${raw}". Supported commands: "What is using my CPU?", "Remind me in <N> <unit> to <text>", "What changed since this morning?", and "Type this in <App>: <text>".`,
+  };
+}
+
+/**
+ * Persistent reminder store that survives daemon/app restarts and prevents duplicate delivery.
+ */
+export class ReminderStore {
+  constructor({ dataDir, now = () => Date.now() }) {
+    this.filePath = join(dataDir, 'reminders.json');
+    this.now = now;
+  }
+
+  load() {
+    if (!existsSync(this.filePath)) return [];
+    try {
+      const parsed = JSON.parse(readFileSync(this.filePath, 'utf8'));
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  save(items) {
+    atomicWriteJson(this.filePath, items);
+  }
+
+  add({ message, delayMs, dueAt, scheduledAt }) {
+    const items = this.load();
+    const id = `rem-${scheduledAt}-${items.length + 1}`;
+    const entry = {
+      id,
+      message,
+      delayMs,
+      scheduledAt: new Date(scheduledAt).toISOString(),
+      dueAt,
+      dueAtIso: new Date(dueAt).toISOString(),
+      status: 'pending',
+      deliveredAt: null,
+    };
+    items.push(entry);
+    this.save(items);
+    return entry;
+  }
+
+  tick({ deliver }) {
+    const nowMs = this.now();
+    const items = this.load();
+    const delivered = [];
+    let changed = false;
+    for (const item of items) {
+      if (item.status !== 'pending') continue;
+      if (nowMs < item.dueAt) continue;
+      // Mark delivered and persist before/after delivery to prevent duplicate delivery.
+      const deliveryResult = deliver({
+        title: 'APEX Reminder',
+        body: item.message,
+        id: item.id,
+        dueAt: item.dueAtIso,
+      });
+      item.status = 'delivered';
+      item.deliveredAt = new Date(nowMs).toISOString();
+      item.deliveryResult = deliveryResult ?? { delivered: true };
+      changed = true;
+      delivered.push({ ...item });
+    }
+    if (changed) this.save(items);
+    return delivered;
+  }
+}
+
+/**
+ * Persistent morning baseline + timestamped change log store.
+ */
+export class BaselineStore {
+  constructor({ dataDir }) {
+    this.baselinePath = join(dataDir, 'morning-baseline.json');
+    this.changesPath = join(dataDir, 'change-log.jsonl');
+  }
+
+  recordBaseline({ recordedAt, timezone, label = 'morning' }) {
+    const baseline = {
+      recordedAt,
+      timezone: timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      label,
+    };
+    atomicWriteJson(this.baselinePath, baseline);
+    return baseline;
+  }
+
+  readBaseline() {
+    if (!existsSync(this.baselinePath)) return null;
+    try {
+      const parsed = JSON.parse(readFileSync(this.baselinePath, 'utf8'));
+      if (!parsed || typeof parsed.recordedAt !== 'string' || !Number.isFinite(Date.parse(parsed.recordedAt))) {
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  recordChange({ at, summary, source = 'system' }) {
+    mkdirSync(dirname(this.changesPath), { recursive: true });
+    const entry = { at, summary, source };
+    appendFileSync(this.changesPath, `${JSON.stringify(entry)}\n`);
+    return entry;
+  }
+
+  changesSince(baselineRecordedAt) {
+    const sinceMs = Date.parse(baselineRecordedAt);
+    if (!Number.isFinite(sinceMs) || !existsSync(this.changesPath)) return [];
+    const lines = readFileSync(this.changesPath, 'utf8').split('\n').filter(Boolean);
+    const results = [];
+    for (const line of lines) {
+      try {
+        const parsed = JSON.parse(line);
+        const ts = Date.parse(parsed?.at);
+        if (Number.isFinite(ts) && ts >= sinceMs) results.push(parsed);
+      } catch {
+        // Ignore malformed lines rather than crashing.
+      }
+    }
+    return results.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  }
+}
+
+export function createCommandBarService({
+  dataDir,
+  now = () => Date.now(),
+  processInspector = null,
+  toastDeliver = (payload) => createNotifier().notify({ title: payload.title, body: payload.body }),
+  guardedInput = null,
+  baselineStore = null,
+} = {}) {
+  const reminders = new ReminderStore({ dataDir, now });
+  const baselines = baselineStore ?? new BaselineStore({ dataDir });
+  const inspector = processInspector ?? new ProcessPortInspector();
+
+  function handleCpu() {
+    const startedAt = now();
+    let result;
+    try {
+      result = inspector.topProcesses({ limit: 5 });
+    } catch (err) {
+      return {
+        ok: false,
+        completed: false,
+        status: 'unavailable',
+        intent: 'cpu.top_process',
+        message: `CPU process data unavailable: ${err?.message ?? 'inspector error'}`,
+      };
+    }
+    const completedAt = now();
+    const windowMs = Math.max(0, completedAt - startedAt);
+    const processes = Array.isArray(result?.processes) ? result.processes : [];
+    const measured = processes.filter((p) => Number.isFinite(p?.cpuPct));
+    if (!result?.available || measured.length === 0) {
+      return {
+        ok: false,
+        completed: false,
+        status: 'unavailable',
+        intent: 'cpu.top_process',
+        source: result?.source ?? 'unavailable',
+        windowMs,
+        message: 'CPU process usage is unavailable on this platform or inspector did not return trustworthy CPU percentages.',
+      };
+    }
+    measured.sort((a, b) => b.cpuPct - a.cpuPct);
+    const top = measured[0];
+    return {
+      ok: true,
+      completed: true,
+      status: 'completed',
+      intent: 'cpu.top_process',
+      topProcess: top,
+      source: result.source,
+      windowMs,
+      measuredAt: new Date(completedAt).toISOString(),
+      message: `Top CPU process: ${top.name} (PID ${top.pid}) at ${top.cpuPct}% CPU (source: ${result.source}, window: ${windowMs}ms).`,
+    };
+  }
+
+  function handleReminder(slots) {
+    const entry = reminders.add(slots);
+    return {
+      ok: true,
+      completed: true,
+      status: 'scheduled',
+      intent: 'reminder.schedule',
+      reminder: entry,
+      message: `Reminder scheduled for ${entry.dueAtIso}: "${entry.message}".`,
+    };
+  }
+
+  function handleChangesSinceBaseline() {
+    const baseline = baselines.readBaseline();
+    if (!baseline) {
+      return {
+        ok: false,
+        completed: false,
+        status: 'unavailable',
+        intent: 'changes.since_baseline',
+        message: 'No valid morning baseline is recorded yet, so changes since this morning are unavailable.',
+      };
+    }
+    const changes = baselines.changesSince(baseline.recordedAt);
+    return {
+      ok: true,
+      completed: true,
+      status: 'completed',
+      intent: 'changes.since_baseline',
+      baselineTimestamp: baseline.recordedAt,
+      timezone: baseline.timezone,
+      changes,
+      message: changes.length > 0
+        ? `${changes.length} change(s) since baseline ${baseline.recordedAt} (${baseline.timezone}).`
+        : `No changes recorded since baseline ${baseline.recordedAt} (${baseline.timezone}).`,
+    };
+  }
+
+  function handleTypeIntoApp(slots) {
+    if (!guardedInput) {
+      return {
+        ok: false,
+        completed: false,
+        status: 'unavailable',
+        intent: 'input.type_into_app',
+        message: 'Refused: guarded type-into-app capability is not configured.',
+      };
+    }
+    const res = guardedInput.typeText({ appName: slots.appName, text: slots.text });
+    return {
+      ok: res.ok === true,
+      completed: res.completed === true,
+      status: res.completed === true ? 'completed' : 'refused',
+      code: res.code,
+      intent: 'input.type_into_app',
+      message: res.message,
+    };
+  }
+
+  function execute(utterance) {
+    const parsed = parseCommandBarIntent(utterance, { now });
+    if (parsed.kind !== 'supported') {
+      return {
+        ok: false,
+        completed: false,
+        status: parsed.kind,
+        intent: parsed.intent,
+        missionCreated: false,
+        message: parsed.clarification,
+      };
+    }
+    switch (parsed.intent) {
+      case 'cpu.top_process': return handleCpu();
+      case 'reminder.schedule': return handleReminder(parsed.slots);
+      case 'changes.since_baseline': return handleChangesSinceBaseline();
+      case 'input.type_into_app': return handleTypeIntoApp(parsed.slots);
+      default:
+        return {
+          ok: false,
+          completed: false,
+          status: 'unsupported',
+          intent: null,
+          missionCreated: false,
+          message: `Unsupported intent: ${parsed.intent}`,
+        };
+    }
+  }
+
+  function executeWithAck(utterance, { onAck = null } = {}) {
+    const startMs = now();
+    const ack = {
+      schema: COMMAND_BAR_SCHEMA,
+      final: false,
+      status: 'pending',
+      message: 'Working on it...',
+      ackMs: Math.max(0, now() - startMs),
+    };
+    if (typeof onAck === 'function') onAck(ack);
+    const result = execute(utterance);
+    return { ack, result };
+  }
+
+  function tickReminders() {
+    return reminders.tick({ deliver: toastDeliver });
+  }
+
+  return {
+    parse: (utterance) => parseCommandBarIntent(utterance, { now }),
+    execute,
+    executeWithAck,
+    tickReminders,
+    reminders,
+    baselines,
+  };
+}

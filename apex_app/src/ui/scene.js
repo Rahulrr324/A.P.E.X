@@ -918,7 +918,7 @@ body {
    tooltip carries the exact endpoint and instant. The visible part is the AGE, because "how old is this
    number" is the question a reader actually has; the tier is a word beside it. */
 .module-stamp { float: right; font-size: .58rem; letter-spacing: .06em; color: rgba(150,175,205,.62); font-weight: 400; text-transform: none; }
-.module-stamp::before { content: attr(data-tier); }
+.module-stamp::before { content: attr(data-tier) " · "; }
 .module[data-evidence-tier="derived"] .module-stamp { color: rgba(200,178,120,.72); }
 .module[data-evidence-tier="measured"] .module-stamp { color: rgba(150,205,175,.7); }
 
