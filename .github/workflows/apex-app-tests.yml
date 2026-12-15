@@ -85,6 +85,8 @@ jobs:
           path: |
             ${{ runner.temp }}/hunt-${{ matrix.attempt }}.log
             ${{ runner.temp }}/hunt-${{ matrix.attempt }}.json
+            apex_app/reports/t39-workshop-apply-rollback.json
+            apex_app/test-results/playwright/t39-*/error-context.md
           retention-days: 14
           if-no-files-found: warn
 

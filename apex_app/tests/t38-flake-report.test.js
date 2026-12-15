@@ -333,3 +333,33 @@ test('T-38 REPORT: every job that runs the module checks the repository out firs
     );
   }
 });
+
+// Run 49298769735 attempt 2 timed out in T-39 at 180 s, but flake-hunt only uploaded the attempt's
+// log and Playwright JSON — leaving `run.lastPhase` in `t39-workshop-apply-rollback.json` and
+// Playwright's `error-context.md` behind on the ephemeral runner. Keep both in each attempt's
+// artifact without failing when the optional `error-context.md` is absent on green runs.
+test('T-39 DIAGNOSTICS: flake-hunt artifact retains T-39 summary JSON and optional error-context.md', () => {
+  const workflowPath = path.join(APP_ROOT, '..', '.github', 'workflows', 'apex-app-tests.yml');
+  const workflow = fs.readFileSync(workflowPath, 'utf8');
+  const lines = workflow.split('\n');
+
+  let inFlakeHunt = false;
+  const flakeHuntLines = [];
+  for (const line of lines) {
+    if (/^ {2}flake-hunt:\s*$/.test(line)) { inFlakeHunt = true; continue; }
+    if (inFlakeHunt && /^ {2}\w[\w-]*:\s*$/.test(line)) break;
+    if (inFlakeHunt) flakeHuntLines.push(line);
+  }
+  const flakeHuntBody = flakeHuntLines.join('\n');
+  assert.ok(flakeHuntBody.length > 0, 'flake-hunt job must exist in workflow');
+
+  const uploadIdx = flakeHuntBody.indexOf('uses: actions/upload-artifact@');
+  assert.ok(uploadIdx !== -1, 'flake-hunt must upload an artifact');
+  const uploadSection = flakeHuntBody.slice(uploadIdx);
+
+  assert.match(uploadSection, /\$\{\{ runner\.temp \}\}\/hunt-\$\{\{ matrix\.attempt \}\}\.log/);
+  assert.match(uploadSection, /\$\{\{ runner\.temp \}\}\/hunt-\$\{\{ matrix\.attempt \}\}\.json/);
+  assert.match(uploadSection, /apex_app\/reports\/t39-workshop-apply-rollback\.json/);
+  assert.match(uploadSection, /apex_app\/test-results\/playwright\/t39-\*\/error-context\.md/);
+  assert.match(uploadSection, /if-no-files-found:\s*(warn|ignore)/);
+});
