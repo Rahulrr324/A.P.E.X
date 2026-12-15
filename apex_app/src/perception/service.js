@@ -198,7 +198,7 @@ export function createPerceptionService({
           limitPerHour: pushGovernor.limit,
           dismissalsToSuppress: pushGovernor.dismissalsToSuppress,
           suppressionTtlMs: pushGovernor.suppressionTtlMs,
-          criticalBypassesCap: true,
+          criticalBypassesCap: false,
           quietHours: quietHoursStatus(pushGovernor.quietHours, now()),
         }),
       }),

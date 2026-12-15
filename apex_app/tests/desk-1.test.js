@@ -645,16 +645,17 @@ describe('DESK-1 review - the persona surface reads a real signal and invents no
       assert.equal(view.status, 200);
       assert.equal(view.body.schema, 'apex.desk/1/persona');
       assert.equal(view.body.authorizesExecution, false, 'a persona must authorize nothing');
-      // A fresh app has no standing order running and no incident, so the resolver's default applies.
-      assert.equal(view.body.persona, 'JARVIS');
+      // A fresh app has no runtime persona signal; it must not invent a default.
+      assert.equal(view.body.persona, null);
+      assert.match(view.body.unavailable, /no identity was resolved/);
       assert.equal(view.body.preview, false);
       assert.equal(view.body.signals.standingOrderRunning, false);
       assert.equal(view.body.signals.incident, false);
       assert.equal(view.body.signals.lockdown, false);
       // There is no way to ask for a different one: a `selected` parameter must be ignored entirely.
       const forced = await get('/api/desk/persona?selected=tactical');
-      assert.equal(forced.body.id, 'classic', 'the route honoured a selector, which would make a trait a choice');
-      assert.equal(forced.body.persona, 'JARVIS');
+      assert.equal(forced.body.id, null, 'selected query parameter cannot choose a trait');
+      assert.equal(forced.body.persona, null);
     });
   });
 
@@ -777,9 +778,9 @@ describe('DESK-1 follow-up - the resolver can express a persona AND a status at 
   it('RS-SINGLE: each condition alone reports only what is true', () => {
     assert.equal(resolveIdentity({ lockdown: true }).statusMode, null, 'a lockdown alone is not ENGAGED');
     const incident = resolveIdentity({ incident: true });
-    assert.equal(incident.id, 'engaged');
+    assert.equal(incident.id, 'engaged', 'incident state is distinct from the unavailable persona slot');
     assert.equal(incident.statusMode, 'ENGAGED');
-    for (const input of [{}, { standingOrderRunning: true }, { selected: 'tactical' }, { selected: 'ultron' }]) {
+    for (const input of [{ runtimeMode: null }, { standingOrderRunning: true }]) {
       assert.equal(resolveIdentity(input).statusMode, null, `${JSON.stringify(input)} invented a status mode`);
     }
   });
@@ -790,9 +791,9 @@ describe('DESK-1 follow-up - the resolver can express a persona AND a status at 
     assert.equal(resolveIdentity({ lockdown: true, incident: true, standingOrderRunning: true }).id, 'overwatch');
     assert.equal(resolveIdentity({ incident: true, standingOrderRunning: true }).id, 'engaged');
     assert.equal(resolveIdentity({ standingOrderRunning: true }).id, 'ultron');
-    assert.equal(resolveIdentity({}).id, 'classic');
-    assert.equal(resolveIdentity({ selected: 'tactical' }).id, 'tactical');
-    assert.equal(resolveIdentity({ selected: 'ultron' }).id, 'classic', 'a state is still not selectable');
+    assert.equal(resolveIdentity({}).id, null, 'no mode signal is not a persona');
+    assert.equal(resolveIdentity({ runtimeMode: 'tactical' }).id, 'tactical');
+    assert.equal(resolveIdentity({ runtimeMode: 'ultron' }).id, null, 'a caller cannot select a state identity');
   });
 
   it('RS-LINE: the desk shows the pair in distinct slots', () => {
@@ -881,7 +882,10 @@ describe('DESK-1 - the desk is provisional and separate', () => {
   it('declares itself provisional in its own markup', async () => {
     assert.match(DESK_PAGE, /data-provisional="true"/);
     const source = await fsp.readFile(DESK_SOURCE, 'utf8');
-    // The disclaimer has to exist where a reader will find it, not only in a report.
-    assert.match(source, /provisional/i);
+    // The disclaimer and concrete blockers must be visible in the page, not only in a report.
+    assert.match(source, /NOT READY FOR CUTOVER/);
+    assert.match(source, /Owner visual acceptance and screenshot review are pending/);
+    assert.match(source, /Notepad input readback remains UNVERIFIED/);
+    assert.match(source, /Parity with \/scene has not been accepted by the owner/);
   });
 });

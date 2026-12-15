@@ -1,6 +1,7 @@
 // Composition root: wires the components together. Tests and the CLI both
 // build the application through these functions.
 import path from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
 import { StoreError } from './errors.js';
 import { MemoryStore } from './memory/memory-store.js';
 import { ConversationStore } from './memory/conversation-store.js';
@@ -78,6 +79,8 @@ import { neuralActions, createNeural } from './actions/neural-actions.js';
 // T-37 Step 3: the deterministic executive command router. No inference; every route names a
 // capability or hands the line to the T-29 pipeline.
 import { createCommandRouter } from './cognition/command-router.js';
+import { createCommandBarService } from './language/command-bar.js';
+import { GuardedInputService, guardedInputActions } from './capabilities/guarded-input.js';
 import { workshopActions } from './actions/workshop-actions.js';
 import { evolutionActions } from './actions/evolution-actions.js';
 import { briefingActions } from './actions/briefing-actions.js';
@@ -142,6 +145,7 @@ export function createApp({
   resources: injectedResources = null,
   integrationProviders = null,
   autonomyByDomain = {},
+  guardedInputService = null,
 } = {}) {
   if (typeof dataDir !== 'string' || dataDir.length === 0) throw new Error('dataDir is required');
   if (isolationRequested(process.env)) assertIsolatedDataDir(dataDir);
@@ -345,6 +349,34 @@ export function createApp({
   // the host rather than the workspace, and it is injected rather than reached for from the route so a
   // test can hold the machine still.
   const processInspector = new ProcessPortInspector({ now: clock });
+  const guardedInput = guardedInputService ?? new GuardedInputService({ dataDir, now: () => clock().getTime() });
+  const commandBar = createCommandBarService({
+    dataDir,
+    now: () => clock().getTime(),
+    processInspector,
+    guardedInput,
+    timezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    // Read only the real append-only operation ledger. We expose event timestamps and capability names,
+    // never operation input/output text. Missing/corrupt source is handled as unavailable by the handler.
+    changeSource: (sinceMs) => {
+      const file = path.join(dataDir, 'operations.jsonl');
+      if (!existsSync(file)) throw new Error('operation ledger is absent');
+      const rows = readFileSync(file, 'utf8').split('\n').filter(Boolean);
+      const changes = [];
+      for (const row of rows) {
+        try {
+          const entry = JSON.parse(row);
+          const at = Date.parse(entry.finishedAt ?? entry.requestedAt ?? '');
+          if (Number.isFinite(at) && at >= sinceMs) changes.push({
+            at: new Date(at).toISOString(),
+            summary: `${entry.capability ?? 'operation'}: ${entry.status ?? 'unknown'}`,
+            source: 'operations.jsonl',
+          });
+        } catch { /* malformed rows are not treated as evidence */ }
+      }
+      return changes.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    },
+  });
 
   // T-44 Package 1: the Standing Orders engine. It reads the registry's own declarations to decide what
   // a standing order may carry, so it is constructed before registration and its five capabilities are
@@ -472,9 +504,9 @@ export function createApp({
   // grant capabilities; all action authorization remains with the existing ECP.
   const deviceTrust = new DeviceTrustService(path.join(dataDir, 'devices.jsonl'), { now: clock, idFactory });
 
-  for (const def of [...builtinActions(), ...safetyActions(registry.controlPlane), ...knowledgeActions(knowledge), ...noteActions(notes), ...experienceActions(experience), ...learningActions(learning), ...situationActions(situation), ...predictionActions(predictions), ...historyActions({
+  for (const def of [...builtinActions(), ...safetyActions(registry.controlPlane, { onLockdown: ({ reason }) => guardedInput.kill({ reason: `ecp_lockdown:${reason}` }) }), ...knowledgeActions(knowledge), ...noteActions(notes), ...experienceActions(experience), ...learningActions(learning), ...situationActions(situation), ...predictionActions(predictions), ...historyActions({
       experience, predictions, world: worldModel, goals, plans, tasks: taskStore, memory, knowledge, operations,
-    }), ...goalActions(goals), ...planActions(plans), ...proposalActions(proposals), ...deadlineActions({ deadlines, roots: workspaces }), ...backupActions({ dataDir, appVersion: APP_VERSION }), ...workActions(), ...taskFeedbackActions(), ...worldActions(), ...worldModelActions(worldModel), ...councilActions(council), ...workshopActions(workshop), ...evolutionActions(evolution), ...perceptionActions(perception, { controlPlane: registry.controlPlane }), ...neuralActions(neural), ...extraActions, ...fsActions]) registry.register(def);
+    }), ...goalActions(goals), ...planActions(plans), ...proposalActions(proposals), ...deadlineActions({ deadlines, roots: workspaces }), ...backupActions({ dataDir, appVersion: APP_VERSION }), ...workActions(), ...taskFeedbackActions(), ...worldActions(), ...worldModelActions(worldModel), ...councilActions(council), ...workshopActions(workshop), ...evolutionActions(evolution), ...perceptionActions(perception, { controlPlane: registry.controlPlane }), ...neuralActions(neural), ...guardedInputActions(guardedInput), ...extraActions, ...fsActions]) registry.register(def);
 
   // T-43 Package 1: the four git capabilities, registered through the same registry and gated by the
   // same ECP as everything else. They are conditional on a workspace root for the same reason the
@@ -720,6 +752,8 @@ export function createApp({
     gitExecutive,
     // T-43 Package 2: the process and port inspector, for the telemetry route and the receipt.
     processInspector,
+    commandBar,
+    guardedInput,
     // T-44 Package 1: the standing-orders engine, so the routes reach the one ledger and the one latch.
     standingOrders,
     // T-44 Package 2: the agenda, so the routes and the briefing panel reach one ledger.
@@ -801,7 +835,7 @@ export function createApp({
       return { ok: false, status: 500, error: String(err?.message ?? err) };
     }
   };
-  app.commandRouter = createCommandRouter({ controller, app });
+  app.commandRouter = createCommandRouter({ controller, app, now: clock });
   return app;
 }
 

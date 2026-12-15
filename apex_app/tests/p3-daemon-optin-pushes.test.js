@@ -11,7 +11,8 @@ import {
   createOptInDaemonController,
   PersistentPushGovernor,
 } from '../src/daemon/opt-in-governor.js';
-import { resolveIdentity, SCENE_CSS } from '../src/ui/scene.js';
+import { runDaemonCommand } from '../src/daemon/cli.js';
+import { IDENTITIES, identitySignalsFrom, resolveIdentity, SCENE_CSS } from '../src/ui/scene.js';
 import { DESK_CSS } from '../src/ui/desk.js';
 
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -53,6 +54,26 @@ test('P3-DAEMON-OPTIN: defaults to opted out, persists opt-in/opt-out across res
   }
 });
 
+test('P3-DAEMON-CLI-INTEGRATION: real daemon command surface requires explicit persistent opt-in and opt-out', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apex-p3-daemon-cli-'));
+  try {
+    const output = [];
+    const errors = [];
+    const parseFlags = (args) => ({ flags: {}, rest: args });
+    const rejectUnexpected = (rest) => { if (rest.length) throw new Error(`unexpected ${rest.join(' ')}`); };
+    const call = (args) => runDaemonCommand({ app: { dataDir: tmp }, args, out: (x) => output.push(x), err: (x) => errors.push(x), parseFlags, rejectUnexpected });
+
+    assert.equal(await call(['start']), 1);
+    assert.match(errors.at(-1), /explicit `daemon opt-in` is required/);
+    assert.equal(await call(['opt-in']), 0);
+    assert.equal(await call(['opt-in']), 0); // idempotent persistence
+    const persisted = JSON.parse(fs.readFileSync(path.join(tmp, 'daemon-opt-in.json'), 'utf8'));
+    assert.equal(persisted.optedIn, true);
+    assert.equal(await call(['opt-out']), 0);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'daemon-opt-in.json'), 'utf8')).optedIn, false);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
 test('P3-PUSH-RATE-LIMIT [SIMULATED CLOCK]: enforces hard max 3/hour across daemon restarts, deduplicates, and audits reasons', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apex-p3-push-'));
   try {
@@ -81,6 +102,12 @@ test('P3-PUSH-RATE-LIMIT [SIMULATED CLOCK]: enforces hard max 3/hour across daem
     clockMs += 55 * 60_000;
     const afterWindow = g2.evaluate({ watch: 'net', signature: 'sig-5' });
     assert.equal(afterWindow.admitted, true);
+    // Critical category is not an escape hatch: it too is suppressed while the rolling budget is full.
+    const critical = g2.evaluate({ watch: 'safety', signature: 'sig-critical', critical: true });
+    assert.equal(critical.admitted, false);
+
+    const disabled = new PersistentPushGovernor({ dataDir: tmp, now: () => clockMs, enabled: false });
+    assert.equal(disabled.evaluate({ watch: 'safety', signature: 'sig-disabled-critical', critical: true }).admitted, false);
 
     // Audit file records emitted/suppressed reasons
     const auditLines = fs.readFileSync(path.join(tmp, 'push-governor-audit.jsonl'), 'utf8').trim().split('\n');
@@ -90,6 +117,26 @@ test('P3-PUSH-RATE-LIMIT [SIMULATED CLOCK]: enforces hard max 3/hour across daem
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('P5-IDENTITY-MAPPINGS: five persona labels require runtime mode; missing signal is unavailable; incident is separate status', () => {
+  const expected = { classic: 'JARVIS', tactical: 'FRIDAY', overwatch: 'EDITH', synthesis: 'VISION', quiet: 'JARVIS' };
+  for (const [mode, persona] of Object.entries(expected)) {
+    const signals = identitySignalsFrom({ state: { runtime: { presentationMode: mode } } });
+    const resolved = resolveIdentity({ runtimeMode: signals.runtimeMode });
+    assert.equal(resolved.id, mode);
+    assert.equal(IDENTITIES.find((entry) => entry.id === resolved.id).persona, persona);
+  }
+  const missingSignals = identitySignalsFrom({ state: {} });
+  assert.equal(missingSignals.runtimeMode, null);
+  assert.equal(resolveIdentity({ runtimeMode: missingSignals.runtimeMode }).id, null);
+  const incidentOnly = resolveIdentity({ incident: true });
+  assert.equal(incidentOnly.id, 'engaged');
+  assert.equal(IDENTITIES.find((entry) => entry.id === incidentOnly.id).persona, null);
+  assert.equal(incidentOnly.statusMode, 'ENGAGED');
+  const combined = resolveIdentity({ lockdown: true, incident: true });
+  assert.equal(combined.id, 'overwatch');
+  assert.equal(combined.statusMode, 'ENGAGED');
 });
 
 test('P4-P5-P6: /scene measured-label fixed, identity preserves EDITH+ENGAGED with no Her, /desk remains provisional with palette', () => {

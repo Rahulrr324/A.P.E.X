@@ -9,7 +9,7 @@ function reasonField(value, label) {
   return value.trim();
 }
 
-export function safetyActions(controlPlane) {
+export function safetyActions(controlPlane, { onLockdown = null } = {}) {
   if (!controlPlane || typeof controlPlane.activateKillSwitch !== 'function') {
     throw new TypeError('safetyActions requires the Executive Control Plane');
   }
@@ -28,6 +28,7 @@ export function safetyActions(controlPlane) {
       },
       async execute(_ctx, { reason }) {
         const state = controlPlane.activateKillSwitch({ origin: 'user', reason });
+        if (state.active && typeof onLockdown === 'function') onLockdown({ reason });
         return {
           summary: state.active ? 'ECP kill switch active' : 'ECP kill switch state unavailable',
           data: { active: state.active, policyUnavailable: state.policyUnavailable, reason: state.reason },

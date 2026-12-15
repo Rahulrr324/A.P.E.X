@@ -33,7 +33,7 @@ describe('the five framings', () => {
     }
     assert.equal(headlines.size, EXEC_MODES.length, 'no two modes say the same thing');
     // The shapes the product promised: FRIDAY is action/status/gate, Vision separates the three
-    // epistemic categories, Her is one line, EDITH speaks about the perimeter, JARVIS synthesises.
+    // epistemic categories, the quiet mode stays a single line, EDITH speaks about the perimeter, JARVIS synthesises.
     assert.deepEqual(all.framings.tactical.lines.slice(0, 3).map((entry) => entry.label), ['Action', 'Status', 'Next Gate']);
     assert.deepEqual(all.framings.synthesis.lines.slice(0, 3).map((entry) => entry.label), ['Observed', 'Inferred', 'Open risk']);
     assert.equal(all.framings.quiet.lines.length, 0, 'the quiet voice is a single calm line');

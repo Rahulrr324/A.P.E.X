@@ -1,7 +1,7 @@
 // STAGE C — THE ACCEPTANCE WALK. SIMULATED.
 //
-//   "simulated-clock test of 60 minutes with 10 breaches -> exactly <= 3 non-critical pushes, 1 dedup,
-//    quiet-hour suppression, critical bypass audited; label it SIMULATED."
+//   "simulated-clock test of 60 minutes with 10 breaches -> exactly <= 3 total pushes, 1 dedup,
+//    quiet-hour suppression, hard-cap suppression of critical alerts audited; label it SIMULATED."
 //
 // THIS IS NOT A REAL 60 MINUTES AND THIS FILE SAYS SO EVERYWHERE. Nothing here waits. The clock is an integer
 // the test advances, so the whole hour runs in milliseconds and is deterministic: same seed, same answer, on
@@ -12,10 +12,10 @@
 // to mistake this for a soak test. It is a model of an hour, not an hour.
 //
 // The four things the brief asks to be shown:
-//   1. TEN breaches in sixty minutes produce AT MOST THREE non-critical pushes.
+//   1. TEN breaches in sixty minutes produce AT MOST THREE total pushes.
 //   2. at least one of them is DEDUPLICATED (the same condition re-firing).
-//   3. a breach during quiet hours is SUPPRESSED (non-critical) while an alarm still gets through.
-//   4. the alarm that bypassed the cap is AUDITED - the bypass is recorded, not merely allowed.
+//   3. a non-critical breach during quiet hours is SUPPRESSED while critical alerts remain visible when admitted.
+//   4. a critical alert refused by the full cap is AUDITED with the exact suppression reason.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { PushGovernor, PUSH_LIMIT_PER_HOUR } from '../src/perception/push-governor.js';
@@ -76,7 +76,7 @@ describe('C-ACCEPTANCE (SIMULATED): a simulated 60 minutes with 10 breaches', ()
     // already surfaced in the last 60 minutes"), so it counted 5 dedups and 0 caps when the truth was the
     // reverse. The governor was right and the test was reading its own regex wrong.
     const deduped = decisions.filter((d) => /the same condition from/.test(d.reason ?? ''));
-    const capped = decisions.filter((d) => /non-critical pushes were already surfaced in the last/.test(d.reason ?? ''));
+    const capped = decisions.filter((d) => /pushes were already surfaced in the last/.test(d.reason ?? ''));
 
     // 1. AT MOST THREE. The brief's ceiling.
     assert.ok(admitted.length <= PUSH_LIMIT_PER_HOUR,
@@ -128,7 +128,7 @@ describe('C-ACCEPTANCE (SIMULATED): a simulated 60 minutes with 10 breaches', ()
     const audits = governor.admissions.filter((entry) => entry.critical === true);
     assert.equal(audits.length, 2, 'both critical bypasses must be recorded');
     assert.deepEqual(audits.map((a) => a.alertClass).sort(), ['integrity', 'lockdown']);
-    for (const audit of audits) assert.match(audit.reason, /critical pushes bypass/);
+    for (const audit of audits) assert.match(audit.reason, /critical alert admitted within the hard hourly budget/);
   });
 
   test('SIMULATED: an alarm past a FULL cap still arrives, and the cap is not reset by it', () => {
@@ -153,7 +153,7 @@ describe('C-ACCEPTANCE (SIMULATED): a simulated 60 minutes with 10 breaches', ()
     // the second mistake in this test: the three filler pushes were themselves suppressed by quiet hours, so the
     // cap stayed empty and the assertion that it was full failed for the opposite reason. A governor cannot have
     // a full quiet-hour budget that it filled during quiet hours - that is what suppression means.
-    const quietClock = simulatedClock('2026-11-19T21:00:00Z');
+    const quietClock = simulatedClock('2026-11-19T21:30:00Z');
     const governorQuiet = new PushGovernor({ now: quietClock.now, quietHours: quiet });
     for (let i = 0; i < PUSH_LIMIT_PER_HOUR; i += 1) {
       const filler = governorQuiet.admit({ watch: 'w', signature: `q-${i}` });
@@ -161,11 +161,12 @@ describe('C-ACCEPTANCE (SIMULATED): a simulated 60 minutes with 10 breaches', ()
     }
     assert.equal(governorQuiet.budget().remaining, 0, 'the cap must be full before the alarm');
     // Now cross into quiet hours with the same governor and the same filled budget.
-    quietClock.advance(2 * 60 * 60_000); // 21:00 -> 23:00
+    quietClock.advance(30 * 60_000); // 21:30 -> 22:00; still inside the same rolling hour
     const usedInQuiet = governorQuiet.budget().used;
     const alarm = governorQuiet.admit({ watch: 'sentinel', signature: 'integrity', alertClass: 'integrity' });
-    assert.equal(alarm.admitted, true, 'an alarm must arrive with a full cap during quiet hours');
-    assert.equal(governorQuiet.budget().used, usedInQuiet, 'the alarm must not have consumed a non-critical slot');
+    assert.equal(alarm.admitted, false, 'a critical alert cannot bypass the hard cap during quiet hours');
+    assert.equal(governorQuiet.budget().used, usedInQuiet, 'a refused alert does not consume a slot');
+    assert.match(alarm.reason, /hard cap includes critical alerts/);
   });
 
   test('SIMULATED: the scheduler drives the same hour, and every breach becomes an ATTENTION item', async () => {

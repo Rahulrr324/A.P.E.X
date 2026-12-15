@@ -71,6 +71,7 @@ if ($hwnd -eq [IntPtr]::Zero) {
 [void][ApexWin32Probe]::GetWindowThreadProcessId($hwnd, [ref]$pid)
 $proc = Get-Process -Id $pid -ErrorAction SilentlyContinue
 $appName = if ($proc) { "$($proc.ProcessName).exe".ToLower() } else { $null }
+$windowId = $hwnd.ToInt64().ToString()
 $isUac = ($appName -eq "consent.exe")
 $isPwd = $false
 $pwdTrusted = $false
@@ -83,7 +84,7 @@ try {
 } catch {
   $pwdTrusted = $false
 }
-@{ trusted = $true; passwordDetectionTrusted = $pwdTrusted; isSecureDesktop = $false; isUacPrompt = $isUac; isPasswordField = $isPwd; focusedApp = $appName; focusedPid = [int]$pid; reason = "ok" } | ConvertTo-Json -Compress
+@{ trusted = $true; passwordDetectionTrusted = $pwdTrusted; isSecureDesktop = $false; isUacPrompt = $isUac; isPasswordField = $isPwd; focusedApp = $appName; focusedPid = [int]$pid; windowId = $windowId; reason = "ok" } | ConvertTo-Json -Compress
 `;
   const res = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
     encoding: 'utf8',
@@ -172,6 +173,52 @@ $sent = [ApexSendInput]::TypeUnicode($str)
   }
 }
 
+export function guardedInputActions(service) {
+  if (!service || typeof service.arm !== 'function' || typeof service.typeText !== 'function') throw new TypeError('guardedInputActions requires GuardedInputService');
+  const base = (name, description, validate, execute) => ({
+    name, description, inputHint: '{"appName":"notepad.exe","pid":123,"windowId":"verified-window","ttlMs":60000}',
+    permission: 'write', origins: ['user'], plannable: false, domain: 'system', autonomyLevel: 'L2',
+    reversibility: 'reversible', blastRadius: 'local_state',
+    validate(input) {
+      if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error(`${name} expects an object`);
+      return validate(input);
+    },
+    async execute(_ctx, input) { return execute(input); },
+    async verify(_ctx, _input, result) {
+      const data = result?.data;
+      return data?.ok === true && data?.completed !== false
+        ? { ok: true, detail: 'the guarded input adapter confirmed the operation' }
+        : { ok: false, detail: data?.message ?? 'the guarded input adapter did not confirm completion' };
+    },
+  });
+  return [
+    base('input.arm', 'Owner-authorized bounded arming of an exact allowlisted process and window for guarded text input.', (input) => {
+      const { appName, pid, windowId, ttlMs = DEFAULT_TTL_MS } = input;
+      if (Object.keys(input).some((key) => !['appName', 'pid', 'windowId', 'ttlMs', 'windowTitle'].includes(key))) throw new Error('unexpected input.arm field');
+      if (typeof appName !== 'string' || !Number.isInteger(pid) || typeof windowId !== 'string') throw new Error('appName, pid, and windowId are required');
+      return { appName, pid, windowId, ttlMs, windowTitle: input.windowTitle ?? null };
+    }, (input) => {
+      const data = service.arm({ ...input, armedBy: 'ecp-owner-action' });
+      return { summary: data.message, data, display: data.message };
+    }),
+    base('input.type', 'Type owner-provided text into the exact armed foreground app/window; fail closed on protected or unverified surfaces.', (input) => {
+      if (Object.keys(input).some((key) => !['appName', 'text'].includes(key))) throw new Error('unexpected input.type field');
+      if (typeof input.appName !== 'string' || typeof input.text !== 'string' || input.text.length === 0 || input.text.length > 500) throw new Error('appName and 1-500 text characters are required');
+      return { appName: input.appName, text: input.text };
+    }, (input) => {
+      const data = service.typeText(input);
+      return { summary: data.message, data, display: data.message };
+    }),
+    base('input.kill', 'Invalidate the active guarded-input arm and stop further input immediately.', (input) => {
+      if (Object.keys(input).some((key) => key !== 'reason')) throw new Error('unexpected input.kill field');
+      return { reason: typeof input.reason === 'string' ? input.reason.slice(0, 120) : 'owner_kill_switch' };
+    }, ({ reason }) => {
+      const data = service.kill({ reason });
+      return { summary: 'Guarded input kill switch active', data: { ...data, completed: true }, display: 'Guarded input capability invalidated.' };
+    }),
+  ];
+}
+
 export class GuardedInputService {
   constructor({
     dataDir = null,
@@ -227,7 +274,7 @@ export class GuardedInputService {
     };
   }
 
-  arm({ appName, pid = null, windowTitle = null, ttlMs = DEFAULT_TTL_MS, armedBy = 'owner' } = {}) {
+  arm({ appName, pid = null, windowId = null, windowTitle = null, ttlMs = DEFAULT_TTL_MS, armedBy = 'owner' } = {}) {
     const normalized = normalizeApp(appName);
     if (!normalized || !this.allowlist.has(normalized)) {
       this.#audit('denial', { reason: 'APP_NOT_ALLOWLISTED', appName: normalized || null });
@@ -237,11 +284,24 @@ export class GuardedInputService {
       this.#audit('denial', { reason: 'INVALID_TTL', appName: normalized, ttlMs });
       return { ok: false, code: 'INVALID_TTL', message: `Arm window must be between ${MIN_TTL_MS}ms and ${MAX_TTL_MS}ms.` };
     }
+    if (!Number.isInteger(pid) || pid <= 0 || typeof windowId !== 'string' || windowId.length === 0) {
+      this.#audit('denial', { reason: 'TARGET_IDENTITY_REQUIRED', appName: normalized });
+      return { ok: false, code: 'TARGET_IDENTITY_REQUIRED', message: 'Refused: verified process and exact window identity are required.' };
+    }
+    let surface;
+    try { surface = this.probeSurface(); } catch { surface = null; }
+    if (!surface || surface.trusted !== true || surface.passwordDetectionTrusted !== true
+      || surface.isPasswordField === true || surface.isUacPrompt === true || surface.isSecureDesktop === true
+      || normalizeApp(surface.focusedApp) !== normalized || surface.focusedPid !== pid || surface.windowId !== windowId) {
+      this.#audit('denial', { reason: 'TARGET_NOT_VERIFIED_AT_ARM', appName: normalized, pid });
+      return { ok: false, code: 'TARGET_NOT_VERIFIED_AT_ARM', message: 'Refused: exact foreground process/window or protected-surface status could not be verified.' };
+    }
     this.killed = false;
     const nowMs = this.now();
     this.activeArm = {
       appName: normalized,
-      pid: Number.isInteger(pid) ? pid : null,
+      pid,
+      windowId,
       windowTitle: typeof windowTitle === 'string' ? windowTitle.slice(0, 120) : null,
       armedBy,
       armedAt: nowMs,
@@ -322,9 +382,13 @@ export class GuardedInputService {
       this.#audit('denial', { reason: 'FOCUS_MISMATCH', armedApp: this.activeArm.appName, focusedApp: probe.focusedApp ?? null });
       return { ok: false, completed: false, code: 'FOCUS_MISMATCH', message: `Refused: focused app (${probe.focusedApp ?? 'none'}) does not match armed app (${this.activeArm.appName}).` };
     }
-    if (this.activeArm.pid !== null && probe.focusedPid !== this.activeArm.pid) {
+    if (probe.focusedPid !== this.activeArm.pid) {
       this.#audit('denial', { reason: 'PID_MISMATCH', armedPid: this.activeArm.pid, focusedPid: probe.focusedPid ?? null });
       return { ok: false, completed: false, code: 'PID_MISMATCH', message: `Refused: focused PID (${probe.focusedPid ?? 'none'}) does not match armed PID (${this.activeArm.pid}).` };
+    }
+    if (probe.windowId !== this.activeArm.windowId) {
+      this.#audit('denial', { reason: 'WINDOW_MISMATCH', armedWindowId: this.activeArm.windowId, focusedWindowId: probe.windowId ?? null });
+      return { ok: false, completed: false, code: 'WINDOW_MISMATCH', message: 'Refused: the foreground window is not the exact armed window.' };
     }
 
     // Re-check kill switch right before dispatch.

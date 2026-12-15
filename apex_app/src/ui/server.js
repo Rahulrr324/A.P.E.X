@@ -15,7 +15,7 @@ import { buildBriefing } from '../briefing/index.js';
 import { APP_NAME } from '../identity.js';
 import { planRisk } from '../plans/model.js';
 import { COGNITION_STAGES } from '../cognition/pipeline.js';
-import { blockedNodes as blockedNodesOf, unmetDependencies } from '../tasks/model.js';
+import { blockedNodes as blockedNodesOf, unmetDependencies, progressOf } from '../tasks/model.js';
 import { composeAllFramings, composeExecutiveComms } from '../cognition/persona-comms.js';
 import { AUTONOMY_LEVELS } from '../executive/control-plane.js';
 import { buildWorldState } from '../world/world-state.js';
@@ -959,6 +959,27 @@ export function createUiServer({
   let ownerFileSignature = null;
   let ownerRefreshRunning = false;
   let ownerRefreshAgain = false;
+  let reminderTimer = null;
+  let reminderTickRunning = false;
+
+  async function tickReminders() {
+    if (reminderTickRunning || typeof app.commandBar?.tickReminders !== 'function') return;
+    reminderTickRunning = true;
+    try { await app.commandBar.tickReminders(); } catch { /* reminder store reports delivery state on next read */ }
+    finally { reminderTickRunning = false; }
+  }
+
+  function startReminderLifecycle() {
+    if (reminderTimer || typeof app.commandBar?.tickReminders !== 'function') return;
+    void tickReminders();
+    reminderTimer = setInterval(() => { void tickReminders(); }, 1_000);
+    reminderTimer.unref?.();
+  }
+
+  function stopReminderLifecycle() {
+    if (reminderTimer) clearInterval(reminderTimer);
+    reminderTimer = null;
+  }
 
   function presented(req, url) {
     const header = req.headers.authorization;
@@ -2003,11 +2024,24 @@ export function createUiServer({
     }
 
     let tasks = [];
+    let taskProgress = { available: false, activeTasks: null, completedSteps: null, totalSteps: null, reason: 'task store has not been read' };
     try {
       const all = await app.taskStore.list();
       tasks = all.slice(0, UI_LIMITS.maxWorkItems).map(projectTask);
+      const active = all.filter((task) => task && ['running', 'in_progress'].includes(task.status));
+      if (active.length === 0) {
+        taskProgress = { available: true, activeTasks: 0, completedSteps: 0, totalSteps: 0, reason: 'idle: no active tasks' };
+      } else {
+        const progress = active.map((task) => progressOf(task));
+        const totalSteps = progress.reduce((sum, item) => sum + item.total, 0);
+        const completedSteps = progress.reduce((sum, item) => sum + item.completed, 0);
+        taskProgress = totalSteps > 0
+          ? { available: true, activeTasks: active.length, completedSteps, totalSteps, reason: null }
+          : { available: false, activeTasks: active.length, completedSteps: null, totalSteps: null, reason: 'active task progress is unavailable' };
+      }
     } catch (err) {
       tasks = [];
+      taskProgress = { available: false, activeTasks: null, completedSteps: null, totalSteps: null, reason: `task progress unavailable: ${String(err?.message ?? err).slice(0, 160)}` };
       session.unavailable = session.unavailable ?? `task records are unavailable: ${err.message}`;
     }
     let plans = [];
@@ -2163,6 +2197,7 @@ export function createUiServer({
       session,
       turns,
       tasks,
+      taskProgress,
       plans,
       goals,
       situation,
@@ -2466,6 +2501,26 @@ export function createUiServer({
       res.end(scenePageWith({ probe }));
       return;
     }
+    if (method === 'GET' && url.pathname === '/api/input/focus') {
+      if (!authorized(req, url)) {
+        sendJson(res, 401, { error: 'owner authentication required' });
+        return;
+      }
+      let probe;
+      try { probe = app.guardedInput?.probeSurface?.(); } catch { probe = null; }
+      if (!probe || probe.trusted !== true) {
+        sendJson(res, 200, { available: false, reason: probe?.reason ?? 'surface identity unavailable' });
+        return;
+      }
+      sendJson(res, 200, {
+        available: true,
+        focusedApp: probe.focusedApp ?? null,
+        focusedPid: probe.focusedPid ?? null,
+        windowId: probe.windowId ?? null,
+        protected: probe.isSecureDesktop === true || probe.isUacPrompt === true || probe.isPasswordField === true || probe.passwordDetectionTrusted !== true,
+      });
+      return;
+    }
     if (scenePath === '/scene/identity') {
       // A4: the identity PRECEDENCE rule lives on the server, in one function, so the browser cannot
       // hold a second copy of it and drift. The route is read-only and returns a decision, never a
@@ -2475,7 +2530,6 @@ export function createUiServer({
         sendText(res, 401, 'Open the URL printed by the server; it contains the access token.\n', { 'www-authenticate': 'Bearer' });
         return;
       }
-      const selected = (url.searchParams.get('selected') ?? '').trim() || null;
       // The signals are read from the RUNNING app, not from a query parameter. A `?incident=1` would
       // make the test easy and the feature meaningless: an identity that appears because it was asked
       // for is a decoration, and the whole point of A4's state-driven rule is that the screen follows
@@ -2497,7 +2551,7 @@ export function createUiServer({
           } catch (err) {
             lockdown = false;
           }
-          sendJson(res, 200, resolveIdentityWithSignals({ signals, selected, lockdown }));
+          sendJson(res, 200, resolveIdentityWithSignals({ signals, lockdown }));
         })
         .catch((err) => {
           // A presentation that could not read the machine says so and is not silently a default.
@@ -2683,6 +2737,34 @@ export function createUiServer({
       }
       return;
     }
+    if (method === 'POST' && url.pathname === '/api/input/arm') {
+      const body = await readJson(req, UI_LIMITS.maxBodyBytes);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) { sendJson(res, 400, { error: 'the body must be a JSON object' }); return; }
+      const extra = Object.keys(body).filter((key) => !['appName', 'pid', 'windowId', 'ttlMs', 'windowTitle'].includes(key));
+      if (extra.length) { sendJson(res, 400, { error: `unknown field: ${extra[0]}` }); return; }
+      try {
+        const step = await app.controller.runAction('input.arm', body, 'user', `ui-input-arm-${randomUUID()}`);
+        const data = step?.result?.data ?? null;
+        const verified = step?.verification?.outcome === 'success_verified';
+        sendJson(res, verified ? 200 : 409, { verified, status: step?.outcome ?? 'unknown', result: data, display: step?.display ?? step?.summary ?? '' });
+        scheduleOwnerRefresh();
+      } catch (error) { sendJson(res, 409, { verified: false, error: String(error?.message ?? error) }); }
+      return;
+    }
+    if (method === 'POST' && url.pathname === '/api/input/kill') {
+      const body = await readJson(req, UI_LIMITS.maxBodyBytes);
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((key) => key !== 'reason')) {
+        sendJson(res, 400, { error: 'the body must contain only reason' }); return;
+      }
+      try {
+        const step = await app.controller.runAction('input.kill', { reason: body.reason }, 'user', `ui-input-kill-${randomUUID()}`);
+        const verified = step?.verification?.outcome === 'success_verified';
+        sendJson(res, verified ? 200 : 409, { verified, status: step?.outcome ?? 'unknown', display: step?.display ?? step?.summary ?? '' });
+        scheduleOwnerRefresh();
+      } catch (error) { sendJson(res, 409, { verified: false, error: String(error?.message ?? error) }); }
+      return;
+    }
+
     // T-37 Step 3 (2026-11-21): the deterministic executive command router. The deck's input posts
     // here; the router decides which capability a line names and calls it through the controller, so
     // the same ECP gate applies as if the owner had used the form. There is no inference here: an
@@ -3186,7 +3268,7 @@ export function createUiServer({
         let lockdown = false;
         try { lockdown = app.ecp && typeof app.ecp.killSwitchStatus === 'function'
           ? app.ecp.killSwitchStatus().active === true : false; } catch { lockdown = false; }
-        const identity = resolveIdentityWithSignals({ signals, selected: null, lockdown });
+        const identity = resolveIdentityWithSignals({ signals, lockdown });
         const line = personaLine(identity);
         sendJson(res, 200, {
           schema: `${DESK_SCHEMA}/persona`,
@@ -5141,6 +5223,7 @@ export function createUiServer({
           listeningPort = server.address().port;
           startOwnerMonitoring();
           startTelemetry();
+          startReminderLifecycle();
           scheduleOwnerRefresh();
           const hostLabel = host === '::1' ? '[::1]' : host;
           resolve({ host, port: listeningPort, token: authToken, url: `http://${hostLabel}:${listeningPort}/?token=${authToken}` });
@@ -5150,6 +5233,7 @@ export function createUiServer({
     async stop() {
       stopOwnerMonitoring();
       stopTelemetry();
+      stopReminderLifecycle();
       for (const sub of [...subscribers]) {
         try { sub.res.end(); } catch { /* already gone */ }
         unsubscribe(sub);

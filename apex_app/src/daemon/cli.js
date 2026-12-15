@@ -14,8 +14,10 @@ import {
   startDaemon, stopDaemon, readDaemonState, describeDaemon, writeDaemonState, clearDaemonState,
   daemonPaths,
 } from './daemon.js';
+import { DaemonOptInStore } from './opt-in-governor.js';
+import { createNotifier, defaultToastTransport } from './toast.js';
 
-export const DAEMON_USAGE = 'daemon start [--port <n>] | daemon stop [--timeout <ms>] | daemon status';
+export const DAEMON_USAGE = 'daemon opt-in | daemon opt-out | daemon start [--port <n>] | daemon stop [--timeout <ms>] | daemon status';
 export const AUTOSTART_USAGE = 'autostart enable | autostart disable | autostart status';
 
 /**
@@ -95,8 +97,28 @@ export const DAEMON_HOST = '127.0.0.1';
 
 export async function runDaemonCommand({ app, args, out, err, parseFlags, rejectUnexpected }) {
   const [sub, ...rest] = args;
+  const optInStore = new DaemonOptInStore({ dataDir: app.dataDir });
+
+  if (sub === 'opt-in') {
+    rejectUnexpected(rest, 'daemon opt-in');
+    const result = optInStore.optIn({ reason: 'owner_explicit_opt_in' });
+    out(result.optedIn ? 'daemon opt-in persisted' : 'daemon remains opted out');
+    return result.optedIn ? 0 : 1;
+  }
+
+  if (sub === 'opt-out') {
+    rejectUnexpected(rest, 'daemon opt-out');
+    const stopped = await stopDaemon({ dataDir: app.dataDir });
+    const result = optInStore.optOut({ reason: 'owner_explicit_opt_out' });
+    out(result.optedIn ? 'daemon opt-out failed to persist' : (stopped.stopped ? 'daemon stopped and opted out' : 'daemon opted out'));
+    return result.optedIn ? 1 : 0;
+  }
 
   if (sub === 'start') {
+    if (!optInStore.read().optedIn) {
+      err('daemon not started: explicit `daemon opt-in` is required');
+      return 1;
+    }
     const { flags, rest: extra } = parseFlags(rest, ['port']);
     rejectUnexpected(extra, 'daemon start [--port <n>]');
     const port = flags.port === undefined ? 0 : Number(flags.port);
@@ -152,6 +174,10 @@ export async function runDaemonCommand({ app, args, out, err, parseFlags, reject
   }
 
   if (sub === 'run') {
+    if (!optInStore.read().optedIn) {
+      err('daemon child refused: explicit opt-in is absent');
+      return 1;
+    }
     // INTERNAL. The detached child. Writes its own pid file only once it is listening, so the parent's
     // wait is for a fact rather than an intention.
     const { flags, rest: extra } = parseFlags(rest, ['port', 'token']);
@@ -165,6 +191,31 @@ export async function runDaemonCommand({ app, args, out, err, parseFlags, reject
     });
     out(`daemon listening on ${DAEMON_HOST}:${listening.port} as pid ${process.pid}`);
 
+    // Explicitly opted-in daemon: run only the real host/workspace sensor and surface only governor-admitted
+    // advisories. The perception service persists its governor, so dedupe and the hard hourly cap survive restarts.
+    const notifier = createNotifier({ transport: defaultToastTransport() });
+    let proactiveRunning = false;
+    const proactiveTick = async () => {
+      if (proactiveRunning || !optInStore.read().optedIn || typeof app.perception?.sense !== 'function') return;
+      proactiveRunning = true;
+      try {
+        const sensed = app.perception.sense({ reason: 'opted_in_daemon_cycle' });
+        const advisories = sensed?.advisories ?? [];
+        const decisions = sensed?.deliveries ?? [];
+        for (let index = 0; index < decisions.length; index += 1) {
+          if (decisions[index]?.admitted !== true) continue;
+          const advisory = advisories[index];
+          if (!advisory) continue;
+          await notifier.notify({ title: 'APEX advisory', body: advisory.summary ?? 'A real signal requires review.' });
+        }
+      } catch (error) {
+        out(`proactive cycle suppressed: ${String(error?.message ?? error).slice(0, 160)}`);
+      } finally { proactiveRunning = false; }
+    };
+    void proactiveTick();
+    const proactiveTimer = setInterval(() => { void proactiveTick(); }, 60_000);
+    proactiveTimer.unref?.();
+
     // Graceful stop: clear the files, close the listener, exit 0. A shutdown that leaves a pid file behind
     // makes the next `start` report a daemon that is not there.
     let stopping = false;
@@ -172,6 +223,7 @@ export async function runDaemonCommand({ app, args, out, err, parseFlags, reject
       if (stopping) return;
       stopping = true;
       out(`daemon stopping (${signal})`);
+      clearInterval(proactiveTimer);
       try {
         await server.stop();
       } catch { /* the listener may already be closed by a failed start */ }

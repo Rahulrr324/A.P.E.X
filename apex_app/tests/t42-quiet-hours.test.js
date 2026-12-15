@@ -119,7 +119,7 @@ describe('T-42 quiet hours: the governor holds a notice, never an alarm', () => 
     assert.equal(degrade.admitted, true, 'a window that silences an alarm is worse than a noisy alarm');
     const byFlag = governor.admit({ watch: 'safety', signature: 'lockdown:engaged', critical: true });
     assert.equal(byFlag.admitted, true);
-    assert.equal(byFlag.reason, 'critical pushes bypass the hourly cap and the cooldown');
+    assert.equal(byFlag.reason, 'critical alert admitted within the hard hourly budget');
   });
 
   it('delivers outside the window, up to the documented 3/hour cap', () => {
@@ -128,7 +128,7 @@ describe('T-42 quiet hours: the governor holds a notice, never an alarm', () => 
     const decisions = ['a', 'b', 'c', 'd'].map((tag) => governor.admit(advisory(`sig:${tag}`)));
     assert.deepEqual(decisions.slice(0, 3).map((entry) => entry.admitted), [true, true, true]);
     assert.equal(decisions[3].admitted, false, 'the fourth is capped, as before');
-    assert.match(decisions[3].reason, /3 non-critical pushes were already surfaced/);
+    assert.match(decisions[3].reason, /3 pushes were already surfaced/);
     // And the cap is what refused it - not the window, which is closed.
     assert.equal(decisions[3].quietHours.activeNow, false);
   });

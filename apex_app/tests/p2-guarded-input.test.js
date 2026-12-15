@@ -18,6 +18,7 @@ function makeSafeProbe(overrides = {}) {
     isPasswordField: false,
     focusedApp: 'notepad.exe',
     focusedPid: 1001,
+    windowId: 'window-1001',
     ...overrides,
   });
 }
@@ -40,7 +41,7 @@ test('P2-ARM-USE-EXPIRY-AUDIT: arms allowlisted app, confirms send, expires reli
     assert.equal(badArm.code, 'APP_NOT_ALLOWLISTED');
 
     // Allowlisted app armed for 10s
-    const armed = svc.arm({ appName: 'notepad.exe', pid: 1001, ttlMs: 10_000 });
+    const armed = svc.arm({ appName: 'notepad.exe', pid: 1001, windowId: 'window-1001', ttlMs: 10_000 });
     assert.equal(armed.ok, true);
 
     const secretPayload = 'TOP_SECRET_STRING_NEVER_LOG';
@@ -76,7 +77,7 @@ test('P2-KILL-SWITCH: stops further input immediately and invalidates active arm
     probeSurface: makeSafeProbe(),
     sendInput: (req) => { sent.push(req); return { ok: true }; },
   });
-  svc.arm({ appName: 'notepad.exe', pid: 1001, ttlMs: 30_000 });
+  svc.arm({ appName: 'notepad.exe', pid: 1001, windowId: 'window-1001', ttlMs: 30_000 });
   svc.kill({ reason: 'emergency_stop' });
 
   assert.equal(svc.status().armed, false);
@@ -101,11 +102,13 @@ test('P2-FAIL-CLOSED: refuses password fields, untrusted password detection, UAC
 
   for (const tc of cases) {
     let sendCalled = false;
+    let activeProbe = makeSafeProbe();
     const svc = new GuardedInputService({
-      probeSurface: tc.probe,
+      probeSurface: () => activeProbe(),
       sendInput: () => { sendCalled = true; return { ok: true }; },
     });
-    svc.arm({ appName: 'notepad.exe', pid: 1001, ttlMs: 30_000 });
+    svc.arm({ appName: 'notepad.exe', pid: 1001, windowId: 'window-1001', ttlMs: 30_000 });
+    activeProbe = tc.probe;
     const res = svc.typeText({ appName: 'notepad.exe', text: 'hello' });
     assert.equal(res.completed, false, `${tc.name} must not complete`);
     assert.equal(res.code, tc.expectedCode, `${tc.name} expected ${tc.expectedCode}, got ${res.code}`);

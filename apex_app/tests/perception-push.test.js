@@ -39,7 +39,7 @@ describe('T-32 Sentinel push discipline', () => {
     now.advance(60_000);
     const fourth = governor.admit({ watch: 'sentinel', signature: 'another-thing' });
     assert.equal(fourth.admitted, false);
-    assert.match(fourth.reason, /3 non-critical pushes were already surfaced/);
+    assert.match(fourth.reason, /3 pushes were already surfaced/);
     assert.equal(fourth.budget.remaining, 0);
   });
 
@@ -76,7 +76,7 @@ describe('T-32 Sentinel push discipline', () => {
     assert.equal(afterWindow.budget.used, 1);
   });
 
-  test('a critical push bypasses the cap, the cooldown and a suppression', () => {
+  test('a critical push is also subject to the hard cap and deduplication', () => {
     const now = clockAt('2026-11-19T09:00:00.000Z');
     const governor = new PushGovernor({ now });
     for (const signature of ['one', 'two', 'three']) {
@@ -85,15 +85,15 @@ describe('T-32 Sentinel push discipline', () => {
     }
     now.advance(1_000);
     const locked = governor.admit({ watch: 'sentinel', signature: 'lockdown', alertClass: 'lockdown', summary: 'the ECP latch is active' });
-    assert.equal(locked.admitted, true, 'a lockdown notice is never silenced by the hourly cap');
+    assert.equal(locked.admitted, false, 'critical categories cannot bypass the hard hourly cap');
     assert.equal(locked.critical, true);
-    assert.equal(locked.budget.used, 3, 'a critical push does not consume a non-critical slot');
+    assert.equal(locked.budget.used, 3);
+    assert.match(locked.reason, /hard cap includes critical alerts/);
 
-    governor.dismiss({ alertClass: 'lockdown' });
-    governor.dismiss({ alertClass: 'lockdown' });
-    assert.ok(governor.activeSuppressions().some((rule) => rule.alertClass === 'lockdown'));
-    const again = governor.admit({ watch: 'sentinel', signature: 'lockdown-2', alertClass: 'lockdown' });
-    assert.equal(again.admitted, true, 'a critical class is still surfaced while a rule for it exists');
+    now.advance(60 * 60_000 + 1_000);
+    const allowed = governor.admit({ watch: 'sentinel', signature: 'lockdown', alertClass: 'lockdown' });
+    assert.equal(allowed.admitted, true);
+    assert.equal(allowed.budget.used, 1, 'critical admission consumes a capped slot');
   });
 
   test('two dismissals record a revocable rule with an expiry, and the class is suppressed meanwhile', () => {

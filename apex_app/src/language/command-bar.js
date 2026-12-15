@@ -14,7 +14,7 @@
 import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ProcessPortInspector } from '../perception/process-port-inspector.js';
-import { createNotifier } from '../daemon/toast.js';
+import { createNotifier, defaultToastTransport } from '../daemon/toast.js';
 
 export const COMMAND_BAR_SCHEMA = 'apex.command-bar/1';
 export const ACK_TARGET_MS = 150;
@@ -107,6 +107,19 @@ export function parseCommandBarIntent(utterance, { now = () => Date.now() } = {}
     };
   }
 
+  // Owner-controlled bounded arm of one exact allowlisted app/process/window identity.
+  const armMatch = /^arm (notepad(?:\.exe)?) pid (\d+) window (\d+) for (\d+) seconds$/i.exec(raw);
+  if (armMatch) {
+    const ttlMs = Number(armMatch[4]) * 1_000;
+    return { kind: 'supported', intent: 'input.arm', slots: { appName: armMatch[1], pid: Number(armMatch[2]), windowId: armMatch[3], ttlMs } };
+  }
+  if (/^stop guarded input$/i.test(raw)) return { kind: 'supported', intent: 'input.kill', slots: { reason: 'owner_command' } };
+
+  // Explicit baseline capture; it never invents prior state, only records the current timestamp.
+  if (/^(?:record|set) morning baseline\??$/i.test(raw)) {
+    return { kind: 'supported', intent: 'baseline.record', slots: {} };
+  }
+
   // 3. Changes since this morning
   if (
     /^what(?: has)? changed since this morning\??$/.test(lower)
@@ -193,29 +206,30 @@ export class ReminderStore {
     return entry;
   }
 
-  tick({ deliver }) {
+  async tick({ deliver }) {
     const nowMs = this.now();
     const items = this.load();
-    const delivered = [];
-    let changed = false;
+    const outcomes = [];
     for (const item of items) {
-      if (item.status !== 'pending') continue;
-      if (nowMs < item.dueAt) continue;
-      // Mark delivered and persist before/after delivery to prevent duplicate delivery.
-      const deliveryResult = deliver({
-        title: 'APEX Reminder',
-        body: item.message,
-        id: item.id,
-        dueAt: item.dueAtIso,
-      });
-      item.status = 'delivered';
-      item.deliveredAt = new Date(nowMs).toISOString();
-      item.deliveryResult = deliveryResult ?? { delivered: true };
-      changed = true;
-      delivered.push({ ...item });
+      if (item.status !== 'pending' || nowMs < item.dueAt) continue;
+      // Persist the at-most-once claim before crossing the OS notification boundary. A crash during
+      // delivery is recorded as attempted on restart rather than risking a duplicate toast.
+      item.status = 'delivery_attempted';
+      item.deliveryAttemptedAt = new Date(nowMs).toISOString();
+      this.save(items);
+      try {
+        const deliveryResult = await deliver({ title: 'APEX Reminder', body: item.message, id: item.id, dueAt: item.dueAtIso });
+        item.status = deliveryResult?.delivered === true ? 'delivered' : 'delivery_failed';
+        item.deliveredAt = item.status === 'delivered' ? new Date(this.now()).toISOString() : null;
+        item.deliveryReason = deliveryResult?.reason ?? null;
+      } catch (error) {
+        item.status = 'delivery_failed';
+        item.deliveryReason = String(error?.message ?? error).slice(0, 160);
+      }
+      this.save(items);
+      outcomes.push({ ...item });
     }
-    if (changed) this.save(items);
-    return delivered;
+    return outcomes;
   }
 }
 
@@ -280,9 +294,11 @@ export function createCommandBarService({
   dataDir,
   now = () => Date.now(),
   processInspector = null,
-  toastDeliver = (payload) => createNotifier().notify({ title: payload.title, body: payload.body }),
+  toastDeliver = (payload) => createNotifier({ transport: defaultToastTransport() }).notify({ title: payload.title, body: payload.body }),
   guardedInput = null,
   baselineStore = null,
+  changeSource = null,
+  timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
 } = {}) {
   const reminders = new ReminderStore({ dataDir, now });
   const baselines = baselineStore ?? new BaselineStore({ dataDir });
@@ -292,7 +308,10 @@ export function createCommandBarService({
     const startedAt = now();
     let result;
     try {
-      result = inspector.topProcesses({ limit: 5 });
+      // Use the adapter's real contract. `topProcesses()` does not exist on ProcessPortInspector;
+      // processTelemetry() returns OS rows and the platform/source. CPU percentages are meaningful
+      // only where provided by the OS; Windows tasklist has no CPU percentage and is unavailable here.
+      result = inspector.processTelemetry({ limit: 50 });
     } catch (err) {
       return {
         ok: false,
@@ -304,9 +323,12 @@ export function createCommandBarService({
     }
     const completedAt = now();
     const windowMs = Math.max(0, completedAt - startedAt);
-    const processes = Array.isArray(result?.processes) ? result.processes : [];
+    const processes = Array.isArray(result?.topProcesses) ? result.topProcesses : [];
     const measured = processes.filter((p) => Number.isFinite(p?.cpuPct));
-    if (!result?.available || measured.length === 0) {
+    // processTelemetry orders and truncates by resident memory, not CPU. We can only claim a CPU leader
+    // when the adapter returned fewer than the bounded limit (complete process set). Otherwise ranking is
+    // not trustworthy and the answer must be unavailable.
+    if (!result?.verified || measured.length === 0 || processes.length >= 50) {
       return {
         ok: false,
         completed: false,
@@ -325,10 +347,11 @@ export function createCommandBarService({
       status: 'completed',
       intent: 'cpu.top_process',
       topProcess: top,
-      source: result.source,
+      source: `ProcessPortInspector.processTelemetry (${result.platform ?? 'unknown platform'})`,
+      measurementWindow: 'OS-reported process lifetime average (ps %CPU); this is not an instantaneous sample',
       windowMs,
-      measuredAt: new Date(completedAt).toISOString(),
-      message: `Top CPU process: ${top.name} (PID ${top.pid}) at ${top.cpuPct}% CPU (source: ${result.source}, window: ${windowMs}ms).`,
+      measuredAt: result.inspectedAt ?? new Date(completedAt).toISOString(),
+      message: `Top CPU process in the complete reported set: ${top.name} (PID ${top.pid}) at ${top.cpuPct}% CPU (source: ProcessPortInspector.processTelemetry/${result.platform ?? 'unknown'}, measurement window: OS-reported process lifetime average).`,
     };
   }
 
@@ -344,6 +367,15 @@ export function createCommandBarService({
     };
   }
 
+  function handleRecordBaseline() {
+    const recordedAt = new Date(now()).toISOString();
+    const baseline = baselines.recordBaseline({ recordedAt, timezone: timezone() });
+    return {
+      ok: true, completed: true, status: 'recorded', intent: 'baseline.record', baseline,
+      message: `Morning baseline recorded at ${baseline.recordedAt} (${baseline.timezone}).`,
+    };
+  }
+
   function handleChangesSinceBaseline() {
     const baseline = baselines.readBaseline();
     if (!baseline) {
@@ -355,7 +387,16 @@ export function createCommandBarService({
         message: 'No valid morning baseline is recorded yet, so changes since this morning are unavailable.',
       };
     }
-    const changes = baselines.changesSince(baseline.recordedAt);
+    let changes;
+    try {
+      if (typeof changeSource !== 'function') {
+        return { ok: false, completed: false, status: 'unavailable', intent: 'changes.since_baseline', message: 'The timestamped change source is unavailable; no changes can be reported.' };
+      }
+      changes = changeSource(Date.parse(baseline.recordedAt));
+      if (!Array.isArray(changes)) throw new Error('change source returned no records');
+    } catch {
+      return { ok: false, completed: false, status: 'unavailable', intent: 'changes.since_baseline', message: 'The timestamped change source is unavailable; no changes can be reported.' };
+    }
     return {
       ok: true,
       completed: true,
@@ -407,6 +448,7 @@ export function createCommandBarService({
       case 'cpu.top_process': return handleCpu();
       case 'reminder.schedule': return handleReminder(parsed.slots);
       case 'changes.since_baseline': return handleChangesSinceBaseline();
+      case 'baseline.record': return handleRecordBaseline();
       case 'input.type_into_app': return handleTypeIntoApp(parsed.slots);
       default:
         return {
@@ -442,7 +484,7 @@ export function createCommandBarService({
     parse: (utterance) => parseCommandBarIntent(utterance, { now }),
     execute,
     executeWithAck,
-    tickReminders,
+    tickReminders: () => reminders.tick({ deliver: toastDeliver }),
     reminders,
     baselines,
   };

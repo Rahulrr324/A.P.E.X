@@ -3186,10 +3186,10 @@ data tables, so a new action fails the suite until it is deliberately classified
 | `knowledge.retract` | `knowledge retract` → `#finishCommandOp` | same | yes | yes, under the same guards |
 | `knowledge.resolve` | `knowledge resolve` → `#finishCommandOp` | same | yes | yes, under the same guards; needs a conflicting pair to reach a verified success |
 
-The other 27 capability names are refused by data, in six categories: read (10), model-words (2),
-self-bookkeeping (5), task (7), filesystem (2), no-action (1). With a configured filesystem root the
+The other 30 capability names are refused by data, in seven categories: read (10), model-words (2),
+self-bookkeeping (5), task (7), filesystem (2), no-action (1), and guarded-input (3). With a configured filesystem root the
 registry holds 23 actions; the 9 non-registry names (`model.answer`, `none`, the seven `task.*`
-commands, and the runner's `task.step`) bring the classified total to 32. Every one is either in the
+commands, and the runner's `task.step`) bring the classified total to 35. Every one is either in the
 five-row table above or carries a category and a one-line reason in `CAPTURE_EXCLUDED_CAPABILITIES`.
 A capability in neither is refused by `autoCaptureDecision()` but the coverage test fails first.
 
@@ -4256,6 +4256,7 @@ the action ran to `success_verified` in an isolated data directory and no store 
 | `agenda.create`, `agenda.complete`, `agenda.dismiss` | user | write | never in a plan | `executive-agenda.json` (the commitment ledger): one row per commitment, with its status and, on a completion, the completion date | no (agenda) | no (a commitment is an intention, not a belief) |
 | `standing_order.evaluate` | user | read | never in a plan | nothing when `dryRun` is true (and a call with no event named is a dry run); otherwise the runs it performs, each through the ECP and each on its own capability's terms | no (read) | no |
 | `system.inspect_processes` | user + model | read | never in a plan | reads the process table (`ps` or `tasklist`) and this process's own memory; writes nothing. Command lines and environment variables are never read | no (read) | no |
+| `input.arm`, `input.type`, `input.kill` | user | write | never in a plan | the foreground-input arm and invalidation are in memory; `guarded-input-audit.jsonl` records app/process/window identifiers, timing, character count and outcome only; typed contents are never persisted | no (guarded-input) | no (keystrokes are not beliefs or behavioural evidence) |
 | `git.status_detailed` | user + model | read | never in a plan | reads the repository at the configured workspace root; writes nothing | no (read) | no |
 | `git.diff_inspect` | user + model | read | never in a plan | reads a unified diff from the repository at the configured workspace root; writes nothing | no (read) | no |
 | `playbook.catalog`, `playbook.read` | user | read | never in a plan | reads the playbook ledger; writes nothing. The three templates are constants in the module, so a build with no workspace root still answers with all three | no (read) | no |

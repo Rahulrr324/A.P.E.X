@@ -198,6 +198,13 @@ jobs:
         shell: pwsh
         working-directory: apex_app
         run: node tools/windows-sendinput-check.mjs
+      - name: Publish explicit guarded-input result evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-sendinput-result
+          path: ${{ runner.temp }}\\apex-windows-sendinput-result.json
+          if-no-files-found: warn
       - name: Daemon start, status, single instance and graceful stop
         shell: pwsh
         working-directory: apex_app
@@ -205,6 +212,8 @@ jobs:
           APEX_DATA_DIR: ${{ runner.temp }}\apex-win-daemon
         run: |
           New-Item -ItemType Directory -Force -Path $env:APEX_DATA_DIR | Out-Null
+          node src/cli.js daemon opt-in
+          if ($LASTEXITCODE -ne 0) { Write-Error "::error title=C1 daemon::explicit opt-in failed"; exit 1 }
           node src/cli.js daemon start
           if ($LASTEXITCODE -ne 0) { Write-Error "::error title=C1 daemon::start failed on Windows"; exit 1 }
           node src/cli.js daemon status

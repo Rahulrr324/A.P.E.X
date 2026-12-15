@@ -79,7 +79,7 @@ export { MAX_STAGE };
 import { PERSONAS, EXEC_MODES } from '../cognition/persona-comms.js';
 
 /**
- * The identity table: five shipped presentation personas + two state-driven identities.
+ * The identity table: runtime-derived presentation personas plus state-driven ULTRON and ENGAGED status.
  *
  * `drivenBy` names the CONDITION, not a flag to be set by hand. A state-driven identity is produced by
  * `resolveIdentity` reading real data, and the selector is disabled while either is in force - a control
@@ -102,7 +102,7 @@ export const IDENTITIES = Object.freeze([
   }),
   Object.freeze({
     id: 'engaged',
-    persona: 'ENGAGED',
+    persona: null,
     framing: 'a critical incident is in progress',
     stateDriven: true,
     drivenBy: 'critical-incident',
@@ -260,16 +260,19 @@ export function identitySignalsFrom({ standingOrders = null, state = null } = {}
       : (criticalAdvisory ? `critical advisory: ${criticalAdvisory.summary ?? criticalAdvisory.alertClass ?? 'unnamed'}` : null),
     pressureLevel,
     criticalAdvisories: advisories.filter((entry) => entry && entry.critical === true).length,
+    runtimeMode: ["classic", "tactical", "overwatch", "synthesis", "quiet"].includes(state?.runtime?.presentationMode)
+      ? state.runtime.presentationMode
+      : null,
   };
 }
 
 /** The resolved identity plus the signals that produced it, in one object for the route to return. */
-export function resolveIdentityWithSignals({ signals, selected = null, lockdown = false }) {
+export function resolveIdentityWithSignals({ signals, lockdown = false }) {
   const resolved = resolveIdentity({
     lockdown,
     incident: signals.incident === true,
     standingOrderRunning: signals.standingOrderRunning === true,
-    selected,
+    runtimeMode: signals.runtimeMode,
   });
   return { ...resolved, signals };
 }
@@ -302,58 +305,26 @@ export function resolveIdentity({
   lockdown = false,
   incident = false,
   standingOrderRunning = false,
-  selected = null,
+  runtimeMode = null,
 } = {}) {
-  // 1. A lockdown is the safety latch and outranks every other consideration, including an incident.
+  const mode = IDENTITIES.find((entry) => entry.id === runtimeMode && !entry.stateDriven) ?? null;
   if (lockdown) {
-    return {
-      id: 'overwatch',
-      reason: 'lockdown: the latch overrides every selection',
-      preview: false,
-      locked: true,
-      drivenBy: 'lockdown',
-      // The latch outranks the incident for the PERSONA, but it does not make the incident untrue. A real
-      // critical incident underneath a lockdown is reported rather than discarded.
-      statusMode: incident ? 'ENGAGED' : null,
-    };
+    return { id: 'overwatch', reason: 'lockdown: runtime safety posture', preview: false, locked: true,
+      drivenBy: 'lockdown', statusMode: incident ? 'ENGAGED' : null };
   }
-  // 2. A critical incident is ENGAGED, and it outranks a routine: something being wrong is more urgent
-  //    than something being busy.
   if (incident) {
-    return {
-      id: 'engaged', reason: 'critical incident in progress', preview: false, locked: true,
-      drivenBy: 'critical-incident', statusMode: 'ENGAGED',
-    };
+    return { id: mode?.id ?? 'engaged', reason: mode ? 'critical incident; persona retained from runtime mode' : 'critical incident; persona signal unavailable',
+      preview: false, locked: true, drivenBy: 'critical-incident', statusMode: 'ENGAGED' };
   }
-  // 3. A running standing order is ULTRON - routine work under its own authority.
   if (standingOrderRunning) {
-    return {
-      id: 'ultron', reason: 'a standing-order routine is running', preview: false, locked: true,
-      drivenBy: 'standing-order-running', statusMode: null,
-    };
+    return { id: 'ultron', reason: 'a standing-order routine is running', preview: false, locked: true,
+      drivenBy: 'standing-order-running', statusMode: null };
   }
-  // 4. A request for a state-driven identity cannot be granted by a selector: states are read, not
-  //    chosen. The selection falls back to the default AND still shows PREVIEW, because a person did
-  //    choose something and the tag records that a choice was made.
-  const stateDriven = IDENTITIES.find((entry) => entry.id === selected && entry.stateDriven);
-  if (stateDriven) {
-    return {
-      id: 'classic',
-      reason: `${stateDriven.id} is a state, not a selectable identity`,
-      preview: true,
-      locked: false,
-      drivenBy: null,
-      statusMode: null,
-    };
+  if (mode) {
+    return { id: mode.id, reason: 'runtime presentation mode', preview: false, locked: false,
+      drivenBy: 'runtime-mode', statusMode: null };
   }
-  // 5. A manual selection of a real persona is always a PREVIEW.
-  if (selected && IDENTITIES.some((entry) => entry.id === selected && !entry.stateDriven)) {
-    return {
-      id: selected, reason: 'preview of a manual selection', preview: true, locked: false, drivenBy: null,
-      statusMode: null,
-    };
-  }
-  return { id: 'classic', reason: 'default', preview: false, locked: false, drivenBy: null, statusMode: null };
+  return { id: null, reason: 'persona signal unavailable', preview: false, locked: false, drivenBy: null, statusMode: null };
 }
 
 /**
@@ -568,7 +539,7 @@ const SCENE_PAGE_BASE = `<!doctype html>
 <header class="scene-header" id="scene-header">
   <span class="badge" id="owner-badge">owner</span>
   <span class="clock" id="scene-clock" role="status" aria-live="off">--:--:--</span>
-  <span class="badge" id="scene-mode" data-identity="classic">JARVIS</span>
+  <span class="badge" id="scene-mode" data-identity="unavailable">PERSONA UNAVAILABLE</span>
   <!-- THE SEPARATE STATUS CHIP. A second fact rendered in its own element, never in the persona slot.
        During a lockdown WITH a real critical incident the persona slot holds the lockdown posture (EDITH)
        and this chip says ENGAGED beside it, because the machine is both in that posture and in a critical
@@ -581,7 +552,6 @@ const SCENE_PAGE_BASE = `<!doctype html>
   <!-- A4: the PREVIEW tag. It is present in the DOM from the start and hidden until a manual selection
        makes it true - a tag that is created on demand can be forgotten by the code path that needs it,
        and a manual selection that is not marked is an identity change the owner did not authorize. -->
-  <span class="badge preview-tag" id="scene-preview-tag" hidden>PREVIEW</span>
   <!-- STAGE A RESIDUAL (item 1): WHY the identity changed, and what it means.
        PREVIEW says a manual choice is being shown; this says what the machine is doing when the choice
        was taken away. ULTRON and ENGAGED are states, not choices, and the charter requires the limits of
@@ -687,14 +657,6 @@ ${CORE_SVG}
   <label class="visually-hidden" for="scene-input">Command</label>
   <input id="scene-input" name="command" type="text" placeholder="What do you need?" aria-describedby="scene-reply">
   <button type="submit" id="scene-send">Send</button>
-  <!-- A4: the identity selector. A native <select> rather than a custom menu: it is keyboard-operable
-       and screen-reader-labelled by the platform, and it costs one interactive element against
-       A1's budget. It is DISABLED while a lockdown or a standing order owns the identity, because a
-       control that cannot take effect must not look like it can. -->
-  <label class="visually-hidden" for="scene-identity">Identity</label>
-  <select id="scene-identity" class="scene-identity">
-    <option value="">identity: auto</option>
-  </select>
   <p class="scene-reply" id="scene-reply" role="status" aria-live="polite"></p>
 </form>
 <script src="/scene.js" defer></script>
@@ -1060,11 +1022,6 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
    Core itself rather than only in a badge - otherwise "six identities" would mean six words. */
 .core-ring, .tick.major, .core-glyph path, .core-glyph circle { stroke: var(--accent); }
 .core-glyph circle { fill: var(--accent); }
-.scene-identity {
-  background: rgba(10, 18, 30, .9); color: var(--muted); border: 1px solid var(--line);
-  border-radius: 2px; padding: .36rem .4rem; font: inherit; font-size: .72rem; letter-spacing: .06em;
-}
-.scene-identity:disabled { opacity: .45; cursor: not-allowed; }
 .preview-tag { color: var(--amber) !important; border-color: rgba(255,176,0,.5) !important; }
 /* STAGE A RESIDUAL (item 1): the state tag is a SENTENCE, not a word, so it may not stretch the 48px
    header or push the command line down. It is bounded, truncated with an ellipsis, and carries the full
@@ -1350,7 +1307,7 @@ export const SCENE_CLIENT = `'use strict';
   // Bound to a real value or absent. "n/a" is rendered as an empty arc plus a stated reason, never as a
   // plausible-looking number.
   var lastProgress = null;
-  function setProgress(value) {
+  function setProgress(value, unavailableReason) {
     // A-REV item 6: the block list is re-read on every call. applyStructure() REPLACES the paths when the
     // identity changes, so a cached array would keep painting nodes that are no longer in the document -
     // the arc would go blank on identity change and nothing would report it.
@@ -1370,8 +1327,8 @@ export const SCENE_CLIENT = `'use strict';
     var note = document.getElementById('core-progress-note');
     if (note) {
       note.textContent = value === null || value === undefined
-        ? 'progress n/a — no approvals observed yet'
-        : filled + '/' + total + ' blocks — ' + Math.round(value * 100) + '% of approvals closed';
+        ? 'progress n/a — ' + (unavailableReason || 'task progress unavailable')
+        : filled + '/' + total + ' blocks — ' + Math.round(value * 100) + '% of active task steps completed';
     }
     return filled;
   }
@@ -2461,7 +2418,7 @@ export const SCENE_CLIENT = `'use strict';
       // was taken; it does not mean the router has answered. Those are two different facts and the screen
       // says both, separately: the receipt replaces this line when it arrives.
       reply.removeAttribute('data-status');
-      reply.textContent = '\u2026 ' + value;
+      reply.textContent = 'Working on it — pending, not complete: ' + value;
       postLine(value)
         .then(function (result) {
           reply.removeAttribute('data-pending');
@@ -2510,8 +2467,8 @@ export const SCENE_CLIENT = `'use strict';
   //   * LOCKDOWN comes from killSwitch.active - the durable latch, not a screenshot of one.
   //   * AWAITING APPROVAL comes from /api/approvals total, which is the queue the human actually sees.
   //   * DEGRADED is only ever set when a read FAILED. A failed fetch is not a healthy idle machine.
-  //   * progress is approvals handled out of the queue WHEN there is a queue; with an empty queue there
-  //     is no progress to show, so the arc renders as n/a rather than as a full or half-full ring.
+  //   * progress is completed verified steps across active tasks, from the task store's structural reading;
+  //     when no active task exists it reports idle, and unreadable or empty progress stays unavailable.
   var lastRead = { at: null, ok: false, failures: [] };
 
   function readJson(path) {
@@ -2538,24 +2495,26 @@ export const SCENE_CLIENT = `'use strict';
     return { word: 'IDLE', reason: 'nothing running' };
   }
 
-  // Progress is a RATIO OF REAL WORK: approvals closed against approvals seen, tracked across reads.
-  // With no approvals seen there is nothing to divide, so the answer is null and the arc says n/a.
-  var seenApprovals = 0;
-  var closedApprovals = 0;
-
+  // Progress is a ratio of completed, verified steps across active tasks, measured by the server from
+  // the task store. The client never infers completion from time, queue movement or animation.
   function refresh() {
     return Promise.all([readJson('/api/state'), readJson('/api/approvals')])
       .then(function (results) {
         var state = results[0];
         var approvals = results[1];
-        if (approvals.total > seenApprovals) seenApprovals = approvals.total;
-        if (approvals.total < seenApprovals) {
-          closedApprovals += seenApprovals - approvals.total;
-          seenApprovals = approvals.total;
-        }
         var word = deriveState(state, approvals);
         setState(word.word, word.reason);
-        setProgress(seenApprovals > 0 ? closedApprovals / seenApprovals : null);
+        var progress = state.taskProgress;
+        if (!progress || progress.available !== true) {
+          setProgress(null, progress && progress.reason ? progress.reason : 'task progress unavailable');
+        } else if (progress.activeTasks === 0) {
+          setProgress(null, 'idle: no active tasks');
+        } else if (Number.isInteger(progress.completedSteps) && Number.isInteger(progress.totalSteps)
+          && progress.totalSteps > 0 && progress.completedSteps >= 0 && progress.completedSteps <= progress.totalSteps) {
+          setProgress(progress.completedSteps / progress.totalSteps);
+        } else {
+          setProgress(null, 'task progress unavailable — incomplete or inconsistent reading');
+        }
 
         // STAGE B1/B3: THE MODULES ARE FED BY THE STREAM, NOT BY THIS READ.
         //
@@ -2881,60 +2840,22 @@ export const SCENE_CLIENT = `'use strict';
   // the SERIALISED copy rather than the module's array, because that is the copy the page actually runs.
   var IDENTITIES = ${JSON.stringify(IDENTITIES.map((entry) => ({ id: entry.id, persona: entry.persona, stateDriven: entry.stateDriven, framing: entry.framing })))};
   var ACCENTS = ${JSON.stringify(ACCENT_BY_IDENTITY)};
-  var selectedIdentity = null;   // null = no manual selection; the server decides
-  var previewTag = document.getElementById('scene-preview-tag');
   var stateTag = document.getElementById('scene-state-tag');
   var modeEl = document.getElementById('scene-mode');
   var personaStatusEl = document.getElementById('scene-persona-status');
 
-  // A4: STORED-MODE MIGRATION.
-  // The deck that this scene replaces stored its mode under 'apex.mode'. That value was a presentation
-  // preference, and it is carried across ONCE, then removed - a stored value that is never cleaned up
-  // is a value that will be read again by something that does not know it is stale. An unknown stored
-  // value is DISCARDED rather than defaulted silently, because "it said something I did not recognise,
-  // so I chose JARVIS" is an identity the owner never selected.
-  var LEGACY_KEY = 'apex.mode';
-  var MODE_KEY = 'apex.scene.identity';
-  var VALID_IDS = IDENTITIES.map(function (entry) { return entry.id; });
-  function migrateStoredMode() {
-    var migrated = null;
-    try {
-      var legacy = window.localStorage.getItem(LEGACY_KEY);
-      if (legacy !== null) {
-        // The legacy vocabulary was upper-case persona words; the new one is lower-case mode ids.
-        var normalised = String(legacy).trim().toLowerCase();
-        var match = IDENTITIES.filter(function (entry) {
-          return entry.persona.toLowerCase() === normalised || entry.id === normalised;
-        })[0];
-        if (match && !match.stateDriven) {
-          window.localStorage.setItem(MODE_KEY, match.id);
-          migrated = match.id;
-        }
-        window.localStorage.removeItem(LEGACY_KEY);
-        document.documentElement.setAttribute('data-mode-migrated', migrated || 'discarded');
-      }
-      var stored = window.localStorage.getItem(MODE_KEY);
-      if (stored && VALID_IDS.indexOf(stored) >= 0) selectedIdentity = stored;
-    } catch (error) {
-      // localStorage can throw in a locked-down context. A storage failure must not stop the scene;
-      // it means "no selection", not "the default identity was chosen for you".
-      document.documentElement.setAttribute('data-mode-storage', 'unavailable');
-    }
-    return migrated;
-  }
-  window.__apexScene.migrateStoredMode = migrateStoredMode;
-
   function applyIdentity(resolved) {
-    var entry = IDENTITIES.filter(function (candidate) { return candidate.id === resolved.id; })[0] || IDENTITIES[0];
+    var entry = IDENTITIES.filter(function (candidate) { return candidate.id === resolved.id; })[0] || {
+      id: 'unavailable', persona: 'PERSONA UNAVAILABLE', stateDriven: false, framing: 'no runtime persona signal is available',
+    };
     var accent = ACCENTS[entry.id] || 'cyan';
     document.documentElement.setAttribute('data-identity', entry.id);
     document.documentElement.setAttribute('data-accent', accent);
     document.documentElement.setAttribute('data-identity-locked', resolved.locked ? 'true' : 'false');
     if (modeEl) {
-      modeEl.textContent = entry.persona;
+      modeEl.textContent = typeof entry.persona === 'string' ? entry.persona : 'PERSONA UNAVAILABLE';
       modeEl.setAttribute('data-identity', entry.id);
     }
-    if (previewTag) previewTag.hidden = resolved.preview !== true;
     // THE SEPARATE STATUS. statusMode is the resolver's SECOND field, rendered in its own element so a
     // lockdown posture (in the persona slot) and a real critical incident (here) can be true at once.
     // Text and attribute both come from the resolver; nothing on this page invents a status, and an empty
@@ -3227,54 +3148,13 @@ export const SCENE_CLIENT = `'use strict';
   }
   window.__apexScene.positionBeams = positionBeams;
 
-  // The selector's options are generated from the SAME identity list the server sent, so the menu cannot
-  // offer something the resolver does not know about.
-  var identitySelect = document.getElementById('scene-identity');
-  if (identitySelect) {
-    IDENTITIES.forEach(function (entry) {
-      if (entry.stateDriven) return;   // ENGAGED is a state; it is shown, never chosen
-      var option = document.createElement('option');
-      option.value = entry.id;
-      option.textContent = entry.persona;
-      identitySelect.appendChild(option);
-    });
-    identitySelect.addEventListener('change', function () {
-      var chosen = identitySelect.value || null;
-      resolveIdentityRemote(chosen).then(function (applied) {
-        // The control follows the RESOLVED identity, not the requested one. Otherwise a request that
-        // the server downgraded (a lockdown) would leave the menu claiming a state the page is not in.
-        identitySelect.value = applied.preview ? applied.id : '';
-        identitySelect.disabled = applied.locked === true;
-      }).catch(function (error) {
-        document.documentElement.setAttribute('data-identity-error', String(error.message));
-      });
-    });
-  }
-
-  // The manual selection path. It records the choice, then asks the SERVER'S rule what to show. The
-  // client never decides that a lockdown may be overridden.
-  window.__apexScene.selectIdentity = function (id) {
-    var resolved = resolveIdentityRemote(id);
-    return resolved;
-  };
-  function resolveIdentityRemote(id) {
-    // resolveIdentity() is a pure server-side function; it is duplicated to the page as data through
-    // this endpoint so there is exactly one implementation of the precedence rule.
-    return fetch('/scene/identity?selected=' + encodeURIComponent(id === null ? '' : id), {
-      credentials: 'same-origin', headers: { accept: 'application/json' },
-    }).then(function (response) {
-      if (!response.ok) throw new Error('identity resolution failed: ' + response.status);
-      return response.json();
-    }).then(function (resolved) {
-      selectedIdentity = resolved.preview && resolved.id !== 'engaged' ? id : null;
-      try {
-        if (selectedIdentity) window.localStorage.setItem(MODE_KEY, selectedIdentity);
-        else window.localStorage.removeItem(MODE_KEY);
-      } catch (error) { /* storage unavailable - the selection still applies to this page */ }
-      document.documentElement.setAttribute('data-identity-source', resolved.reason);
-      document.documentElement.setAttribute('data-identity-driven-by', resolved.drivenBy ?? 'none');
-      return applyIdentity(resolved);
-    });
+  // Runtime identity is resolved from server-published signals only; there is no manual selector or local preference.
+  function resolveIdentityRemote() {
+    return fetch('/scene/identity', { credentials: 'same-origin', headers: { accept: 'application/json' } })
+      .then(function (response) {
+        if (!response.ok) throw new Error('identity resolution failed: ' + response.status);
+        return response.json();
+      }).then(applyIdentity);
   }
 
   // STAGE A TIGHTENING (item 4): IDENTITY IS POLLED, not fetched once.
@@ -3287,13 +3167,7 @@ export const SCENE_CLIENT = `'use strict';
   // different things and a slow identity read must not stall the state word.
   var identityTimer = null;
   function refreshIdentity() {
-    return resolveIdentityRemote(selectedIdentity).then(function (applied) {
-      if (identitySelect) {
-        identitySelect.value = applied.preview ? applied.id : '';
-        identitySelect.disabled = applied.locked === true;
-      }
-      return applied;
-    }).catch(function (error) {
+    return resolveIdentityRemote().catch(function (error) {
       document.documentElement.setAttribute('data-identity-error', String(error && error.message ? error.message : error));
       return null;
     });
@@ -3554,7 +3428,6 @@ export const SCENE_CLIENT = `'use strict';
   };
 
   // --- initial paint ---------------------------------------------------------------------------
-  migrateStoredMode();
   setState('INITIALIZING', 'reading the machine');
   // A4: paint the identity the server resolves for the first load. A page that shows its default
   // persona before asking has already told the owner something that may be wrong.

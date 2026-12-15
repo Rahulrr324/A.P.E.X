@@ -2,11 +2,10 @@
 //
 // A push is a notice the Sentinel decides to surface unprompted. The rule this module enforces:
 //
-//   * at most three non-critical pushes in any rolling hour;
-//   * a push is deduplicated by the watch that raised it together with its signature, so the same
+//   * at most three pushes of any category in any rolling hour, including critical alerts;
+//   * every push is deduplicated by the watch that raised it together with its signature, so the same
 //     condition does not arrive twice inside the window even when it is re-detected;
-//   * a critical push (safety, lockdown, degraded Core) bypasses both the cap and the cooldown,
-//     because a cap that silences an alarm is worse than a noisy alarm;
+//   * critical alerts may pierce quiet hours, but never bypass the dedupe rule or the hard hourly cap;
 //   * two dismissals of the same alert class suppress that class until a fixed expiry, and the rule
 //     that does the suppressing is recorded, visible and revocable by the owner.
 //
@@ -25,7 +24,7 @@ export const PUSH_WINDOW_MS = 60 * 60 * 1000;
 export const DISMISSALS_TO_SUPPRESS = 2;
 export const SUPPRESSION_TTL_MS = 6 * 60 * 60 * 1000;
 
-// STAGE C4.1: the classes that bypass the cap, the cooldown and quiet hours.
+// Critical classes may bypass quiet hours, but the rolling-hour cap and deduplication still apply.
 //
 // The brief names two specifically - "critical alerts (Lockdown, integrity failure)" - and 'integrity' was
 // missing from this list entirely. A class list that omits the brief's own example is how an alarm gets held
@@ -66,14 +65,13 @@ export class PushGovernor {
     return Number.isFinite(parsed) ? parsed : this.now().getTime();
   }
 
-  // Admitted pushes inside the rolling window. Critical pushes are recorded but never counted
-  // against the cap, so an alarm cannot consume the budget a later alarm needs.
+  // All admitted pushes inside the rolling window count toward the hard cap, including critical alerts.
   #recent(at) {
     const since = at - this.windowMs;
     // Entries carry an ISO timestamp for the owner to read; the window arithmetic is numeric, so the
     // comparison parses the stamp rather than comparing a string to a number.
     this.admissions = this.admissions.filter((entry) => Date.parse(entry.at) >= since);
-    return this.admissions.filter((entry) => entry.admitted === true && entry.critical !== true);
+    return this.admissions.filter((entry) => entry.admitted === true);
   }
 
   activeSuppressions(at = this.now()) {
@@ -137,21 +135,16 @@ export class PushGovernor {
         return record(false, `alert class ${cls} is suppressed by the owner's rule until ${suppression.suppressedUntil}`);
       }
     }
-    // Quiet hours hold a non-critical notice; they never hold an alarm. The record says which rule
-    // held it, so the screen can name the window instead of implying the machine is healthy. That
-    // the condition was derived and recorded is unaffected - only the surfacing is.
-    if (!isCritical && isQuietAt(this.quietHours, moment)) {
-      return record(false, 'quiet_hours');
+    // Critical alerts may bypass quiet hours, but no category bypasses deduplication or the hard
+    // rolling-hour cap. A product may choose a separate emergency channel, not an unbounded push path.
+    if (!isCritical && isQuietAt(this.quietHours, moment)) return record(false, 'quiet_hours');
+    const recent = this.#recent(moment);
+    const duplicate = recent.find((entry) => entry.watch === watchName && entry.signature === signatureText);
+    if (duplicate) return record(false, `the same condition from ${watchName} was already surfaced at ${duplicate.at}`);
+    if (recent.length >= this.limit) {
+      return record(false, `${recent.length} pushes were already surfaced in the last ${Math.round(this.windowMs / 60000)} minutes (hard cap includes critical alerts)`);
     }
-    if (!isCritical) {
-      const recent = this.#recent(moment);
-      const duplicate = recent.find((entry) => entry.watch === watchName && entry.signature === signatureText);
-      if (duplicate) return record(false, `the same condition from ${watchName} was already surfaced at ${duplicate.at}`);
-      if (recent.length >= this.limit) {
-        return record(false, `${recent.length} non-critical pushes were already surfaced in the last ${Math.round(this.windowMs / 60000)} minutes`);
-      }
-    }
-    return record(true, isCritical ? 'critical pushes bypass the hourly cap and the cooldown' : 'within the hourly budget');
+    return record(true, isCritical ? 'critical alert admitted within the hard hourly budget' : 'within the hourly budget');
   }
 
   // One dismissal. The second dismissal of a class records the suppression rule that silences it.

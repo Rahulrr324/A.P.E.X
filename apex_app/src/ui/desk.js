@@ -203,6 +203,15 @@ export const DESK_PAGE = `<!doctype html>
     </div>
   </header>
 
+  <aside class="readiness-note" aria-labelledby="readiness-title">
+    <strong id="readiness-title">NOT READY FOR CUTOVER</strong>
+    <ul>
+      <li>Owner visual acceptance and screenshot review are pending.</li>
+      <li>Notepad input readback remains UNVERIFIED.</li>
+      <li>Parity with /scene has not been accepted by the owner.</li>
+    </ul>
+  </aside>
+
   <!-- THE CENTRE LAYER. The Core is centred in the VIEWPORT by this fixed layer, so its centre is a
        property of the viewport and not of the document flow. The dock and the attention rail are fixed
        overlays that cannot move it, which is what the brief asks for: opening the chat must not shift the
@@ -398,6 +407,18 @@ html, body {
 .provisional-badge {
   font-size: clamp(6px, 0.8vh, 8px); letter-spacing: 0.18em; text-transform: uppercase;
   color: var(--text-faint); border: 1px solid rgba(127,163,199,0.22); border-radius: var(--radius); padding: 1px 5px;
+}
+.readiness-note {
+  position: fixed; left: 2vw; top: 9vh; z-index: 4; width: min(230px, 28vw);
+  padding: 0.8vh 0.7vw; color: var(--text-dim); background: rgba(5,8,15,0.88);
+  border: 1px solid rgba(127,163,199,0.24); border-radius: var(--radius);
+  font-size: clamp(7px, 0.82vh, 9px); line-height: 1.45;
+}
+.readiness-note strong { color: var(--warn); letter-spacing: 0.12em; }
+.readiness-note ul { margin: 0.5vh 0 0; padding-left: 1.2em; }
+.readiness-note li + li { margin-top: 0.25vh; }
+@media (max-width: 720px) {
+  .readiness-note { left: 12px; top: 56px; width: min(210px, calc(100vw - 24px)); }
 }
 
 /* ------------------------------------------------------------------ Core */
@@ -1135,7 +1156,7 @@ export const DESK_CLIENT = `'use strict';
  *   tactical   -> FRIDAY              real EXEC_MODE
  *   overwatch  -> EDITH               real EXEC_MODE, and also the LOCKDOWN identity
  *   synthesis  -> Vision              real EXEC_MODE; the source spells it "Vision"
- *   quiet      -> Her                 real EXEC_MODE, NOT in the owner's list of five
+ *   quiet      -> no desk persona      real EXEC_MODE without an owner-approved label
  *   ultron     -> ULTRON              STATE-DRIVEN: a standing-order routine has run. Not selectable.
  *   engaged    -> ENGAGED             STATE-DRIVEN: a critical incident. Not in the owner's list of five.
  *
@@ -1160,7 +1181,7 @@ export const DESK_PERSONAS = Object.freeze({
  * Exactly five. Two of the resolver's outputs are deliberately NOT personas:
  *
  *   quiet   -> the resolver's default presentation. There is no owner-approved name for it, so the desk
- *              shows NO PERSONA. It does not invent "HER" and it does not borrow JARVIS to fill the gap: a
+ *              shows NO PERSONA. It does not invent a new name and it does not borrow JARVIS to fill the gap: a
  *              persona name is a claim about a runtime trait, and a default would be a fabricated one. A
  *              neutral replacement word would have been an invention too, so the line collapses.
  *

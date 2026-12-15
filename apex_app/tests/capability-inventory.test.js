@@ -160,9 +160,11 @@ describe('AF-19: the registry is the inventory', () => {
     // and the L1 `watchpoint.evaluate`. All eight register without a workspace root, because a watchpoint's
     // measurements and a playbook's steps each handle the absent-repository case themselves rather than
     // being un-registered - so both totals move by eight.
-    assert.equal(plain.registry.list().length, 191, 'the default registry has 191 actions');
+    // P2 adds three user-only guarded-input writes. They remain outside experience capture because typing
+    // must never copy the owner's text into behavioural records.
+    assert.equal(plain.registry.list().length, 194, 'the default registry has 194 actions, including the three guarded-input capabilities');
     const rooted = appWith(tempDir(), plain.dataDir);
-    assert.equal(rooted.registry.list().length, 210, 'a configured workspace root adds nineteen actions');
+    assert.equal(rooted.registry.list().length, 213, 'a configured workspace root adds nineteen actions');
     assert.deepEqual(
       [...rooted.registry.names()],
       [...plain.registry.names(), 'filesystem.list', 'filesystem.read', 'filesystem.find',
@@ -232,7 +234,8 @@ describe('AF-19: the registry is the inventory', () => {
     // T-45 Packages 1 and 2 add five writes: `playbook.launch` (L2), and `watchpoint.create`, `.toggle`,
     // `.delete` (L2) and `.evaluate` (L1). All five are owner-only - a routine and a threshold are the
     // owner's own standing instructions, and a model may not write either.
-    assert.equal(writes.length, 109, 'the inventory counts one hundred and nine write actions with a root configured');
+    // P2 adds `input.arm`, `input.type` and `input.kill`; all are owner-only and explicitly unplannable.
+    assert.equal(writes.length, 112, 'the inventory counts one hundred and twelve write actions with a root configured');
     for (const def of writes) {
       assert.deepEqual([...def.origins], ['user'], `${def.name} must be user-origin only`);
       assert.equal(app.registry.authorize(def.name, 'model').decision, 'deny', `${def.name} must deny a model origin`);
@@ -602,6 +605,8 @@ describe('AF-19: capture eligibility is a classification, not a guess', () => {
         // not a belief about the world, and a breach triggers nothing: a monitor that acted would be a
         // standing order wearing a monitor's name, and that is governed by a much stricter rule.
         assert.equal(row.belief, def.permission === 'write' ? 'no (a threshold is an intention, not a belief)' : 'no', `${name}: README belief-state`);
+      } else if (name.startsWith('input.')) {
+        assert.equal(row.belief, 'no (keystrokes are not beliefs or behavioural evidence)', `${name}: README belief-state`);
       } else if (def.permission === 'write' && !name.startsWith('filesystem.') && !name.startsWith('note.')) {
         assert.equal(row.belief, 'yes', `${name}: README belief-state`);
       } else if (def.permission === 'read') {

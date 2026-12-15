@@ -3,7 +3,7 @@
 // Guarantees:
 //   - Daemon opt-in is EXPLICIT and persisted across restarts (default: opted out, no hidden auto-enable).
 //   - Idempotent opt-in / opt-out and start / stop.
-//   - Proactive push governor enforces a hard max of 3 non-critical pushes per rolling hour,
+//   - Proactive push governor enforces a hard max of 3 pushes of every category per rolling hour,
 //     persisted across daemon restarts, deduplicating repeated signals and respecting quiet/disabled state.
 //   - Records why each push was emitted or suppressed without logging sensitive contents.
 
@@ -140,7 +140,7 @@ export class PersistentPushGovernor {
   }
 
   evaluate({ watch, signature, critical = false, alertClass = null } = {}) {
-    if (!this.enabled && !critical) {
+    if (!this.enabled) {
       const decision = { admitted: false, reason: 'proactive_pushes_disabled' };
       this.#auditDecision({ watch, signature, admitted: false, reason: decision.reason, critical });
       return decision;

@@ -69,7 +69,7 @@ test('P1-CPU: real OS process adapter reports top process with source and window
     // 2. Unavailable platform adapter must say unavailable — never invent a process or percentage
     const unavailSvc = createCommandBarService({
       dataDir: tmp,
-      processInspector: { topProcesses: () => ({ available: false, source: 'unavailable', processes: [] }) },
+      processInspector: { processTelemetry: () => ({ verified: false, platform: 'unknown', topProcesses: [] }) },
     });
     const unavail = unavailSvc.execute('What is using my CPU?');
     assert.equal(unavail.ok, false);
@@ -81,7 +81,7 @@ test('P1-CPU: real OS process adapter reports top process with source and window
   }
 });
 
-test('P1-REMINDER [SIMULATED CLOCK]: schedules persistent reminder, delivers toast once when due, prevents duplicates across restart', () => {
+test('P1-REMINDER [SIMULATED CLOCK]: schedules persistent reminder, delivers toast once when due, prevents duplicates across restart', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apex-p1-rem-'));
   try {
     let clockMs = Date.UTC(2026, 11, 11, 10, 0, 0);
@@ -99,7 +99,7 @@ test('P1-REMINDER [SIMULATED CLOCK]: schedules persistent reminder, delivers toa
 
     // Not due yet at +60s
     clockMs += 60_000;
-    assert.equal(svc1.tickReminders().length, 0);
+    assert.equal((await svc1.tickReminders()).length, 0);
     assert.equal(toasts.length, 0);
 
     // Simulate daemon/app restart by constructing a fresh service on the same dataDir
@@ -111,14 +111,14 @@ test('P1-REMINDER [SIMULATED CLOCK]: schedules persistent reminder, delivers toa
 
     // Advance to +120s (due)
     clockMs += 60_000;
-    const delivered = svc2.tickReminders();
+    const delivered = await svc2.tickReminders();
     assert.equal(delivered.length, 1);
     assert.equal(toasts.length, 1);
     assert.equal(toasts[0].body, 'stretch');
 
     // Second tick must NOT deliver a duplicate
     clockMs += 10_000;
-    assert.equal(svc2.tickReminders().length, 0);
+    assert.equal((await svc2.tickReminders()).length, 0);
     assert.equal(toasts.length, 1);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -128,7 +128,7 @@ test('P1-REMINDER [SIMULATED CLOCK]: schedules persistent reminder, delivers toa
 test('P1-CHANGES: reports timestamped changes with baseline timestamp and timezone; missing baseline is unavailable', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apex-p1-chg-'));
   try {
-    const svc = createCommandBarService({ dataDir: tmp });
+    const svc = createCommandBarService({ dataDir: tmp, changeSource: (since) => svc.baselines.changesSince(new Date(since).toISOString()) });
 
     // No baseline yet -> unavailable, never fabricated
     const missing = svc.execute('What changed since this morning?');
@@ -166,6 +166,7 @@ test('P1-NOOP-AND-ACK [SIMULATED CLOCK]: unsupported never creates mission or cl
         isPasswordField: false,
         focusedApp: 'notepad.exe',
         focusedPid: 4242,
+        windowId: 'test-window',
       }),
       sendInput: () => ({ ok: true, eventsSent: 10 }),
     });
@@ -188,7 +189,7 @@ test('P1-NOOP-AND-ACK [SIMULATED CLOCK]: unsupported never creates mission or cl
     assert.equal(refused.status, 'refused');
 
     // Guarded typing succeeds only after arming + adapter confirmation
-    guarded.arm({ appName: 'notepad.exe', pid: 4242, ttlMs: 30_000 });
+    guarded.arm({ appName: 'notepad.exe', pid: 4242, windowId: 'test-window', ttlMs: 30_000 });
     const typed = svc.execute('Type this in Notepad: hello');
     assert.equal(typed.completed, true);
     assert.equal(typed.status, 'completed');

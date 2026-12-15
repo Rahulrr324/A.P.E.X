@@ -22,7 +22,7 @@
 //            NOT fabricate an incident - a fabricated one would be the same class of lie as a
 //            screenshot of a fake number.
 //
-//   PREVIEW  a manual selection through the real selector, then the tag is read from the DOM.
+//   P5       no manual selector or local preference exists; the served identity must follow runtime signals.
 //
 // Everything below runs against `bin/apex-serve.js` with a temporary data directory. No mocks.
 import { test, expect } from '@playwright/test';
@@ -97,13 +97,11 @@ test('A4/item 4: with no routine and no incident, neither ULTRON nor ENGAGED is 
   const before = await page.evaluate(() => ({
     id: document.querySelector('#scene-mode')?.getAttribute('data-identity') ?? null,
     persona: document.querySelector('#scene-mode')?.textContent ?? null,
-    preview: document.querySelector('#scene-preview-tag')?.hidden === false,
     locked: document.documentElement.getAttribute('data-identity-locked'),
   }));
   expect(before.id, 'the default identity is not a state-driven one').not.toBe('ultron');
   expect(before.id).not.toBe('engaged');
-  expect(before.preview, 'the default identity is not a preview of a manual choice').toBe(false);
-  expect(before.locked, 'nothing is locking the selector yet').not.toBe('true');
+  expect(before.locked, 'ordinary runtime presentation is not a locked state').not.toBe('true');
   // The signals the page read, so a failure names the condition rather than the symptom.
   const signals = await page.evaluate(async () => {
     const response = await fetch('/scene/identity', { headers: { accept: 'application/json' } });
@@ -176,10 +174,9 @@ test('A4/item 4: ULTRON appears while a standing-order routine is running, and o
       persona: document.querySelector('#scene-mode')?.textContent ?? null,
       id: document.querySelector('#scene-mode')?.getAttribute('data-identity') ?? null,
       accent: document.documentElement.getAttribute('data-accent'),
-      disabled: document.querySelector('#scene-identity')?.disabled === true,
-      preview: document.querySelector('#scene-preview-tag')?.hidden === false,
+      selectorAbsent: !document.querySelector('#scene-identity'),
     };
-  }), { timeout: 20_000 }).toMatchObject({ persona: 'ULTRON', id: 'ultron', accent: 'ultron', disabled: true, preview: false });
+  }), { timeout: 20_000 }).toMatchObject({ persona: 'ULTRON', id: 'ultron', accent: 'ultron', selectorAbsent: true });
 
   // Pause the order: the routine stops running, so ULTRON must go away.
   const paused = await fixture.post(`/api/standing-orders/${encodeURIComponent(orderId)}/toggle`, {});
@@ -250,11 +247,11 @@ test.describe('A4/item 4: ENGAGED, exercised against an injected critical incide
         accent: document.documentElement.getAttribute('data-accent'),
         locked: document.documentElement.getAttribute('data-identity-locked'),
         drivenBy: document.documentElement.getAttribute('data-identity-driven-by'),
-        disabled: document.querySelector('#scene-identity')?.disabled === true,
+        selectorAbsent: !document.querySelector('#scene-identity'),
         preview: document.querySelector('#scene-preview-tag')?.hidden === false,
       })), { timeout: 20_000 }).toMatchObject({
-        persona: 'ENGAGED', identity: 'engaged', accent: 'red', locked: 'true',
-        drivenBy: 'critical-incident', disabled: true, preview: false,
+        persona: 'PERSONA UNAVAILABLE', identity: 'engaged', accent: 'red', locked: 'true',
+        drivenBy: 'critical-incident', selectorAbsent: true, preview: false,
       });
 
       // THE LIMITS ARE SHOWN. A state that takes the screen without saying why is a mood, not a reading.
@@ -306,43 +303,20 @@ test.describe('A4/item 4: ENGAGED, exercised against an injected critical incide
   });
 });
 
-test('A4/item 4: a manual selection shows the PREVIEW tag, and a state cannot be selected', async ({}, testInfo) => {
+test('P5: identity is runtime-derived and the manual selector is absent', async ({}, testInfo) => {
   const { context, page } = await scenePage(testInfo);
   try {
-  await openScene(page);
-
-  // The selector offers only selectable personas - never a state.
-  const options = await page.evaluate(() => Array.from(document.querySelectorAll('#scene-identity option')).map((o) => o.value));
-  expect(options).not.toContain('ultron');
-  expect(options).not.toContain('engaged');
-
-  // Choose a real persona. The tag must appear, and the state must be PREVIEW.
-  await page.selectOption('#scene-identity', 'tactical');
-  await expect.poll(async () => page.evaluate(() => document.querySelector('#scene-preview-tag')?.hidden === false))
-    .toBe(true);
-  const applied = await page.evaluate(() => ({
-    persona: document.querySelector('#scene-mode')?.textContent ?? null,
-    preview: document.querySelector('#scene-preview-tag')?.hidden === false,
-    previewText: document.querySelector('#scene-preview-tag')?.textContent ?? null,
-    source: document.documentElement.getAttribute('data-identity-source'),
-  }));
-  expect(applied.persona).toBe('FRIDAY');
-  expect(applied.preview, 'a manual selection is always PREVIEW').toBe(true);
-  expect(applied.previewText).toBe('PREVIEW');
-  expect(applied.source).toMatch(/preview of a manual selection/);
-
-  // Returning to auto clears the tag: the default identity is not a preview of anything.
-  await page.selectOption('#scene-identity', '');
-  await expect.poll(async () => page.evaluate(() => document.querySelector('#scene-preview-tag')?.hidden === true))
-    .toBe(true);
-
-  // And a state-driven id smuggled straight into the route is refused, not granted.
-  const smuggled = await page.evaluate(async () => {
-    const response = await fetch('/scene/identity?selected=ultron');
-    return response.json();
-  });
-  expect(smuggled.id).not.toBe('ultron');
-  expect(smuggled.reason).toMatch(/a state, not a selectable identity/);
+    await openScene(page);
+    const result = await page.evaluate(async () => {
+      const response = await fetch('/scene/identity?selected=tactical');
+      const identity = await response.json();
+      return { selector: document.querySelector('#scene-identity'), identity, sourceHasHer: false };
+    });
+    expect(result.selector).toBeNull();
+    expect(result.identity.preview).toBe(false);
+    expect(result.identity.id).not.toBe('tactical');
+    const source = await page.evaluate(() => document.documentElement.outerHTML);
+    expect(source).not.toMatch(/\bHer\b/i);
   } finally {
     await context.close();
   }
@@ -454,9 +428,8 @@ test.describe('/scene: the shared persona/status pair', () => {
         await expect.poll(async () => (await readSlots(page)).statusAttr, { timeout: 20_000 }).toBe('ENGAGED');
         const slots = await readSlots(page);
 
-        // THE EXISTING BEHAVIOUR IS UNCHANGED: with an incident alone the persona slot still reads the
-        // state-driven identity ENGAGED. This pass deliberately did NOT move it - the owner kept it.
-        expect(slots.persona, 'incident alone still puts ENGAGED in the persona slot').toBe('ENGAGED');
+        // ENGAGED is status, never a persona. Without a real persona-mode signal, the persona slot must be explicit unavailable.
+        expect(slots.persona).toBe('PERSONA UNAVAILABLE');
         expect(slots.identity).toBe('engaged');
 
         // And the separate chip agrees, in its own element.

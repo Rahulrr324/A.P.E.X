@@ -120,7 +120,7 @@ describe('deliverAdvisories and the push budget', () => {
       workspace: { available: true, branch: 'main', dirtyFiles: 4, untrackedFiles: 0 },
     })));
     assert.equal(fourth[0].admitted, false);
-    assert.match(fourth[0].reason, /non-critical pushes were already surfaced/);
+    assert.match(fourth[0].reason, /pushes were already surfaced/);
     assert.equal(governor.budget().remaining, 0);
   });
 
@@ -134,7 +134,7 @@ describe('deliverAdvisories and the push budget', () => {
     assert.equal(governor.budget().used, 1);
   });
 
-  test('a critical advisory is delivered even with the budget spent', () => {
+  test('a critical advisory is also refused when the hard budget is spent', () => {
     const governor = new PushGovernor({ now: () => new Date('2026-11-19T10:00:00.000Z') });
     for (let index = 0; index < 3; index += 1) {
       deliverAdvisories(governor, deriveAdvisories(reading({
@@ -145,8 +145,8 @@ describe('deliverAdvisories and the push budget', () => {
       alertClass: 'degraded', watch: 'host', critical: true, severity: 'critical',
       signature: 'degraded:host-unreadable', summary: 'the Core cannot see this machine',
     }]);
-    assert.equal(critical[0].admitted, true);
-    assert.match(critical[0].reason, /critical pushes bypass/);
+    assert.equal(critical[0].admitted, false);
+    assert.match(critical[0].reason, /hard cap includes critical alerts/);
   });
 
   test('two dismissals suppress the class until an expiry, and revoking restores delivery', () => {
@@ -207,7 +207,7 @@ describe('the perception service carries the advisories', () => {
     assert.equal(state.alerts.active.length, 1);
     assert.equal(state.alerts.policy.limitPerHour, 3);
     assert.equal(state.alerts.policy.dismissalsToSuppress, 2);
-    assert.equal(state.alerts.policy.criticalBypassesCap, true);
+    assert.equal(state.alerts.policy.criticalBypassesCap, false);
     // The ledger kept the reading itself, so the observation carries its own time and source.
     assert.ok(state.observations.length > 0);
     assert.equal(state.observations[0].source, 'host-workspace-sensor');

@@ -340,11 +340,12 @@ test('A2 BROKEN FIXTURE: the state word is never IDLE on a failed read', () => {
 });
 
 test('A2: the progress arc is bound to real work or explicitly n/a', () => {
-  // The arc must be computed from observed approvals, and it must say n/a when there is nothing to
-  // divide - never a filled arc that means "no data".
-  assert.match(SCENE_CLIENT, /closedApprovals \/ seenApprovals/, 'progress is a ratio of real work');
-  assert.match(SCENE_CLIENT, /seenApprovals > 0 \?/);
-  assert.match(SCENE_CLIENT, /no approvals observed yet/, 'an empty arc states why');
+  // The arc must be computed from active-task step progress, with explicit idle/unavailable states -
+  // never a filled arc that means "no data".
+  assert.match(SCENE_CLIENT, /progress\.completedSteps \/ progress\.totalSteps/, 'the arc is bound to verified active-task progress');
+  assert.match(SCENE_CLIENT, /progress\.activeTasks === 0/, 'idle has an explicit, non-progress state');
+  assert.match(SCENE_CLIENT, /task progress unavailable/, 'unreadable task progress stays unavailable');
+  assert.match(SCENE_CLIENT, /idle: no active tasks/, 'an idle arc states why');
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -568,16 +569,12 @@ test('ITEM 2: the area left for the modules is MEASURED, not asserted by asserti
   // The goldens row and the annotation both carry it; the row is asserted by the collected test.
 });
 
-test('ITEM 4: a locked identity actually disables the selector', () => {
-  // CI 47518064637 failed the one test that asserts ULTRON locks the menu, and the cause was real:
-  // applyIdentity() returned { id, persona, accent, preview } WITHOUT `locked`, while both callers did
-  // `identitySelect.disabled = applied.locked === true`. That comparison is always false when the
-  // property is missing, so the page published data-identity-locked="true" and left the menu operable.
-  // Every static test passed, because the ATTRIBUTE was correct - which is exactly why this is asserted
-  // on the return value of the function the page runs.
-  assert.match(SCENE_CLIENT, /locked: resolved\.locked === true/, 'applyIdentity must return the lock state it published');
-  const callers = SCENE_CLIENT.match(/identitySelect\.disabled = applied\.locked === true/g) ?? [];
-  assert.ok(callers.length >= 2, 'both the manual path and the poll must consume it');
+test('P5: identity is runtime-derived and no manual selector remains', () => {
+  assert.match(SCENE_CLIENT, /fetch\(['\"]\/scene\/identity['\"]/,
+    'the scene must refresh identity from its same-origin runtime endpoint');
+  assert.doesNotMatch(SCENE_CLIENT, /identitySelect|localStorage\.setItem\(['\"]apex\.scene\.identity/,
+    'the page must not expose a selector or persist a manually chosen persona');
+  assert.doesNotMatch(SCENE_PAGE, /<select[^>]*identity/i);
 });
 
 test('ITEM 4: the identity spec reads the create response the route actually returns', () => {
@@ -696,27 +693,21 @@ test('A3/WALK: the scene walk WAITS for boot to settle before measuring', () => 
   assert.match(walkSource, /budgetMs = 8000/);
 });
 
-test('A4: five selectable personas, plus ULTRON and ENGAGED as two distinct state-driven identities', () => {
-  // Stage A's first pass had five personas plus ENGAGED and called ENGAGED "the sixth". The owner's
-  // tightening names the charter correctly: ULTRON and ENGAGED are two DIFFERENT state-driven
-  // identities, because "a routine is working" and "something is critical" are different conditions.
-  //
-  // This test was WRONG on its first run: I assumed ULTRON would be a selectable sixth persona. It is
-  // not, and it should not be - the charter says ULTRON appears only while a standing-order routine
-  // runs, which makes it state-driven, which makes it unselectable. So the table is 5 selectable +
-  // 2 state-driven = 7 entries, and the assertion follows the code rather than my first guess.
-  const selectable = IDENTITIES.filter((entry) => entry.stateDriven === false);
-  assert.equal(selectable.length, 5, 'five selectable personas');
-  assert.deepEqual(selectable.map((entry) => entry.persona).sort(), ['EDITH', 'FRIDAY', 'Her', 'JARVIS', 'Vision']);
+test('P5: all five allowed persona labels map from runtime modes; status identities stay separate', () => {
+  const runtime = IDENTITIES.filter((entry) => entry.stateDriven === false);
+  assert.equal(runtime.length, 5, 'five runtime presentation modes');
+  assert.deepEqual(runtime.map((entry) => entry.persona).sort(), ['EDITH', 'FRIDAY', 'JARVIS', 'JARVIS', 'VISION']);
+  assert.ok(IDENTITIES.some((entry) => entry.persona === 'ULTRON' && entry.drivenBy === 'standing-order-running'),
+    'ULTRON is allowed only as a real running-routine state');
+  assert.ok(runtime.every((entry) => entry.drivenBy === null), 'presentation modes are runtime signals, not selectable UI state');
 
   const driven = IDENTITIES.filter((entry) => entry.stateDriven === true);
-  assert.deepEqual(driven.map((entry) => entry.persona).sort(), ['ENGAGED', 'ULTRON'],
-    'ULTRON and ENGAGED are both state-driven');
-  // Each names the condition that drives it, and the two conditions are different.
-  const byPersona = Object.fromEntries(driven.map((entry) => [entry.persona, entry.drivenBy]));
-  assert.equal(byPersona.ULTRON, 'standing-order-running');
-  assert.equal(byPersona.ENGAGED, 'critical-incident');
-  assert.equal(IDENTITIES.length, 7, '5 selectable + 2 state-driven');
+  assert.deepEqual(driven.map((entry) => entry.persona).sort((a, b) => String(a).localeCompare(String(b))), [null, 'ULTRON'],
+    'ENGAGED is a separate status and is not a persona label');
+  const byId = Object.fromEntries(driven.map((entry) => [entry.id, entry.drivenBy]));
+  assert.equal(byId.ultron, 'standing-order-running');
+  assert.equal(byId.engaged, 'critical-incident');
+  assert.equal(IDENTITIES.length, 7, '5 runtime personas + 2 state-driven render states');
 });
 
 test('A4: every fingerprint DIFFERS', () => {
@@ -742,74 +733,40 @@ test('A4 BROKEN FIXTURE: two identities rendering identically WOULD collide', ()
   assert.notEqual(fingerprintKey(a), fingerprintKey(forced), 'and the id is still part of the published key');
 });
 
-test('A4: a LOCKDOWN overrides every manual selection', () => {
-  // The safety rule. It is asserted for EVERY selectable identity rather than one example, because a
-  // precedence bug that only affects one branch is exactly the sort of thing that survives a spot check.
+test('A4: a LOCKDOWN persona is derived from runtime state, independently of any selection', () => {
   for (const entry of IDENTITIES) {
-    const resolved = resolveIdentity({ lockdown: true, selected: entry.id });
+    const resolved = resolveIdentity({ lockdown: true });
     assert.equal(resolved.id, 'overwatch', `lockdown must win over ${entry.id}`);
     assert.equal(resolved.locked, true);
     assert.equal(resolved.preview, false, 'a lockdown identity is not a preview; it is the state');
   }
 });
 
-test('A4: ULTRON is standing-order-driven; ENGAGED is incident-driven; neither is selectable', () => {
+test('P5: persona states come from runtime signals; missing signals do not invent state identities', () => {
   const routine = resolveIdentity({ standingOrderRunning: true });
-  assert.equal(routine.id, 'ultron', 'a running standing order is ULTRON');
-  assert.equal(routine.locked, true);
+  assert.equal(routine.id, 'ultron');
   assert.equal(routine.drivenBy, 'standing-order-running');
-
   const incident = resolveIdentity({ incident: true });
-  assert.equal(incident.id, 'engaged', 'a critical incident is ENGAGED');
-  assert.equal(incident.locked, true);
-  assert.equal(incident.drivenBy, 'critical-incident');
-
-  // An incident outranks a routine: something wrong beats something busy.
+  assert.equal(incident.id, 'engaged');
+  assert.equal(incident.statusMode, 'ENGAGED');
   assert.equal(resolveIdentity({ incident: true, standingOrderRunning: true }).id, 'engaged');
-  // And a lockdown outranks both.
-  assert.equal(resolveIdentity({ lockdown: true, incident: true, standingOrderRunning: true }).id, 'overwatch');
-
-  for (const id of ['ultron', 'engaged']) {
-    const manual = resolveIdentity({ selected: id });
-    assert.notEqual(manual.id, id, `a selector may not put the machine into ${id}`);
-    assert.match(manual.reason, /a state, not a selectable identity/);
-  }
-  // With neither condition, ULTRON and ENGAGED must not appear at all.
-  assert.equal(resolveIdentity({}).id, 'classic');
-  assert.equal(resolveIdentity({ selected: 'tactical' }).id, 'tactical');
+  const combined = resolveIdentity({ lockdown: true, incident: true });
+  assert.equal(combined.id, 'overwatch');
+  assert.equal(combined.statusMode, 'ENGAGED');
+  assert.equal(resolveIdentity({}).id, null, 'missing runtime persona signal must remain unavailable');
 });
 
-test('A4: a manual selection is ALWAYS tagged PREVIEW', () => {
-  for (const entry of IDENTITIES.filter((candidate) => !candidate.stateDriven)) {
-    const resolved = resolveIdentity({ selected: entry.id });
-    assert.equal(resolved.id, entry.id);
-    assert.equal(resolved.preview, true, `${entry.id} selected manually must be a preview`);
-  }
-  // And nothing state-driven is ever marked preview.
-  assert.equal(resolveIdentity({ lockdown: true }).preview, false);
-  assert.equal(resolveIdentity({}).preview, false, 'the default identity is not a preview of anything');
-});
-
-test('A4: the PREVIEW tag exists in the markup and is hidden by default', () => {
-  assert.match(SCENE_PAGE, /id="scene-preview-tag"[^>]*hidden/, 'the tag ships hidden, not absent');
-  assert.match(SCENE_CLIENT, /previewTag\.hidden = resolved\.preview !== true/);
-});
-
-test('A4: the stored-mode migration carries a known mode and DISCARDS an unknown one', () => {
-  // The legacy key is read, mapped, and removed. An unrecognised stored value is discarded rather than
-  // silently defaulted: "it said something I did not recognise, so I chose JARVIS" is an identity the
-  // owner never selected.
-  assert.match(SCENE_CLIENT, /LEGACY_KEY = 'apex\.mode'/);
-  assert.match(SCENE_CLIENT, /MODE_KEY = 'apex\.scene\.identity'/);
-  assert.match(SCENE_CLIENT, /window\.localStorage\.removeItem\(LEGACY_KEY\)/, 'the legacy key must be removed, not left to be re-read');
-  assert.match(SCENE_CLIENT, /data-mode-migrated/);
-  assert.match(SCENE_CLIENT, /'discarded'/);
+test('P5: no manual identity selector, storage migration, or selected identity query is shipped', () => {
+  assert.doesNotMatch(SCENE_PAGE, /id="scene-identity"/);
+  assert.doesNotMatch(SCENE_CLIENT, /selectIdentity|selectedIdentity|apex\.scene\.identity|apex\.mode/);
+  assert.doesNotMatch(SCENE_CLIENT, /fetch\('\/scene\/identity\?selected=/);
 });
 
 test('A4: identity resolution happens on the SERVER, in one implementation', () => {
   // The precedence rule is a safety rule. A browser copy would be a second implementation that can
   // drift from the tested one, so the client ASKS rather than decides.
-  assert.match(SCENE_CLIENT, /fetch\('\/scene\/identity\?selected='/);
+  assert.match(SCENE_CLIENT, /fetch\('\/scene\/identity'/);
+  assert.doesNotMatch(SCENE_CLIENT, /selected=/);
   assert.doesNotMatch(SCENE_CLIENT, /function resolveIdentity\(/, 'the client must not carry its own precedence rule');
 });
 
@@ -1085,7 +1042,7 @@ test('ITEM 4: every field the page READS from an identity is in the SERIALISED c
   assert.equal(serialised.length, IDENTITIES.length, 'every identity must reach the page');
   for (const entry of serialised) {
     assert.equal(typeof entry.id, 'string');
-    assert.equal(typeof entry.persona, 'string');
+    assert.ok(entry.persona === null || typeof entry.persona === 'string');
     assert.equal(typeof entry.stateDriven, 'boolean');
     assert.equal(typeof entry.framing, 'string', `${entry.id} must carry its framing: the state tag renders it`);
   }
@@ -1317,9 +1274,14 @@ test('A-REV 1: every state word is renderable and the wordmark starts at INITIAL
     ['AWAITING APPROVAL', 'DEGRADED', 'EXECUTING', 'IDLE', 'INITIALIZING', 'LOCKDOWN', 'THINKING']);
 });
 
-test('A-REV 1: the progress arc is bound to a real ratio, and says n/a when it cannot be', () => {
-  assert.match(SCENE_CLIENT, /closedApprovals \/ seenApprovals/);
+test('A-REV 1: the progress arc is bound to verified task steps, and says idle or n/a honestly', () => {
+  assert.match(SCENE_CLIENT, /progress\.completedSteps \/ progress\.totalSteps/);
+  assert.match(SCENE_CLIENT, /idle: no active tasks/);
   assert.match(SCENE_CLIENT, /progress n\/a/);
+  const serverSource = readFileSync(join(appRoot, 'src', 'ui', 'server.js'), 'utf8');
+  assert.match(serverSource, /taskProgress\s*=\s*totalSteps > 0/,
+    'the server must derive progress from the real task store before the client paints it');
+  assert.match(serverSource, /progressOf\(task\)/, 'completed steps come from the task model');
   // 20 blocks in the default shape, each addressable.
   assert.equal(PROGRESS_BLOCKS, 20);
   assert.match(SCENE_PAGE, /class="pblock" data-block="19"/);

@@ -113,6 +113,7 @@ export const CAPTURE_EXCLUSION_CATEGORIES = Object.freeze({
   // telemetry and notice bookkeeping into the log the pattern and adaptation reads draw from, so a
   // CPU reading would start to count as evidence about behaviour.
   perception: 'it records readings of the host and the workspace, or the Sentinel push discipline over them; an experience of one would put machine telemetry and notice bookkeeping into the log the pattern and adaptation reads draw from',
+  'guarded-input': 'it arms, uses or invalidates a short-lived foreground-input capability; capture must never copy typed contents or treat keystrokes as behavioural evidence',
   evolution: 'it records a proposed change to APEX\'s own behaviour, the measured sandbox result for it, or the owner\'s promotion decision; a candidate self-change is not an event that happened, and it must not enter the experience log the pattern and adaptation reads draw from',
   // T-34 Step 3: acknowledging a briefing writes a checkpoint of what the stores held at that moment.
   // Capturing it would put APEX's own reading of its state into the log the pattern and adaptation
@@ -141,6 +142,9 @@ export const CAPTURE_EXCLUDED_CAPABILITIES = Object.freeze({
   // T-32 Step 3: perception. A reading is re-derivable only while the machine is in the same state,
   // which is exactly why it belongs in its own ledger rather than in the experience log.
   'briefing.acknowledge': 'briefing',
+  'input.arm': 'guarded-input',
+  'input.type': 'guarded-input',
+  'input.kill': 'guarded-input',
   'presence.handoff.stage': 'presence',
   'presence.handoff.claim': 'presence',
   'presence.handoff.revoke': 'presence',

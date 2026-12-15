@@ -23,8 +23,8 @@ export const PERSONAS = Object.freeze({
   classic: Object.freeze({ persona: 'JARVIS', framing: 'composed executive synthesis', wit: true }),
   tactical: Object.freeze({ persona: 'FRIDAY', framing: 'telemetry first, action, status, next gate', wit: false }),
   overwatch: Object.freeze({ persona: 'EDITH', framing: 'perimeter, resources and sovereignty', wit: false }),
-  synthesis: Object.freeze({ persona: 'Vision', framing: 'observed, inferred and open risk, stated apart', wit: false }),
-  quiet: Object.freeze({ persona: 'Her', framing: 'one calm line', wit: false }),
+  synthesis: Object.freeze({ persona: 'VISION', framing: 'observed, inferred and open risk, stated apart', wit: false }),
+  quiet: Object.freeze({ persona: 'JARVIS', framing: 'one calm line', wit: false }),
 });
 
 // Every phrase that could read as wit, banter or flourish. The formatter only emits these when

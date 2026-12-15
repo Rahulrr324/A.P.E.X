@@ -20,6 +20,7 @@
 //      and the deck should not look calm while the system is stopped.
 import { truncate } from '../util.js';
 import { createUnderstandingGate } from './understanding-gate.js';
+import { OPERATION_SCHEMA } from '../outcomes.js';
 
 export const ROUTER_SCHEMA = 'apex.command.router/1';
 export const RECEIPT_SCHEMA = 'apex.command.receipt/1';
@@ -235,12 +236,38 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
   const understanding = gate ?? createUnderstandingGate({ now: () => (now() instanceof Date ? now() : new Date(now())) });
 
   async function dispatchAction(name, input, operationId) {
+    const requestedAt = now();
     const step = await controller.runAction(name, input, 'user', operationId ?? null);
+    let auditRecorded = null;
+    if (name.startsWith('input.') && app?.operations && typeof app.operations.append === 'function' && operationId) {
+      try {
+        const finishedAt = now();
+        const iso = (value) => (value instanceof Date ? value : new Date(value)).toISOString();
+        await app.operations.append({
+          schema: OPERATION_SCHEMA,
+          app: 'A.P.E.X.',
+          stage: 'command-router',
+          id: operationId,
+          requestedAt: iso(requestedAt),
+          finishedAt: iso(finishedAt),
+          origin: 'user',
+          capability: name,
+          status: step?.outcome ?? 'unknown',
+          request: `command action ${name}`,
+          steps: [{ action: name, verified: outcomeOf(step) === 'success_verified' }],
+        });
+        auditRecorded = true;
+      } catch {
+        // An action's ECP verification remains the result; disclose that its timestamped audit append failed.
+        auditRecorded = false;
+      }
+    }
     return {
       step,
       ecpDecision: step?.authorization?.decision ?? 'unknown',
       verified: outcomeOf(step) === 'success_verified',
-      summary: step?.summary ?? '',
+      summary: `${step?.summary ?? ''}${auditRecorded === false ? ' (timestamped audit append unavailable)' : ''}`,
+      auditRecorded,
     };
   }
 
@@ -260,6 +287,81 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
   }
 
   async function dispatch(rawLine, { operationId = null } = {}) {
+    // APEX command bar intents are deterministic and handled before the cognition fallback. The text
+    // command endpoint must not turn an unsupported/no-op phrase into a generic mission.
+    if (app?.commandBar && typeof app.commandBar.parse === 'function') {
+      const parsed = app.commandBar.parse(rawLine);
+      const operation = operationId ?? `command-bar-${Math.random().toString(36).slice(2, 10)}`;
+      const existingRoute = routeLine(rawLine);
+      const hasNamedRoute = existingRoute.kind !== ROUTE_KIND.MISSION && existingRoute.kind !== ROUTE_KIND.UNMATCHED;
+      if (parsed.kind === 'ambiguous' && !hasNamedRoute) {
+        return receipt({ routeKind: 'clarify', verified: false, summary: parsed.clarification, input: {} });
+      }
+      if (parsed.kind === 'unsupported' && !hasNamedRoute) {
+        return receipt({ routeKind: 'unsupported', verified: false, summary: parsed.clarification, input: {} });
+      }
+      if (parsed.kind === 'supported') {
+        if (parsed.intent === 'input.arm' || parsed.intent === 'input.kill') {
+          const actionName = parsed.intent === 'input.arm' ? 'input.arm' : 'input.kill';
+          const outcome = await dispatchAction(actionName, parsed.slots, operation);
+          const data = outcome.step?.result?.data ?? null;
+          return receipt({
+            routeKind: 'command_bar', actionInvoked: actionName,
+            ecpDecision: outcome.ecpDecision, verified: outcome.verified,
+            summary: outcome.verified
+              ? (parsed.intent === 'input.arm' ? `Guarded input armed for ${parsed.slots.appName} until ${new Date(data.activeArm.expiresAt).toISOString()}` : 'Guarded input kill switch activated')
+              : `Guarded input ${parsed.intent === 'input.arm' ? 'arming' : 'kill'} was refused: ${outcome.summary}`,
+            detail: outcome.step?.display ?? null, input: { appName: parsed.slots.appName ?? null },
+            result: { code: data?.code ?? null, completed: outcome.verified },
+          });
+        }
+        if (parsed.intent === 'input.type_into_app') {
+          const outcome = await dispatchAction('input.type', {
+            appName: parsed.slots.appName,
+            text: parsed.slots.text,
+          }, operation);
+          const result = outcome.step?.result?.data ?? null;
+          return receipt({
+            routeKind: 'command_bar', actionInvoked: 'input.type',
+            ecpDecision: outcome.ecpDecision, verified: outcome.verified && result?.completed === true,
+            summary: outcome.verified && result?.completed === true
+              ? `Typed into ${result.appName} after the guarded adapter confirmed completion`
+              : `Typing was not completed: ${result?.message ?? outcome.summary}`,
+            detail: outcome.step?.display ?? null, input: { appName: parsed.slots.appName }, result: { code: result?.code ?? null, completed: result?.completed === true },
+          });
+        }
+        const result = app.commandBar.execute(rawLine);
+        const resultDetail = { intent: result.intent ?? parsed.intent, status: result.status ?? 'unknown', completed: result.completed === true };
+        let detail = null;
+        if (parsed.intent === 'changes.since_baseline' && Array.isArray(result.changes)) {
+          resultDetail.baselineTimestamp = result.baselineTimestamp ?? null;
+          resultDetail.timezone = result.timezone ?? null;
+          resultDetail.changes = result.changes.slice(0, 20).map((change) => ({
+            at: change.at, summary: change.summary, source: change.source,
+          }));
+          detail = result.changes.length > 0
+            ? result.changes.slice(0, 8).map((change) => `${change.at} — ${change.summary} [${change.source}]`).join('\n')
+            : `Compared against ${result.baselineTimestamp} (${result.timezone}); no timestamped changes were recorded.`;
+        } else if (parsed.intent === 'cpu.top_process') {
+          Object.assign(resultDetail, {
+            topProcess: result.topProcess ?? null,
+            source: result.source ?? null,
+            measurementWindow: result.measurementWindow ?? null,
+            windowMs: result.windowMs ?? null,
+            measuredAt: result.measuredAt ?? null,
+          });
+        } else if (parsed.intent === 'reminder.schedule' && result.reminder) {
+          resultDetail.reminder = { id: result.reminder.id, dueAtIso: result.reminder.dueAtIso, status: result.reminder.status };
+        } else if (parsed.intent === 'baseline.record') {
+          resultDetail.baseline = result.baseline ?? null;
+        }
+        return receipt({
+          routeKind: 'command_bar', verified: result.completed === true,
+          summary: result.message ?? 'The command could not be completed.',
+          detail, input: {}, result: resultDetail,
+        });
+      }
+    }
     // ---- THE GATE ----
     const inspected = understanding.inspect(rawLine);
     if (inspected.proceed === false) {

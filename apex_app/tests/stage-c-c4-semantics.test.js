@@ -6,7 +6,7 @@
 // the test itself, so the report can cite it.
 //
 // The six:
-//   1. the hourly cap counts NON-CRITICAL only, and the critical bypass is REACHABLE (driven past the cap);
+//   1. the hard hourly cap counts every push, including critical alerts;
 //   2. dedup is keyed by the right thing: same breach collapses, two DIFFERENT breaches do not;
 //   3. quiet hours use the INJECTED clock, never wall time (this codebase shipped one date-bomb already);
 //   4. the 2-dismissal suppression suppresses, and is PER ITEM/CLASS;
@@ -30,7 +30,7 @@ function fakeClock(startIso) {
   };
 }
 
-describe('C4.1 — the cap counts NON-CRITICAL only, and the critical bypass is reachable', () => {
+describe('P3-CAP — the hard rolling-hour limit includes critical alerts', () => {
   test('C4.1 ALREADY MET: three non-critical are admitted, the fourth is refused with a reason', () => {
     const clock = fakeClock('2026-11-19T09:00:00Z');
     const governor = new PushGovernor({ now: clock.now });
@@ -40,37 +40,31 @@ describe('C4.1 — the cap counts NON-CRITICAL only, and the critical bypass is 
     }
     const fourth = governor.admit({ watch: 'w', signature: 's-fourth' });
     assert.equal(fourth.admitted, false);
-    assert.match(fourth.reason, /non-critical pushes were already surfaced/, 'the refusal must state its reason');
+    assert.match(fourth.reason, /pushes were already surfaced/, 'the refusal must state its reason');
   });
 
-  test('C4.1 ALREADY MET: a critical alert ARRIVES past a full cap — the bypass is driven, not assumed', () => {
-    // This is the check the owner named: not "the code says critical bypasses the cap" but "a test drives a
-    // critical alert past the cap and shows it arrives, audited".
+  test('P3-CAP: a critical alert is refused after three admissions, with an audit reason', () => {
     const clock = fakeClock('2026-11-19T09:00:00Z');
     const governor = new PushGovernor({ now: clock.now });
     for (let i = 0; i < PUSH_LIMIT_PER_HOUR; i += 1) governor.admit({ watch: 'w', signature: `s-${i}` });
-    assert.equal(governor.budget().remaining, 0, 'the budget must be genuinely exhausted first');
-
-    const critical = governor.admit({ watch: 'sentinel', signature: 'integrity-failure', alertClass: 'integrity', summary: 'an integrity check failed' });
-    assert.equal(critical.admitted, true, 'a critical alert must arrive with zero budget left');
+    const critical = governor.admit({ watch: 'sentinel', signature: 'integrity-failure', alertClass: 'integrity' });
+    assert.equal(critical.admitted, false);
     assert.equal(critical.critical, true);
-    assert.match(critical.reason, /critical pushes bypass/);
-    // AND IT IS AUDITED: the admission is in the record, with its class and its criticality.
-    const audited = governor.admissions.filter((entry) => entry.critical === true);
-    assert.equal(audited.length, 1, 'the bypass must be recorded, not merely allowed');
-    assert.equal(audited[0].alertClass, 'integrity');
+    assert.match(critical.reason, /hard cap includes critical alerts/);
+    const audited = governor.admissions.find((entry) => entry.critical === true);
+    assert.equal(audited.admitted, false);
+    assert.equal(audited.alertClass, 'integrity');
   });
 
-  test('C4.1 ALREADY MET: a critical alert does NOT consume a non-critical slot', () => {
-    // The subtle version of the same rule: if a critical push counted against the cap, an alarm would spend
-    // the budget a later notice needs. budget().used must be unchanged by a critical push.
+  test('P3-CAP: a critical push inside budget consumes one capped slot and deduplicates', () => {
     const clock = fakeClock('2026-11-19T09:00:00Z');
     const governor = new PushGovernor({ now: clock.now });
-    governor.admit({ watch: 'w', signature: 'a' });
-    const before = governor.budget().used;
-    governor.admit({ watch: 'w', signature: 'crit', alertClass: 'lockdown', critical: true });
-    assert.equal(governor.budget().used, before, 'a critical push must not consume a non-critical slot');
+    const critical = governor.admit({ watch: 'sentinel', signature: 'crit', alertClass: 'lockdown', critical: true });
+    assert.equal(critical.admitted, true);
+    assert.equal(critical.budget.used, 1);
+    assert.equal(governor.admit({ watch: 'sentinel', signature: 'crit', alertClass: 'lockdown', critical: true }).admitted, false);
   });
+
 });
 
 describe('C4.2 — dedup uses the right key', () => {
