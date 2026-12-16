@@ -328,15 +328,28 @@ export function createCommandBarService({
     // processTelemetry orders and truncates by resident memory, not CPU. We can only claim a CPU leader
     // when the adapter returned fewer than the bounded limit (complete process set). Otherwise ranking is
     // not trustworthy and the answer must be unavailable.
-    if (!result?.verified || measured.length === 0 || processes.length >= 50) {
+    if (!result?.verified || result.processSetComplete !== true || measured.length === 0 || processes.length >= 50) {
+      const source = result?.cpuSource
+        ? `ProcessPortInspector.processTelemetry (${result.cpuSource})`
+        : 'unavailable';
+      const measurementWindow = result?.cpuMeasurementWindow ?? 'unavailable on this platform';
+      const reason = !result?.verified
+        ? 'the OS adapter did not verify its reading'
+        : result.processSetComplete !== true
+          ? 'the OS adapter returned an incomplete or unparsable process set'
+          : measured.length === 0
+            ? 'the OS did not provide trustworthy CPU percentages'
+            : 'the returned candidate set is truncated at the 50-process safety bound';
       return {
         ok: false,
         completed: false,
         status: 'unavailable',
         intent: 'cpu.top_process',
-        source: result?.source ?? 'unavailable',
+        source,
+        measurementWindow,
         windowMs,
-        message: 'CPU process usage is unavailable on this platform or inspector did not return trustworthy CPU percentages.',
+        processCount: Number.isInteger(result?.processCount) ? result.processCount : processes.length,
+        message: `CPU ranking unavailable: ${reason} (source: ${source}; measurement window: ${measurementWindow}). No ranking or percentage is claimed.`,
       };
     }
     measured.sort((a, b) => b.cpuPct - a.cpuPct);
@@ -347,11 +360,11 @@ export function createCommandBarService({
       status: 'completed',
       intent: 'cpu.top_process',
       topProcess: top,
-      source: `ProcessPortInspector.processTelemetry (${result.platform ?? 'unknown platform'})`,
-      measurementWindow: 'OS-reported process lifetime average (ps %CPU); this is not an instantaneous sample',
+      source: `ProcessPortInspector.processTelemetry (${result.cpuSource ?? result.platform ?? 'unknown source'})`,
+      measurementWindow: result.cpuMeasurementWindow ?? 'unavailable',
       windowMs,
       measuredAt: result.inspectedAt ?? new Date(completedAt).toISOString(),
-      message: `Top CPU process in the complete reported set: ${top.name} (PID ${top.pid}) at ${top.cpuPct}% CPU (source: ProcessPortInspector.processTelemetry/${result.platform ?? 'unknown'}, measurement window: OS-reported process lifetime average).`,
+      message: `Top CPU process in the complete reported set: ${top.name} (PID ${top.pid}) at ${top.cpuPct}% CPU (source: ${result.cpuSource ?? `ProcessPortInspector/${result.platform ?? 'unknown'}`}, measurement window: ${result.cpuMeasurementWindow ?? 'unspecified'}).`,
     };
   }
 

@@ -508,7 +508,7 @@ function parseFlags(args, allowed, repeat = []) {
       'events-file', 'endpoint', 'allowlist', 'root', 'exclude', 'path', 'interval', 'timeout',
       'plan-priority', 'browser', 'port',
       'max-observations', 'max-files', 'max-depth', 'max-bytes', 'memory-percent', 'disk-percent', 'provider',
-      'version', 'section', 'document'].includes(name)) {
+      'version', 'section', 'document', 'token', 'start-token'].includes(name)) {
         const v = args[i + 1];
         if (v === undefined || v.startsWith('--')) throw new ValidationError(`--${name} needs a value`, 'USAGE');
         flags[name] = v;

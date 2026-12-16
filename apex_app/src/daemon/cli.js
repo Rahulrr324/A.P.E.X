@@ -12,12 +12,12 @@ import { createUiServer } from '../ui/server.js';
 import { createAutostartService, defaultTransport, autostartCommand, fileTransport } from './autostart.js';
 import {
   startDaemon, stopDaemon, readDaemonState, describeDaemon, writeDaemonState, clearDaemonState,
-  daemonPaths,
+  daemonPaths, hasDaemonStartReservation,
 } from './daemon.js';
 import { DaemonOptInStore } from './opt-in-governor.js';
 import { createNotifier, defaultToastTransport } from './toast.js';
 
-export const DAEMON_USAGE = 'daemon opt-in | daemon opt-out | daemon start [--port <n>] | daemon stop [--timeout <ms>] | daemon status';
+export const DAEMON_USAGE = 'daemon opt-in | daemon opt-out [--timeout <ms>] | daemon start [--port <n>] | daemon stop [--timeout <ms>] | daemon status';
 export const AUTOSTART_USAGE = 'autostart enable | autostart disable | autostart status';
 
 /**
@@ -107,11 +107,27 @@ export async function runDaemonCommand({ app, args, out, err, parseFlags, reject
   }
 
   if (sub === 'opt-out') {
-    rejectUnexpected(rest, 'daemon opt-out');
-    const stopped = await stopDaemon({ dataDir: app.dataDir });
+    const { flags, rest: extra } = parseFlags(rest, ['timeout']);
+    rejectUnexpected(extra, 'daemon opt-out [--timeout <ms>]');
+    const timeoutMs = flags.timeout === undefined ? undefined : Number(flags.timeout);
+    if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs < 100)) {
+      err('--timeout must be an integer of at least 100 milliseconds');
+      return 2;
+    }
+    // Persist the refusal before waiting for shutdown, so a process that ignores SIGTERM cannot start
+    // another proactive cycle while the CLI is still inside its bounded stop wait.
     const result = optInStore.optOut({ reason: 'owner_explicit_opt_out' });
-    out(result.optedIn ? 'daemon opt-out failed to persist' : (stopped.stopped ? 'daemon stopped and opted out' : 'daemon opted out'));
-    return result.optedIn ? 1 : 0;
+    const stopped = await stopDaemon({ dataDir: app.dataDir, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
+    if (result.optedIn) {
+      err('daemon opt-out failed to persist');
+      return 1;
+    }
+    if (stopped.timedOut || stopped.state?.running) {
+      err(`daemon opted out, but shutdown is unverified: ${stopped.reason}`);
+      return 1;
+    }
+    out(stopped.stopped ? 'daemon stopped and opted out' : 'daemon opted out');
+    return 0;
   }
 
   if (sub === 'start') {
@@ -180,15 +196,27 @@ export async function runDaemonCommand({ app, args, out, err, parseFlags, reject
     }
     // INTERNAL. The detached child. Writes its own pid file only once it is listening, so the parent's
     // wait is for a fact rather than an intention.
-    const { flags, rest: extra } = parseFlags(rest, ['port', 'token']);
-    rejectUnexpected(extra, 'daemon run [--port <n>] [--token <t>]');
+    const { flags, rest: extra } = parseFlags(rest, ['port', 'token', 'start-token']);
+    rejectUnexpected(extra, 'daemon run [--port <n>] [--token <t>] [--start-token <t>]');
     const port = flags.port === undefined ? 0 : Number(flags.port);
     const token = flags.token === undefined ? null : String(flags.token);
+    const startToken = flags['start-token'] === undefined ? null : String(flags['start-token']);
+    if (!hasDaemonStartReservation(app.dataDir, startToken)) {
+      err('daemon child refused: the atomic start reservation is absent or does not match');
+      return 1;
+    }
     const server = createUiServer({ app, host: DAEMON_HOST, port, ...(token ? { token } : {}) });
-    const listening = await server.start();
-    writeDaemonState(app.dataDir, {
-      pid: process.pid, port: listening.port, url: listening.url,
-    });
+    let listening;
+    try {
+      listening = await server.start();
+      writeDaemonState(app.dataDir, {
+        pid: process.pid, port: listening.port, url: listening.url, startToken,
+      });
+    } catch (error) {
+      try { await server.stop(); } catch { /* retain the original startup error */ }
+      err(`daemon child did not become ready: ${String(error?.message ?? error).slice(0, 160)}`);
+      return 1;
+    }
     out(`daemon listening on ${DAEMON_HOST}:${listening.port} as pid ${process.pid}`);
 
     // Explicitly opted-in daemon: run only the real host/workspace sensor and surface only governor-admitted
@@ -205,7 +233,7 @@ export async function runDaemonCommand({ app, args, out, err, parseFlags, reject
         for (let index = 0; index < decisions.length; index += 1) {
           if (decisions[index]?.admitted !== true) continue;
           const advisory = advisories[index];
-          if (!advisory) continue;
+          if (!advisory || !optInStore.read().optedIn) continue;
           await notifier.notify({ title: 'APEX advisory', body: advisory.summary ?? 'A real signal requires review.' });
         }
       } catch (error) {

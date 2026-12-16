@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -12,6 +13,7 @@ import {
   PersistentPushGovernor,
 } from '../src/daemon/opt-in-governor.js';
 import { runDaemonCommand } from '../src/daemon/cli.js';
+import { clearDaemonState, isAlive, readDaemonState, writeDaemonState } from '../src/daemon/daemon.js';
 import { IDENTITIES, identitySignalsFrom, resolveIdentity, SCENE_CSS } from '../src/ui/scene.js';
 import { DESK_CSS } from '../src/ui/desk.js';
 
@@ -59,7 +61,15 @@ test('P3-DAEMON-CLI-INTEGRATION: real daemon command surface requires explicit p
   try {
     const output = [];
     const errors = [];
-    const parseFlags = (args) => ({ flags: {}, rest: args });
+    const parseFlags = (args) => {
+      const flags = {};
+      const rest = [];
+      for (let i = 0; i < args.length; i += 1) {
+        if (args[i].startsWith('--')) flags[args[i].slice(2)] = args[++i];
+        else rest.push(args[i]);
+      }
+      return { flags, rest };
+    };
     const rejectUnexpected = (rest) => { if (rest.length) throw new Error(`unexpected ${rest.join(' ')}`); };
     const call = (args) => runDaemonCommand({ app: { dataDir: tmp }, args, out: (x) => output.push(x), err: (x) => errors.push(x), parseFlags, rejectUnexpected });
 
@@ -72,6 +82,112 @@ test('P3-DAEMON-CLI-INTEGRATION: real daemon command surface requires explicit p
     assert.equal(await call(['opt-out']), 0);
     assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'daemon-opt-in.json'), 'utf8')).optedIn, false);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('P3-DAEMON-REAL-LIFECYCLE: concurrent CLI starts converge on one real daemon; real host signals are observed; stop leaves no live PID', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apex-p3-daemon-real-'));
+  const output = [];
+  const errors = [];
+  const parseFlags = (args) => {
+    const flags = {};
+    const rest = [];
+    for (let i = 0; i < args.length; i += 1) {
+      if (args[i].startsWith('--')) flags[args[i].slice(2)] = args[++i];
+      else rest.push(args[i]);
+    }
+    return { flags, rest };
+  };
+  const rejectUnexpected = (rest) => { if (rest.length) throw new Error(`unexpected ${rest.join(' ')}`); };
+  const call = (args) => runDaemonCommand({
+    app: { dataDir: tmp }, args,
+    out: (line) => output.push(line), err: (line) => errors.push(line), parseFlags, rejectUnexpected,
+  });
+  let daemonPid = null;
+  try {
+    assert.equal(await call(['opt-in']), 0);
+    const starts = await Promise.all([call(['start']), call(['start'])]);
+    assert.deepEqual(starts, [0, 0], `both concurrent CLI callers should converge: ${errors.join(' | ')}`);
+    const running = readDaemonState(tmp);
+    assert.equal(running.running, true);
+    daemonPid = running.pid;
+
+    const observationFile = path.join(tmp, 'perception', 'observations.jsonl');
+    const deadline = Date.now() + 5_000;
+    while (!fs.existsSync(observationFile) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(fs.existsSync(observationFile), true, 'daemon performed its real host-sensor observation cycle');
+    const observations = fs.readFileSync(observationFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    assert.ok(observations.length > 0);
+    assert.ok(observations.every((entry) => entry.source === 'host-workspace-sensor'),
+      'signal boundary is the actual host/workspace sensor; no fixture signal or push count is asserted');
+
+    assert.equal(await call(['stop', '--timeout', '3000']), 0);
+    assert.equal(readDaemonState(tmp).running, false);
+    assert.equal(isAlive(daemonPid), false, 'the stopped daemon PID must not remain alive to emit later pushes');
+    assert.ok(output.some((line) => /daemon stopped \(pid /.test(line)));
+  } finally {
+    if (daemonPid && isAlive(daemonPid)) {
+      await call(['stop', '--timeout', '1000']);
+      if (isAlive(daemonPid) && process.platform !== 'win32') {
+        try { process.kill(daemonPid, 'SIGKILL'); } catch { /* already gone */ }
+      }
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('P3-DAEMON-OPTOUT-TIMEOUT: timeout remains observable and opted-out state blocks future cycles', { skip: process.platform === 'win32' }, async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apex-p3-stop-timeout-'));
+  const child = spawn(process.execPath, ['-e', "const fs = require('node:fs'); process.on('SIGTERM', () => { const pref = JSON.parse(fs.readFileSync(process.env.PREF, 'utf8')); process.stdout.write(pref.optedIn === false ? 'opted-out-first\\n' : 'still-enabled\\n'); }); process.stdout.write('ready\\n'); setInterval(() => {}, 1000);"], {
+    stdio: ['ignore', 'pipe', 'ignore'],
+    env: { ...process.env, PREF: path.join(tmp, 'daemon-opt-in.json') },
+  });
+  const output = [];
+  const errors = [];
+  const parseFlags = (args) => {
+    const flags = {};
+    const rest = [];
+    for (let i = 0; i < args.length; i += 1) {
+      if (args[i].startsWith('--')) flags[args[i].slice(2)] = args[++i];
+      else rest.push(args[i]);
+    }
+    return { flags, rest };
+  };
+  const rejectUnexpected = (rest) => { if (rest.length) throw new Error(`unexpected ${rest.join(' ')}`); };
+  const call = (args) => runDaemonCommand({
+    app: { dataDir: tmp }, args,
+    out: (line) => output.push(line), err: (line) => errors.push(line), parseFlags, rejectUnexpected,
+  });
+  let childOutput = '';
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('signal-boundary helper did not become ready')), 2_000);
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        childOutput += chunk;
+        if (childOutput.includes('ready')) { clearTimeout(timer); resolve(); }
+      });
+      child.once('error', (error) => { clearTimeout(timer); reject(error); });
+    });
+    await call(['opt-in']);
+    writeDaemonState(tmp, { pid: child.pid, port: 0, url: null });
+    const result = await call(['opt-out', '--timeout', '100']);
+    assert.equal(result, 1);
+    assert.match(childOutput, /opted-out-first/,
+      'the real SIGTERM recipient must observe opt-out persistence before shutdown is requested');
+    assert.match(errors.at(-1), /opted out, but shutdown is unverified/);
+    assert.equal(readDaemonState(tmp).running, true, 'timeout must not clear a live daemon PID');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'daemon-opt-in.json'), 'utf8')).optedIn, false,
+      'opt-out is persisted before reporting the live-process shutdown failure');
+    assert.doesNotMatch(output.join('\n'), /daemon (?:stopped and )?opted out(?!,)/,
+      'do not print an unqualified successful opt-out acknowledgement');
+  } finally {
+    if (child.exitCode === null) child.kill('SIGKILL');
+    await Promise.race([new Promise((resolve) => child.once('exit', resolve)), new Promise((resolve) => setTimeout(resolve, 1_000))]);
+    clearDaemonState(tmp);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('P3-PUSH-RATE-LIMIT [SIMULATED CLOCK]: enforces hard max 3/hour across daemon restarts, deduplicates, and audits reasons', () => {

@@ -22,7 +22,8 @@
 // the pid before the child has started has recorded an intention, not a fact.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, unlinkSync, existsSync, mkdirSync, renameSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync, unlinkSync, existsSync, mkdirSync, renameSync, openSync, closeSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -120,15 +121,84 @@ export function readDaemonState(dataDir) {
  * Written to a temporary name and renamed: a reader must never see a half-written pid file and conclude
  * either that no daemon exists or that one exists with a garbage pid.
  */
-export function writeDaemonState(dataDir, { pid, port, url, startedAt = new Date().toISOString() }) {
+export function writeDaemonState(dataDir, { pid, port, url, startedAt = new Date().toISOString(), startToken = null }) {
   const paths = daemonPaths(dataDir);
   mkdirSync(dataDir, { recursive: true });
+  if (startToken !== null && !ownsStartReservation(paths.lockFile, startToken)) {
+    throw new Error('daemon start reservation was lost before readiness');
+  }
   const record = { schema: DAEMON_SCHEMA, pid, port: port ?? null, url: url ?? null, startedAt };
   const temp = `${paths.pidFile}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify(record, null, 2)}\n`, 'utf8');
   renameSync(temp, paths.pidFile);
+  // The reserved lock becomes the live-daemon marker only after the pid record is visible.
   writeFileSync(paths.lockFile, `${pid}\n`, 'utf8');
   return Object.freeze(record);
+}
+
+function ownsStartReservation(lockFile, token) {
+  try {
+    const record = JSON.parse(readFileSync(lockFile, 'utf8'));
+    return record?.schema === 'apex.daemon.start-lock/1' && record.token === token;
+  } catch {
+    return false;
+  }
+}
+
+export function hasDaemonStartReservation(dataDir, token) {
+  return typeof token === 'string' && ownsStartReservation(daemonPaths(dataDir).lockFile, token);
+}
+
+function releaseStartReservation(lockFile, token) {
+  if (!ownsStartReservation(lockFile, token)) return false;
+  try {
+    unlinkSync(lockFile);
+    return true;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return false;
+  }
+}
+
+function reserveDaemonStart(lockFile) {
+  const token = randomUUID();
+  const record = {
+    schema: 'apex.daemon.start-lock/1',
+    token,
+    ownerPid: process.pid,
+    createdAt: new Date().toISOString(),
+  };
+  try {
+    const fd = openSync(lockFile, 'wx', 0o600);
+    try { writeFileSync(fd, `${JSON.stringify(record)}\n`, 'utf8'); }
+    finally { closeSync(fd); }
+    return { acquired: true, token };
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    let lock = null;
+    let raw = '';
+    try {
+      raw = readFileSync(lockFile, 'utf8').trim();
+      lock = JSON.parse(raw);
+    } catch { /* legacy pid markers are parsed below; incomplete owners are treated as busy */ }
+    const ownerPid = lock?.schema === 'apex.daemon.start-lock/1'
+      ? lock.ownerPid
+      : (/^\d+$/.test(raw) ? Number(raw) : null);
+    if (Number.isInteger(ownerPid) && !isAlive(ownerPid)) {
+      // A crashed starter can leave only its reservation. Re-check the pid file before reclaiming;
+      // the exclusive create below still decides who owns the next attempt.
+      try { unlinkSync(lockFile); } catch (unlinkError) { if (unlinkError.code !== 'ENOENT') throw unlinkError; }
+      try {
+        const fd = openSync(lockFile, 'wx', 0o600);
+        try { writeFileSync(fd, `${JSON.stringify(record)}\n`, 'utf8'); }
+        finally { closeSync(fd); }
+        return { acquired: true, token };
+      } catch (retryError) {
+        if (retryError.code !== 'EEXIST') throw retryError;
+      }
+    }
+    return { acquired: false, token: null };
+  }
 }
 
 /** Remove the pid and lock files. Used by the daemon on shutdown and by `stop` after the process is gone. */
@@ -153,38 +223,68 @@ const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
  */
 export async function startDaemon({
   dataDir, port = 0, token = null, env = null,
-  startTimeoutMs = DEFAULT_START_TIMEOUT_MS, pollMs = 120, spawnImpl = spawn, now = () => new Date(),
+  startTimeoutMs = DEFAULT_START_TIMEOUT_MS, pollMs = 120, spawnImpl = spawn,
 } = {}) {
-  const existing = readDaemonState(dataDir);
-  if (existing.running) {
-    return { started: false, reason: 'already running', existing };
-  }
-  if (existing.stale) clearDaemonState(dataDir);
-
   const paths = daemonPaths(dataDir);
   mkdirSync(dataDir, { recursive: true });
-  const args = [CLI_ENTRY, 'daemon', 'run', '--port', String(port)];
-  if (token !== null) args.push('--token', token);
-  const child = spawnImpl(process.execPath, args, {
-    detached: true,
-    stdio: 'ignore',
-    env: { ...process.env, ...(env ?? {}), APEX_DATA_DIR: dataDir, APEX_DAEMON_CHILD: '1' },
-    cwd: process.cwd(),
-  });
-  // Detached: the parent must not hold the child's stdio open, or `daemon start` never returns.
-  child.unref?.();
+  const before = readDaemonState(dataDir);
+  if (before.running) return { started: false, reason: 'already running', existing: before };
 
-  const deadline = Date.now() + startTimeoutMs;
-  while (Date.now() < deadline) {
-    const state = readDaemonState(dataDir);
-    if (state.running) return { started: true, state, paths };
-    // The child died without writing a pid file: report the failure rather than waiting out the budget.
-    if (child.exitCode !== null && child.exitCode !== undefined) {
-      return { started: false, reason: `the daemon exited during start-up (code ${child.exitCode})`, existing: null };
+  let reservation = reserveDaemonStart(paths.lockFile);
+  if (!reservation.acquired) {
+    const deadline = Date.now() + startTimeoutMs;
+    while (Date.now() < deadline) {
+      const current = readDaemonState(dataDir);
+      if (current.running) return { started: false, reason: 'already running', existing: current };
+      reservation = reserveDaemonStart(paths.lockFile);
+      if (reservation.acquired) break;
+      await sleep(pollMs);
     }
-    await sleep(pollMs);
+    if (!reservation.acquired) {
+      return { started: false, reason: 'another daemon start is still in progress', existing: readDaemonState(dataDir) };
+    }
   }
-  return { started: false, reason: `the daemon did not report a pid within ${startTimeoutMs} ms`, existing: null };
+  const { token: startToken } = reservation;
+  try {
+    // A stale pid record can be removed only after this process owns the exclusive startup reservation.
+    const existing = readDaemonState(dataDir);
+    if (existing.running) {
+      releaseStartReservation(paths.lockFile, startToken);
+      return { started: false, reason: 'already running', existing };
+    }
+    if (existing.stale) {
+      try { unlinkSync(paths.pidFile); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+
+    const args = [CLI_ENTRY, 'daemon', 'run', '--port', String(port), '--start-token', startToken];
+    if (token !== null) args.push('--token', token);
+    const child = spawnImpl(process.execPath, args, {
+      detached: true,
+      stdio: 'ignore',
+      env: { ...process.env, ...(env ?? {}), APEX_DATA_DIR: dataDir, APEX_DAEMON_CHILD: '1' },
+      cwd: process.cwd(),
+    });
+    // Detached: the parent must not hold the child's stdio open, or `daemon start` never returns.
+    child.unref?.();
+
+    const deadline = Date.now() + startTimeoutMs;
+    while (Date.now() < deadline) {
+      const state = readDaemonState(dataDir);
+      if (state.running) return { started: true, state, paths };
+      // The child died without writing a pid file: report the failure rather than waiting out the budget.
+      if (child.exitCode !== null && child.exitCode !== undefined) {
+        releaseStartReservation(paths.lockFile, startToken);
+        return { started: false, reason: `the daemon exited during start-up (code ${child.exitCode})`, existing: null };
+      }
+      await sleep(pollMs);
+    }
+    child.kill?.('SIGTERM');
+    releaseStartReservation(paths.lockFile, startToken);
+    return { started: false, reason: `the daemon did not report a pid within ${startTimeoutMs} ms`, existing: null };
+  } catch (error) {
+    releaseStartReservation(paths.lockFile, startToken);
+    throw error;
+  }
 }
 
 /**
@@ -194,7 +294,7 @@ export async function startDaemon({
  * place. Clearing the file while the process still runs would hide a live daemon from every later `status`.
  */
 export async function stopDaemon({
-  dataDir, timeoutMs = DEFAULT_STOP_TIMEOUT_MS, pollMs = 100, killImpl = process.kill, now = () => Date.now(),
+  dataDir, timeoutMs = DEFAULT_STOP_TIMEOUT_MS, pollMs = 100, killImpl = process.kill,
 } = {}) {
   const state = readDaemonState(dataDir);
   if (!state.running) {
@@ -211,8 +311,8 @@ export async function stopDaemon({
   } catch (error) {
     if (error.code !== 'ESRCH') return { stopped: false, reason: `the signal could not be sent: ${error.message}`, state };
   }
-  const deadline = now() + timeoutMs;
-  while (now() < deadline) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
     const after = readDaemonState(dataDir);
     if (!after.running) {
       // The child removes its own files on SIGTERM, which it cannot do on a platform where the signal is a

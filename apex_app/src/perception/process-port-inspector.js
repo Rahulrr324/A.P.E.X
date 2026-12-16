@@ -410,16 +410,23 @@ export class ProcessPortInspector {
     const bounded = Number.isInteger(limit) ? Math.min(Math.max(limit, 1), 50) : 15;
     const notes = [];
     let rows = [];
+    let processSetComplete = false;
 
     if (this.#platform === 'win32') {
       const result = this.#safeRun(['tasklist', '/FO', 'CSV', '/NH', '/FI', 'MEMUSAGE gt 0']);
       if (!result.ok) notes.push(`tasklist could not be read (${result.reason})`);
-      else rows = parseWindowsTasklistCsv(result.text);
+      else {
+        rows = parseWindowsTasklistCsv(result.text);
+        processSetComplete = rows.length === result.text.split('\n').filter((line) => line.trim() !== '').length;
+      }
     } else {
       // Linux and darwin both accept this form. `=` suppresses the header so every line is a record.
       const result = this.#safeRun(['ps', '-eo', 'pid=,pcpu=,rss=,comm=']);
       if (!result.ok) notes.push(`ps could not be read (${result.reason})`);
-      else rows = parsePosixPsOutput(result.text);
+      else {
+        rows = parsePosixPsOutput(result.text);
+        processSetComplete = rows.length === result.text.split('\n').filter((line) => line.trim() !== '').length;
+      }
     }
 
     let own = null;
@@ -462,6 +469,12 @@ export class ProcessPortInspector {
         },
       cpuCount: os.cpus().length,
       loadAverage,
+      cpuSource: this.#platform === 'win32' ? 'tasklist (CPU percentage unavailable)' : 'ps -eo pcpu',
+      cpuMeasurementWindow: this.#platform === 'win32'
+        ? null
+        : 'OS-reported process lifetime average; not an instantaneous sample',
+      processSetComplete,
+      processCount: rows.length,
       topProcesses,
       // Stated rather than left to a reader: this reading is deliberately narrower than the machine.
       excluded: ['environment variables', 'process command lines', 'open file paths other than sockets'],
