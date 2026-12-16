@@ -133,6 +133,7 @@ describe('T-30 Core state ownership and reachability contract', () => {
     assert.deepEqual(CLIENT_CONTRACT_CONSTANTS.coreStateDefinitions, CORE_STATE_DEFINITIONS);
     assert.deepEqual(CLIENT_CONTRACT_CONSTANTS.coreReachableStates, CORE_REACHABLE_STATES);
     const setter = functionSource(UI_CLIENT, 'function setCore(next, caption)');
+    const personaMode = functionSource(UI_CLIENT, 'function runtimePersonaMode()');
     assert.match(setter, /!CORE_REACHABLE_STATES\.includes\(next\)/);
     assert.match(setter, /reachability === 'reachable'/);
 
@@ -140,11 +141,12 @@ describe('T-30 Core state ownership and reachability contract', () => {
       const sandbox = {
         CORE_STATE_DEFINITIONS,
         CORE_REACHABLE_STATES,
-        state: { core: 'idle' },
+        RUNTIME_PERSONA_MODES: ['classic', 'tactical', 'overwatch', 'synthesis', 'quiet'],
+        state: { core: 'idle', stateReadAvailable: false, last: null },
         document: { body: { dataset: { coreState: 'idle' } } },
         els: { coreState: { textContent: '' }, coreCaption: { textContent: '' } },
       };
-      vm.runInNewContext(`${setter}\nsetCore(${JSON.stringify(requested)}, 'test');`, sandbox);
+      vm.runInNewContext(`${personaMode}\n${setter}\nsetCore(${JSON.stringify(requested)}, 'test');`, sandbox);
       assert.equal(sandbox.state.core, 'degraded', `${requested} is not displayed`);
       assert.equal(sandbox.document.body.dataset.coreState, 'degraded', `${requested} cannot reach the rendered state`);
       assert.equal(sandbox.els.coreState.textContent, 'Degraded');
@@ -153,11 +155,12 @@ describe('T-30 Core state ownership and reachability contract', () => {
     const sandbox = {
       CORE_STATE_DEFINITIONS,
       CORE_REACHABLE_STATES,
-      state: { core: 'degraded' },
+      RUNTIME_PERSONA_MODES: ['classic', 'tactical', 'overwatch', 'synthesis', 'quiet'],
+      state: { core: 'degraded', stateReadAvailable: false, last: null },
       document: { body: { dataset: { coreState: 'degraded' } } },
       els: { coreState: { textContent: '' }, coreCaption: { textContent: '' } },
     };
-    vm.runInNewContext(`${setter}\nsetCore('awaiting_approval', 'pending');`, sandbox);
+    vm.runInNewContext(`${personaMode}\n${setter}\nsetCore('awaiting_approval', 'pending');`, sandbox);
     assert.equal(sandbox.state.core, 'awaiting_approval');
     assert.equal(sandbox.els.coreState.textContent, 'Awaiting Approval');
   });

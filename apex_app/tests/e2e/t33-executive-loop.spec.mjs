@@ -232,6 +232,9 @@ test.describe('T-33 executive loop, in a real browser', () => {
     await expect(page.locator('#core-state')).toHaveText('Idle', { timeout: 45_000 });
     await expect(page.locator('#exec-comms-headline')).toHaveAttribute('data-core', 'idle', { timeout: 20_000 });
     await expect(page.locator('#exec-comms-headline')).toHaveAttribute('data-wit-allowed', 'false', { timeout: 20_000 });
+    await expect(page.locator('#exec-comms-headline')).toHaveAttribute('data-state', 'unavailable');
+    await expect(page.locator('#exec-comms-headline')).not.toHaveAttribute('data-mode');
+    await expect(page.locator('#exec-comms-headline')).not.toHaveAttribute('data-persona');
     await expect(page.locator('#exec-comms-tone')).toContainText('wit withheld', { timeout: 20_000 });
     await expect(page.locator('#exec-comms-tone')).toContainText('advisory', { timeout: 20_000 });
     step('idle', { core: 'Idle', witAllowed: false, because: 'an advisory is active' });

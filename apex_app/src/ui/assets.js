@@ -8120,10 +8120,20 @@ function renderExecComms() {
     els.execCommsHeadline.dataset.state = 'unavailable';
     delete els.execCommsHeadline.dataset.mode;
     delete els.execCommsHeadline.dataset.persona;
-    delete els.execCommsHeadline.dataset.witAllowed;
+    // Persona identity remains unavailable, but the safety decision is independent of persona
+    // selection. Missing safety evidence fails closed; otherwise publish the formatter's signal.
+    const witAllowed = set.signals?.witAllowed === true;
+    els.execCommsHeadline.dataset.witAllowed = witAllowed ? 'true' : 'false';
     renderList(els.execCommsLines, [], () => null, 'No runtime persona signal is available.');
-    if (els.execCommsTone) els.execCommsTone.textContent = 'Persona identity is unavailable until runtime reports it.';
-    if (els.execCommsPanel) delete els.execCommsPanel.dataset.witAllowed;
+    if (els.execCommsTone) {
+      els.execCommsTone.dataset.witAllowed = witAllowed ? 'true' : 'false';
+      const reasons = Array.isArray(set.signals?.witWithheldBecause) ? set.signals.witWithheldBecause : [];
+      els.execCommsTone.textContent = witAllowed
+        ? 'Persona identity is unavailable until runtime reports it. Wit allowed by the current safety signals.'
+        : 'Persona identity is unavailable until runtime reports it. Wit withheld'
+          + (reasons.length ? ' — ' + reasons.join('; ') : ' because safety signals are unavailable') + '.';
+    }
+    if (els.execCommsPanel) els.execCommsPanel.dataset.witAllowed = witAllowed ? 'true' : 'false';
     return;
   }
   const framing = set.framings[mode];

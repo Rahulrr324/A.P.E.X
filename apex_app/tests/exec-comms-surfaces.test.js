@@ -6,14 +6,30 @@
 // a pending approval anywhere on the deck takes wit away from every voice on every surface.
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { UI_CLIENT } from '../src/ui/assets.js';
 import { makeTempDataDir, cleanup } from './helpers.js';
 import { createApp } from '../src/app.js';
 import { createUiServer } from '../src/ui/server.js';
-import { witMarkersIn } from '../src/cognition/persona-comms.js';
+import { readSignals, witMarkersIn } from '../src/cognition/persona-comms.js';
 
 const TOKEN = 't33-comms-token-0123456789';
 const dirs = [];
 const servers = [];
+function functionSource(source, signature) {
+  const start = source.indexOf(signature);
+  assert.notEqual(start, -1, `served client includes ${signature}`);
+  const open = source.indexOf('{', start);
+  let depth = 0;
+  for (let index = open; index < source.length; index += 1) {
+    if (source[index] === '{') depth += 1;
+    else if (source[index] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, index + 1);
+    }
+  }
+  assert.fail(`${signature} has a closing brace`);
+}
 function tempDir() {
   const dir = makeTempDataDir();
   dirs.push(dir);
@@ -39,6 +55,35 @@ async function start({ dataDir = null } = {}) {
 }
 
 describe('executive comms on the owner surfaces', () => {
+  test('T-33 keeps persona unavailable but exposes the safety-derived wit decision', () => {
+    const render = functionSource(UI_CLIENT, 'function renderExecComms()');
+    const personaMode = functionSource(UI_CLIENT, 'function runtimePersonaMode()');
+    const safety = readSignals({ coreState: 'idle', alertActive: true });
+    const elements = {
+      execCommsHeadline: { dataset: {}, textContent: '' },
+      execCommsLines: {},
+      execCommsTone: { dataset: {}, textContent: '' },
+      execCommsPanel: { dataset: {} },
+    };
+    const sandbox = {
+      RUNTIME_PERSONA_MODES: ['classic', 'tactical', 'overwatch', 'synthesis', 'quiet'],
+      state: { stateReadAvailable: true, last: { runtime: {} }, comms: { framings: {}, signals: safety } },
+      els: elements,
+      renderList() {},
+    };
+    vm.runInNewContext(`${personaMode}\n${render}\nrenderExecComms();`, sandbox);
+
+    assert.equal(safety.witAllowed, false);
+    assert.equal(elements.execCommsHeadline.dataset.state, 'unavailable');
+    assert.equal(elements.execCommsHeadline.dataset.witAllowed, 'false');
+    assert.equal('mode' in elements.execCommsHeadline.dataset, false);
+    assert.equal('persona' in elements.execCommsHeadline.dataset, false);
+    assert.equal(elements.execCommsTone.dataset.witAllowed, 'false');
+    assert.match(elements.execCommsTone.textContent, /Persona identity is unavailable/);
+    assert.match(elements.execCommsTone.textContent, /wit withheld.*advisory/i);
+    assert.equal(elements.execCommsPanel.dataset.witAllowed, 'false');
+  });
+
   test('the state snapshot carries all five framings and says wit is allowed on a settled deck', async () => {
     const { base, headers } = await start();
     const state = await fetch(`${base}/api/state`, { headers }).then((r) => r.json());
