@@ -8130,7 +8130,7 @@ function renderExecComms() {
       els.execCommsTone.dataset.witAllowed = witAllowed ? 'true' : 'false';
       const reasons = Array.isArray(set.signals?.witWithheldBecause) ? set.signals.witWithheldBecause : [];
       els.execCommsTone.textContent = witAllowed
-        ? 'Persona identity is unavailable until runtime reports it. Wit allowed by the current safety signals.'
+        ? 'Persona identity is unavailable until runtime reports it. wit allowed by the current safety signals.'
         : 'Persona identity is unavailable until runtime reports it. wit withheld'
           + (reasons.length ? ' — ' + reasons.join('; ') : ' because safety signals are unavailable') + '.';
     }
