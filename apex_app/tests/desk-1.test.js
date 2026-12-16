@@ -282,6 +282,45 @@ describe('DESK-1 - /api/desk/state is a projection of real state, not a stub', (
       assert.equal(view.body.pendingSource, 'counts.pendingApprovals');
       assert.equal(view.body.pending, 0, 'a genuinely empty situational store is zero pending, not unknown');
       assert.equal(view.body.working, false, 'no task is running, and that is a real false');
+      assert.deepEqual(view.body.taskProgress, {
+        available: true, activeTasks: 0, completedSteps: 0, totalSteps: 0, reason: 'idle: no active tasks',
+      });
+      assert.ok(view.body.rails.at && Number.isFinite(Date.parse(view.body.rails.at)), 'rails carry a reading timestamp');
+      assert.equal(view.body.rails.host.resources.cpu.available, true, 'host CPU reading comes from the live ResourceFabric');
+      assert.equal(view.body.rails.host.resources.memory.available, true, 'host memory reading comes from the live ResourceFabric');
+      assert.equal(view.body.rails.workspace.available, false, 'a server without a workspace root says unavailable, not clean');
+      assert.equal(view.body.rails.workspace.reason, 'NO_WORKSPACE_ROOT');
+    });
+  });
+
+  it('D1-PARITY-PROGRESS: renders counts from a test-only task-store fixture, not elapsed time', async () => {
+    await withServer(async ({ app, get }) => {
+      // TEST-ONLY fixture. This is an explicit task-store reading used to prove the projection; it is not
+      // delivered to the product route as live host/workspace data and is never used outside this test.
+      app.taskStore.list = async () => [{
+        id: 'test-only-progress-task', status: 'running',
+        steps: [{ id: 'step-1', status: 'completed' }, { id: 'step-2', status: 'pending' }],
+      }];
+      const view = await get('/api/desk/state');
+      assert.equal(view.status, 200);
+      assert.deepEqual(view.body.taskProgress, {
+        available: true, activeTasks: 1, completedSteps: 1, totalSteps: 2, reason: null,
+      });
+      assert.equal(view.body.working, true);
+    });
+  });
+
+  it('D1-PARITY-UNAVAILABLE: a failed task-store read never becomes idle or zero progress', async () => {
+    await withServer(async ({ app, get }) => {
+      app.taskStore.list = async () => { throw new Error('test-only task-store outage'); };
+      const view = await get('/api/desk/state');
+      assert.equal(view.status, 200);
+      assert.equal(view.body.taskProgress.available, false);
+      assert.equal(view.body.taskProgress.activeTasks, null);
+      assert.equal(view.body.taskProgress.completedSteps, null);
+      assert.match(view.body.taskProgress.reason, /test-only task-store outage/);
+      assert.equal(view.body.working, null);
+      assert.match(view.body.workingUnavailable, /test-only task-store outage/);
     });
   });
 
@@ -423,29 +462,33 @@ describe('DESK-1 - the layout geometry is structural, not flow-dependent', () =>
   // hold, so a regression that would break it (a return to `margin: 0 auto` in normal flow, or removing the
   // fixed centre layer) is caught by `npm test` rather than only by the browser job.
   it('centres the Core in a fixed viewport layer, not in document flow', () => {
-    const stage = DESK_CSS.match(/\.stage\s*\{[^}]*\}/);
-    assert.ok(stage, 'no .stage rule: the Core is back in normal flow');
-    assert.match(stage[0], /position:\s*fixed/, '.stage must be fixed, or the dock can reflow the Core');
-    assert.match(stage[0], /inset:\s*0/, '.stage must cover the viewport');
-    assert.match(stage[0], /place-items:\s*center/, '.stage must centre its child');
+    const stageRules = [...DESK_CSS.matchAll(/\.stage\s*\{[^}]*\}/g)].map((match) => match[0]);
+    const stage = stageRules.find((rule) => /position:\s*fixed/.test(rule));
+    assert.ok(stage, 'no fixed .stage rule: the Core is back in normal flow');
+    assert.match(stage, /inset:\s*0/, '.stage must cover the viewport');
+    assert.match(stage, /place-items:\s*center/, 'the base .stage must centre its child');
 
-    const holder = DESK_CSS.match(/\.core-holder\s*\{[^}]*\}/);
-    assert.ok(holder, 'no .core-holder rule');
+    const holderRules = [...DESK_CSS.matchAll(/\.core-holder\s*\{[^}]*\}/g)].map((match) => match[0]);
+    const holder = holderRules.find((rule) => /height:\s*60\.5vh/.test(rule));
+    assert.ok(holder, 'no desktop .core-holder rule');
     // The regression this guards: the first version had `margin: 0 auto` and no vertical rule at all.
-    assert.equal(/margin:\s*0 auto/.test(holder[0]), false,
+    assert.equal(/margin:\s*0 auto/.test(holder), false,
       '.core-holder is centred by its parent layer; a flow margin means it is not');
   });
 
   it('expresses the Core at 60-62% of viewport height and anchors the bar off the bottom', () => {
-    const holder = DESK_CSS.match(/\.core-holder\s*\{[^}]*\}/)[0];
+    const holder = [...DESK_CSS.matchAll(/\.core-holder\s*\{[^}]*\}/g)]
+      .map((match) => match[0]).find((rule) => /height:\s*60\.5vh/.test(rule));
+    assert.ok(holder, 'the desktop Core is missing its 60.5vh geometry');
     const height = holder.match(/height:\s*([\d.]+)vh/);
     assert.ok(height, 'the Core height is not expressed in vh');
     const vh = Number(height[1]);
     assert.ok(vh >= 60 && vh <= 62, `Core height ${vh}vh is outside the brief's 60-62%`);
     assert.match(holder, /width:\s*([\d.]+)vh/, 'the Core is not square in viewport units');
 
-    const bar = DESK_CSS.match(/\.commandline\s*\{[^}]*\}/)[0];
-    assert.match(bar, /position:\s*fixed/, 'the command bar must not depend on the flow that precedes it');
+    const bars = [...DESK_CSS.matchAll(/\.commandline\s*\{[^}]*\}/g)].map((match) => match[0]);
+    const bar = bars.find((rule) => /position:\s*fixed/.test(rule));
+    assert.ok(bar, 'the command bar must not depend on the flow that precedes it');
     assert.match(bar, /bottom:/, 'the command bar has no bottom anchor');
   });
 
@@ -461,18 +504,23 @@ describe('DESK-1 - the layout geometry is structural, not flow-dependent', () =>
     // And the failure branch uses the watchdog's own word, so one condition has one name.
     const failurePaints = DESK_CLIENT.slice(guard, failureBranch);
     assert.match(failurePaints, /state: 'DEGRADED'/, 'the failure branch does not paint DEGRADED');
-    assert.equal(/UNAVAILABLE'/.test(DESK_CLIENT), false,
-      'a second word for the same condition is still present');
+    assert.equal(/core:\s*\{ state: 'UNAVAILABLE'/.test(DESK_CLIENT), false,
+      'the failed desk-state read paints a second state word over the watchdog');
   });
 
-  it('draws no time-driven sweep that could be read as progress', () => {
-    // The correction: a ring that rotated with elapsed time read as progress. The only rotation left must be
-    // gone, and nothing in the page or client may call the ring progress.
+  it('uses a real task-progress block arc and never a time-driven sweep', () => {
+    // Time remains decorative only; all progress blocks are painted from /api/desk/state taskProgress.
     assert.equal(/ctx\.rotate\(t\s*\*/.test(DESK_CLIENT), false,
       'the canvas still rotates with elapsed time, which reads as progress');
-    assert.equal(/id="[^\"]*progress[^\"]*"/i.test(DESK_PAGE), false,
-      'the page exposes no progress control or progress reading; the readiness note may name that parity gap');
-    assert.match(DESK_PAGE, /Parity gap:[^<]*measured task-progress block arc/);
+    assert.match(DESK_PAGE, /id="task-progress-arc"/);
+    assert.match(DESK_PAGE, /class="task-progress-block" data-block="0" data-on="false"/);
+    assert.match(DESK_PAGE, /id="task-progress-note"[^>]*data-state="unavailable"/);
+    assert.match(DESK_CLIENT, /function paintTaskProgress\(progress\)/);
+    assert.match(DESK_CLIENT, /task progress idle — no active tasks/);
+    assert.match(DESK_CLIENT, /task progress unavailable/);
+    assert.match(DESK_PAGE, /PROVISIONAL \/ NOT READY TO SHIP/);
+    assert.equal(DESK_PAGE.includes('Parity gap: /desk has no /scene-equivalent'), false,
+      'the resolved live rails/progress gaps remain listed as open');
   });
 });
 
@@ -885,11 +933,10 @@ describe('DESK-1 - the desk is provisional and separate', () => {
     assert.match(DESK_PAGE, /data-provisional="true"/);
     const source = await fsp.readFile(DESK_SOURCE, 'utf8');
     // The disclaimer and concrete blockers must be visible in the page, not only in a report.
-    assert.match(source, /NOT READY FOR CUTOVER/);
-    assert.match(source, /Owner visual acceptance and desktop, tablet, and mobile screenshot review are pending/);
-    assert.match(source, /Notepad input readback remains UNVERIFIED/);
-    assert.match(source, /no \/scene-equivalent live host\/workspace module rails or measured task-progress block arc/);
-    assert.match(source, /\/desk remains separate and non-default/);
-    assert.match(source, /Parity with \/scene has not been accepted by the owner/);
+    assert.match(source, /PROVISIONAL \/ NOT READY TO SHIP/);
+    assert.match(source, /Owner visual acceptance and screenshot review are pending/);
+    assert.match(source, /Notepad readback and visible toast delivery are UNVERIFIED/);
+    assert.match(source, /\/desk stays separate, non-default, and provisional until owner review/);
+    assert.equal(source.includes('no /scene-equivalent live host/workspace module rails'), false);
   });
 });

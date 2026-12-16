@@ -3370,16 +3370,48 @@ export function createUiServer({
       // task store cannot be read, `working` is null (unknown) rather than false or true.
       let working = null;
       let workingUnavailable = null;
+      let taskProgress = { available: false, activeTasks: null, completedSteps: null, totalSteps: null, reason: 'task store has not been read' };
       try {
         if (typeof app.taskStore?.list === 'function') {
-          const projected = projectOwnerTasks(await app.taskStore.list());
+          const taskRows = await app.taskStore.list();
+          if (!Array.isArray(taskRows)) throw new Error('task store returned a shape that is not a list');
+          const projected = projectOwnerTasks(taskRows);
           working = Number(projected?.counts?.runningTasks) > 0;
+          const active = taskRows.filter((task) => task && task.status === 'running');
+          if (active.length === 0) {
+            taskProgress = { available: true, activeTasks: 0, completedSteps: 0, totalSteps: 0, reason: 'idle: no active tasks' };
+          } else {
+            const shapeAvailable = active.every((task) => Array.isArray(task.steps) && task.steps.length > 0);
+            const counts = shapeAvailable ? active.map((task) => progressOf(task)) : [];
+            const completedSteps = counts.reduce((sum, item) => sum + item.completed, 0);
+            const totalSteps = counts.reduce((sum, item) => sum + item.total, 0);
+            taskProgress = shapeAvailable && totalSteps > 0 && completedSteps <= totalSteps
+              ? { available: true, activeTasks: active.length, completedSteps, totalSteps, reason: null }
+              : { available: false, activeTasks: active.length, completedSteps: null, totalSteps: null, reason: 'active task progress is unavailable or inconsistent' };
+          }
         } else {
           workingUnavailable = 'the task store is not configured';
+          taskProgress = { ...taskProgress, reason: workingUnavailable };
         }
       } catch (err) {
         workingUnavailable = `the task store could not be read: ${String(err?.message ?? err).slice(0, 160)}`;
+        taskProgress = { available: false, activeTasks: null, completedSteps: null, totalSteps: null, reason: workingUnavailable };
       }
+
+      // The host and workspace rails consume the SAME telemetry sampler as /scene: ResourceFabric, the
+      // slow process-inspector cache, and readWorkspaceGit. The timestamp identifies the server reading;
+      // unavailable fields stay unavailable rather than being converted to zero.
+      let telemetry;
+      try {
+        telemetry = await sampleTelemetry();
+      } catch (err) {
+        telemetry = {
+          resources: { available: false, reason: `resource telemetry unavailable: ${String(err?.message ?? err).slice(0, 160)}` },
+          processes: { available: false, reason: 'PROCESS_TELEMETRY_UNAVAILABLE' },
+          git: { available: false, reason: 'WORKSPACE_TELEMETRY_UNAVAILABLE' },
+        };
+      }
+      const railsAt = now().toISOString();
 
       // The reason names the surface that actually failed. Collapsing every degradation into one phrase would
       // make the caption true and useless at the same time.
@@ -3412,6 +3444,15 @@ export function createUiServer({
         pendingUnavailable: situationUnavailable,
         working: workingUnavailable === null ? working : null,
         workingUnavailable,
+        taskProgress,
+        rails: {
+          at: railsAt,
+          host: {
+            resources: telemetry.resources ?? { available: false, reason: 'RESOURCE_TELEMETRY_UNAVAILABLE' },
+            processes: telemetry.processes ?? { available: false, reason: 'PROCESS_TELEMETRY_UNAVAILABLE' },
+          },
+          workspace: telemetry.git ?? { available: false, reason: 'WORKSPACE_TELEMETRY_UNAVAILABLE' },
+        },
         attention: attention.items,
         attentionUnavailable: attention.unavailable,
         degradedSurfaces: attention.degradedSurfaces || [],

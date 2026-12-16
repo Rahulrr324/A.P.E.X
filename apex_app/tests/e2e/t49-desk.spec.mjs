@@ -21,8 +21,11 @@
 // suite skips LOUDLY - a skip must mean "no browser", never "the assertions were inconvenient".
 import { test, expect } from '@playwright/test';
 import { chromium } from 'playwright';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { startT44Ui } from './t44-fixtures.mjs';
 import { resolveBrowser, noBrowserDiagnostic } from '../../src/ui/browser-binary.js';
+import { VIEWPORTS as SCENE_VIEWPORTS } from './scene-walk.mjs';
 
 function playwrightChromiumPath() {
   try {
@@ -51,9 +54,12 @@ let browser = null;
 // running server, so a test that needs a real incident cannot borrow a fixture that has none - it must
 // ask for the right one at start. Tracking this is what makes the suite order-independent.
 let fixtureIncident = null;
+// The parity test opts into a real temporary repository; this is fixture configuration, not product data.
+let fixtureRepo = false;
 
 test.beforeAll(async () => {
   fixture = await startT44Ui({ withRepo: false });
+  fixtureRepo = false;
   baseUrl = fixture.base;
   if (resolution.executable) {
     browser = await chromium.launch({ executablePath: resolution.executable, headless: true });
@@ -65,34 +71,30 @@ test.afterAll(async () => {
   if (fixture) await fixture.stop();
 });
 
-async function openDesk(testInfo, { incident = false } = {}) {
+async function openDesk(testInfo, { incident = false, withRepo = false, viewport = VIEWPORT } = {}) {
   test.skip(!resolution.executable, noBrowserDiagnostic(resolution));
   // A test that needs a REAL critical incident gets its own fixture: the shared one has no resources
   // fabric, and a fabric cannot be added to a running server. `withIncident` states the machine's numbers
   // and the product derives `critical` through its own thresholds - no signal is faked.
   const requestIncident = incident === true;
-  // D1-STREAM deliberately stops the shared fixture to prove the staleness watchdog fires, and sets it to
-  // null so afterAll does not double-stop it. Every later test therefore starts its own. Doing that here
-  // rather than relying on file order keeps the suite order-independent, and it touches no assertion.
-  //
-  // THE INCIDENT FIXTURE IS NOT INTERCHANGEABLE WITH THE PLAIN ONE. A resources fabric cannot be attached to
-  // a server that is already running, so a test that needs a real incident cannot reuse a fixture that was
-  // started without one: it would silently observe a machine with no incident and wait for a status that
-  // never arrives. That is exactly how this test first failed in CI - it borrowed a plain fixture and timed
-  // out on the ENGAGED wait while the PRODUCT was correct. So the fixture's incident-ness must MATCH the
-  // request, and a mismatch retires the old fixture instead of quietly accepting it.
-  if (fixture !== null && fixtureIncident !== requestIncident) {
+  const requestRepo = withRepo === true;
+  // A fixture cannot gain a resources fabric or a git repository after it starts. Retire it whenever the
+  // next test needs a different real source configuration; this keeps both the live and unavailable cases
+  // order-independent and makes every synthetic artifact clearly test-only.
+  if (fixture !== null && (fixtureIncident !== requestIncident || fixtureRepo !== requestRepo)) {
     await fixture.stop();
     fixture = null;
     fixtureIncident = null;
+    fixtureRepo = null;
     baseUrl = null;
   }
   if (fixture === null) {
-    fixture = await startT44Ui({ withRepo: false, withIncident: requestIncident });
+    fixture = await startT44Ui({ withRepo: requestRepo, withIncident: requestIncident });
     baseUrl = fixture.base;
     fixtureIncident = requestIncident;
+    fixtureRepo = requestRepo;
   }
-  const context = await browser.newContext({ viewport: VIEWPORT });
+  const context = await browser.newContext({ viewport });
   testInfo.attach('browser', {
     body: JSON.stringify({ binary: resolution.browser?.label ?? null, path: resolution.executable }),
     contentType: 'application/json',
@@ -242,6 +244,113 @@ test('D1-GEOMETRY: the Core is centred in the viewport, and the dock does not mo
   }
 });
 
+test('D1-PARITY-LIVE: real host/workspace rails, explicit unavailable states, and measured /scene viewports', async ({}, testInfo) => {
+  test.skip(!resolution.executable, noBrowserDiagnostic(resolution));
+  // Exact /scene review viewports plus a conventional portrait tablet, so the route gets a true tablet pass too.
+  const viewports = [...SCENE_VIEWPORTS, { name: 'tablet', width: 768, height: 1024 }];
+  const artifactsDir = path.resolve(import.meta.dirname, '../../reports/screenshots/desk-parity');
+  await fs.mkdir(artifactsDir, { recursive: true });
+  const measurements = [];
+
+  for (const viewport of viewports) {
+    // `withRepo` builds a temporary, test-only git worktree. The readings themselves still pass through the
+    // product's ResourceFabric, process inspector, and readWorkspaceGit implementations; no fixture number is
+    // injected into the live route.
+    const { context, page } = await openDesk(testInfo, { withRepo: true, viewport });
+    try {
+      await expect(page.locator('#host-rail')).toHaveAttribute('data-state', 'available', { timeout: 20_000 });
+      await expect(page.locator('#workspace-rail')).toHaveAttribute('data-state', 'available', { timeout: 20_000 });
+      await expect(page.locator('#host-rail')).toContainText('CPU');
+      await expect(page.locator('#host-rail')).toContainText('Memory');
+      await expect(page.locator('#workspace-rail')).toContainText('Branch');
+      await expect(page.locator('#workspace-rail')).toContainText('Working tree');
+      await expect(page.locator('#workspace-rail')).toContainText('main');
+      await expect(page.locator('#workspace-rail')).toContainText('1 modified · 0 untracked');
+      await expect(page.locator('#task-progress-note')).toHaveAttribute('data-state', 'idle');
+      await expect(page.locator('#task-progress-note')).toContainText('task progress idle — no active tasks');
+      await expect(page.locator('.task-progress-block[data-on="true"]')).toHaveCount(0);
+
+      const layout = await page.evaluate(() => {
+        const rect = (selector) => {
+          const node = document.querySelector(selector);
+          if (!node) return null;
+          const box = node.getBoundingClientRect();
+          return { x: box.x, y: box.y, width: box.width, height: box.height, right: box.right, bottom: box.bottom };
+        };
+        const viewport = { width: window.innerWidth, height: window.innerHeight };
+        const host = rect('#host-rail');
+        const workspace = rect('#workspace-rail');
+        const core = rect('.core-holder');
+        const intersects = (a, b) => !!(a && b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
+        const withEdges = (box) => box && ({ ...box, left: box.x, top: box.y });
+        const root = document.documentElement;
+        return {
+          viewport,
+          document: {
+            scrollWidth: root.scrollWidth,
+            scrollHeight: root.scrollHeight,
+            horizontalOverflow: Math.max(0, root.scrollWidth - viewport.width),
+            verticalOverflow: Math.max(0, root.scrollHeight - viewport.height),
+          },
+          host,
+          workspace,
+          core,
+          railCoreOverlap: intersects(withEdges(host), withEdges(core)) || intersects(withEdges(workspace), withEdges(core)),
+          progressNote: rect('#task-progress-note'),
+        };
+      });
+      expect(layout.document.horizontalOverflow, viewport.name + ' horizontal overflow').toBe(0);
+      expect(layout.railCoreOverlap, viewport.name + ' rail/Core overlap').toBe(false);
+      expect(layout.core.x).toBeGreaterThanOrEqual(0);
+      expect(layout.core.right).toBeLessThanOrEqual(viewport.width + 1);
+      const liveShot = path.join(artifactsDir, 'desk-parity-' + viewport.name + '-' + viewport.width + 'x' + viewport.height + '.png');
+      await page.screenshot({ path: liveShot, animations: 'disabled' });
+
+      // TEST-ONLY fault injection: after capturing the real live reading, replace only this browser response
+      // with explicit source-outage records. No synthetic metrics or task progress are treated as product data.
+      await page.route('**/api/desk/state', async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        body.rails = {
+          at: body.at,
+          host: {
+            reason: 'TEST ONLY — injected host telemetry outage',
+            resources: { available: false, reason: 'TEST ONLY' },
+            processes: { available: false, reason: 'TEST ONLY' },
+          },
+          workspace: { available: false, reason: 'TEST ONLY — injected workspace sensor outage' },
+        };
+        body.taskProgress = { available: false, activeTasks: null, completedSteps: null, totalSteps: null, reason: 'TEST ONLY — injected task-store outage' };
+        await route.fulfill({ response, body: JSON.stringify(body) });
+      });
+      await page.reload({ waitUntil: 'load' });
+      await expect(page.locator('#host-rail')).toHaveAttribute('data-state', 'unavailable');
+      await expect(page.locator('#host-rail')).toContainText('TEST ONLY — injected host telemetry outage');
+      await expect(page.locator('#workspace-rail')).toHaveAttribute('data-state', 'unavailable');
+      await expect(page.locator('#workspace-rail')).toContainText('TEST ONLY — injected workspace sensor outage');
+      await expect(page.locator('#task-progress-note')).toHaveAttribute('data-state', 'unavailable');
+      await expect(page.locator('#task-progress-note')).toContainText('TEST ONLY — injected task-store outage');
+      await expect(page.locator('.task-progress-block[data-on="true"]')).toHaveCount(0);
+      const unavailableShot = path.join(artifactsDir, 'desk-parity-' + viewport.name + '-' + viewport.width + 'x' + viewport.height + '-unavailable.png');
+      await page.screenshot({ path: unavailableShot, animations: 'disabled' });
+      measurements.push({ ...layout, liveScreenshot: path.basename(liveShot), unavailableScreenshot: path.basename(unavailableShot) });
+    } finally {
+      await context.close();
+    }
+  }
+
+  const reportPath = path.join(artifactsDir, 'desk-parity-measurements.json');
+  const report = {
+    schema: 'apex.desk.parity-review/1',
+    status: 'REVIEW ARTIFACT — APPEARANCE UNVERIFIED UNTIL OWNER REVIEW',
+    source: '/desk served route; live readings from ResourceFabric, processInspector, readWorkspaceGit, and /api/desk/state taskProgress',
+    viewports: measurements,
+  };
+  await fs.writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
+  await testInfo.attach('desk-parity-measurements.json', { path: reportPath, contentType: 'application/json' });
+  console.log('DESK_PARITY_MEASUREMENTS ' + JSON.stringify(report));
+});
+
 test('D1-STREAM: the desk is driven by the live stream and marks itself stale when it stops', async ({}, testInfo) => {
   const { context, page } = await openDesk(testInfo);
   try {
@@ -259,6 +368,7 @@ test('D1-STREAM: the desk is driven by the live stream and marks itself stale wh
     await fixture.stop();
     fixture = null;
     fixtureIncident = null;
+    fixtureRepo = null;
     await page.waitForFunction(
       () => document.getElementById('stream-note')?.getAttribute('data-stale') === 'true',
       null,

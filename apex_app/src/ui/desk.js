@@ -171,6 +171,28 @@ export function caption({ latch = null, pending = 0, pendingUnknown = false, deg
   return 'Nothing needs you right now.';
 }
 
+export const DESK_PROGRESS_BLOCKS = 20;
+
+// Static geometry only; the browser marks blocks from the server's task-store progress reading.
+function deskProgressBlocksSvg() {
+  const blocks = [];
+  const radius = 42;
+  const gapDeg = 3;
+  const span = 360 / DESK_PROGRESS_BLOCKS - gapDeg;
+  for (let index = 0; index < DESK_PROGRESS_BLOCKS; index += 1) {
+    const start = -90 + (index * 360) / DESK_PROGRESS_BLOCKS;
+    const end = start + span;
+    const point = (degrees) => {
+      const radians = (degrees * Math.PI) / 180;
+      return [50 + Math.cos(radians) * radius, 50 + Math.sin(radians) * radius];
+    };
+    const [x1, y1] = point(start);
+    const [x2, y2] = point(end);
+    blocks.push(`<path class="task-progress-block" data-block="${index}" data-on="false" d="M${x1.toFixed(3)} ${y1.toFixed(3)} A${radius} ${radius} 0 0 1 ${x2.toFixed(3)} ${y2.toFixed(3)}"/>`);
+  }
+  return blocks.join('\n        ');
+}
+
 // The page itself. No inline script, no inline style, no on* handlers, and a single external stylesheet and
 // client - the same discipline as the deck and the scene, under the same CSP.
 export const DESK_PAGE = `<!doctype html>
@@ -204,13 +226,24 @@ export const DESK_PAGE = `<!doctype html>
   </header>
 
   <aside class="readiness-note" aria-labelledby="readiness-title">
-    <strong id="readiness-title">NOT READY FOR CUTOVER</strong>
+    <strong id="readiness-title">PROVISIONAL / NOT READY TO SHIP · NOT READY FOR CUTOVER</strong>
     <ul>
-      <li>Owner visual acceptance and desktop, tablet, and mobile screenshot review are pending.</li>
-      <li>Notepad input readback remains UNVERIFIED.</li>
-      <li>Parity gap: /desk has no /scene-equivalent live host/workspace module rails or measured task-progress block arc.</li>
-      <li>Parity with /scene has not been accepted by the owner; /desk remains separate and non-default.</li>
+      <li>Live host/workspace rails and task progress now read the same sources as /scene; idle and unavailable states are explicit.</li>
+      <li>Owner visual acceptance and screenshot review are pending; any measurements are review evidence, not acceptance.</li>
+      <li>Notepad readback and visible toast delivery are UNVERIFIED. Guarded typing remains disabled pending ECP owner approval.</li>
+      <li>/desk stays separate, non-default, and provisional until owner review.</li>
     </ul>
+  </aside>
+
+  <aside class="telemetry-rails" aria-label="Live host and workspace readings">
+    <section class="desk-rail" id="host-rail" data-state="unavailable" data-source-endpoint="/api/events telemetry: ResourceFabric + process inspector" data-evidence-tier="measured" aria-labelledby="host-rail-title">
+      <header class="desk-rail-head"><h2 id="host-rail-title">HOST</h2><span class="rail-stamp" id="host-stamp">reading</span></header>
+      <ul class="desk-rail-rows" id="host-rows"><li class="rail-empty">Host readings unavailable — waiting for telemetry.</li></ul>
+    </section>
+    <section class="desk-rail" id="workspace-rail" data-state="unavailable" data-source-endpoint="/api/events telemetry.git: readWorkspaceGit" data-evidence-tier="measured" aria-labelledby="workspace-rail-title">
+      <header class="desk-rail-head"><h2 id="workspace-rail-title">WORKSPACE</h2><span class="rail-stamp" id="workspace-stamp">reading</span></header>
+      <ul class="desk-rail-rows" id="workspace-rows"><li class="rail-empty">Workspace reading unavailable — waiting for telemetry.</li></ul>
+    </section>
   </aside>
 
   <!-- THE CENTRE LAYER. The Core is centred in the VIEWPORT by this fixed layer, so its centre is a
@@ -222,10 +255,14 @@ export const DESK_PAGE = `<!doctype html>
   <div class="stage" id="stage">
     <div class="core-holder">
       <canvas id="core-canvas" width="900" height="900" aria-hidden="true"></canvas>
+      <svg class="task-progress-arc" id="task-progress-arc" viewBox="0 0 100 100" aria-hidden="true">
+        ${deskProgressBlocksSvg()}
+      </svg>
       <div class="core-state">
         <div class="core-state-word" id="core-word">INITIALIZING</div>
         <div class="core-state-sub" id="core-sub">reading the engine</div>
       </div>
+      <p class="task-progress-note" id="task-progress-note" data-state="unavailable" role="status" aria-live="polite">task progress unavailable — waiting for the task-store reading</p>
     </div>
   </div>
 
@@ -407,16 +444,65 @@ html, body {
   color: var(--text-faint); border: 1px solid rgba(127,163,199,0.22); border-radius: var(--radius); padding: 1px 5px;
 }
 .readiness-note {
-  position: fixed; left: 2vw; top: 9vh; z-index: 4; width: min(230px, 28vw);
-  padding: 0.8vh 0.7vw; color: var(--text-dim); background: rgba(5,8,15,0.88);
-  border: 1px solid rgba(127,163,199,0.24); border-radius: var(--radius);
-  font-size: clamp(7px, 0.82vh, 9px); line-height: 1.45;
+  position: fixed; left: 50%; transform: translateX(-50%); top: 7vh; z-index: 4; width: min(620px, 50vw);
+  padding: 0.8vh 0.9vw; color: var(--text); background: rgba(5,8,15,0.94);
+  border: 1px solid rgba(127,163,199,0.36); border-left: 2px solid var(--warn); border-radius: var(--radius);
+  font-size: clamp(8px, 0.92vh, 10px); line-height: 1.45;
 }
 .readiness-note strong { color: var(--warn); letter-spacing: 0.12em; }
 .readiness-note ul { margin: 0.5vh 0 0; padding-left: 1.2em; }
 .readiness-note li + li { margin-top: 0.25vh; }
+
+.telemetry-rails {
+  position: fixed; top: 21vh; left: 2vw; right: 2vw; z-index: 3;
+  display: grid; grid-template-columns: minmax(200px, 18vw) minmax(200px, 18vw);
+  justify-content: space-between; align-items: start; gap: 1vw; pointer-events: none;
+}
+.desk-rail {
+  min-width: 0; padding: 0.8vh 0.75vw 0.65vh;
+  border: 1px solid rgba(var(--accent-rgb), 0.34); border-top: 2px solid rgba(var(--accent-rgb), 0.82);
+  border-radius: var(--radius); background: rgba(5,8,15,0.94); color: var(--text);
+  box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.07), inset 0 0 18px rgba(var(--accent-rgb), 0.025);
+}
+.desk-rail[data-state="unavailable"] { border-top-color: rgba(var(--warn-rgb), 0.85); }
+.desk-rail-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 0.55vh; }
+.desk-rail-head h2 { margin: 0; color: var(--accent); font-size: clamp(9px, 1.1vh, 12px); letter-spacing: 0.2em; }
+.rail-stamp { color: var(--text-dim); font: 8px/1.3 var(--mono); text-align: right; }
+.desk-rail-rows { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; }
+.desk-rail-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 2px 0; border-bottom: 1px solid rgba(127,163,199,0.14); font-size: clamp(8px, 0.95vh, 11px); line-height: 1.35; }
+.desk-rail-row:last-child { border-bottom: 0; }
+.rail-label { color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.07em; }
+.rail-value { color: var(--text-hi); text-align: right; font-family: var(--mono); overflow-wrap: anywhere; }
+.desk-rail[data-state="unavailable"] .rail-value, .rail-empty { color: var(--warn); }
+.rail-empty { margin: 0; font-size: 9px; line-height: 1.4; }
+@media (max-width: 1100px) {
+  .telemetry-rails { top: 20vh; left: 1.5vw; right: 1.5vw; grid-template-columns: minmax(190px, 22vw) minmax(190px, 22vw); }
+  .readiness-note { width: min(620px, 60vw); }
+}
+@media (max-width: 900px) {
+  .readiness-note { position: relative; left: auto; top: auto; transform: none; width: auto; margin: 56px 12px 0; padding: 8px 10px; font-size: 10px; }
+  .telemetry-rails { position: relative; top: auto; left: auto; right: auto; margin: 10px 8px 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+  .desk-rail { padding: 7px 7px 5px; }
+  .desk-rail-head { display: block; margin-bottom: 3px; }
+  .desk-rail-head h2 { font-size: 9px; }
+  .rail-stamp { display: block; text-align: left; font-size: 7px; }
+  .desk-rail-row { display: block; font-size: 8px; line-height: 1.25; }
+  .rail-label, .rail-value { display: block; text-align: left; }
+  .rail-value { overflow-wrap: anywhere; }
+  .stage { place-items: start center; padding-top: 43vh; }
+  .core-holder { height: 35vh; width: 35vh; max-width: 78vw; max-height: 78vw; }
+  .core-state-word { font-size: 11px; }
+  .core-state-sub { font-size: 8px; }
+  .task-progress-note { font-size: 8px; max-width: calc(100vw - 24px); }
+  .attention { position: relative; top: auto; right: auto; transform: none; width: auto; margin: 12px; }
+  .caption { width: calc(100vw - 32px); bottom: calc(2vh + 30px + 2vh); }
+  .commandline { width: calc(100vw - 24px); padding: 0 10px; }
+  .command-hint { font-size: 7px; letter-spacing: 0.06em; }
+  .dock { width: min(88vw, 420px); min-width: 0; }
+}
 @media (max-width: 720px) {
-  .readiness-note { left: 12px; top: 56px; width: min(210px, calc(100vw - 24px)); }
+  .stage { padding-top: 42vh; }
+  .core-holder { height: 32vh; width: 32vh; max-width: 78vw; max-height: 78vw; }
 }
 
 /* ------------------------------------------------------------------ Core */
@@ -439,6 +525,16 @@ html, body {
   display: flex; align-items: center; justify-content: center;
 }
 #core-canvas { display: block; width: 100%; height: 100%; }
+.task-progress-arc { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.task-progress-block { fill: none; stroke: var(--accent); stroke-width: 1.15; stroke-linecap: butt; opacity: 0.16; }
+.task-progress-block[data-on="true"] { opacity: 0.96; filter: drop-shadow(0 0 1.5px rgba(var(--accent-rgb), 0.75)); }
+.task-progress-note {
+  position: absolute; top: calc(100% + 7px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw;
+  margin: 0; padding: 3px 7px; border-left: 2px solid rgba(var(--accent-rgb), 0.55); border-radius: var(--radius);
+  background: rgba(5,8,15,0.88); color: var(--text); text-align: center; font: 9px/1.4 var(--mono); letter-spacing: 0.04em;
+}
+.task-progress-note[data-state="idle"] { color: var(--text-dim); border-left-color: rgba(127,163,199,0.65); }
+.task-progress-note[data-state="unavailable"] { color: var(--warn); border-left-color: var(--warn); }
 .core-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; }
 .core-state-word { font-size: clamp(9px, 1.05vh, 14px); letter-spacing: 0.34em; text-indent: 0.34em; text-transform: uppercase; color: var(--accent-warm); }
 .core-state-sub { margin-top: 0.4vh; font-size: clamp(7px, 0.8vh, 10px); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-faint); max-width: 70%; }
@@ -663,9 +759,8 @@ export const DESK_CLIENT = `'use strict';
     // caption calls it progress. The only motion left is the tick field's slow drift, which no reader would
     // mistake for a quantity.
     //
-    // There is no progress AR C from real data because this build has no authoritative progress value to
-    // bind one to: projectOwnerTasks reports task counts and step statuses, not a fraction complete. Rather
-    // than synthesise a percentage from those, the arc is absent. See the report's NOT DELIVERED list.
+    // The separate segmented arc below is populated only from actual task-store completed/total step counts;
+    // this central decorative ring remains static and is never presented as progress.
     ctx.beginPath();
     ctx.arc(0, 0, R * 0.72, 0, Math.PI * 2);
     ctx.setLineDash([R * 0.006, R * 0.02]);
@@ -940,6 +1035,143 @@ export const DESK_CLIENT = `'use strict';
     }
   }
 
+  function displayBytes(value) {
+    if (!Number.isFinite(value) || value < 0) return null;
+    if (value >= 1024 * 1024 * 1024) return (value / (1024 * 1024 * 1024)).toFixed(1) + ' GiB';
+    if (value >= 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + ' MiB';
+    return Math.round(value / 1024) + ' KiB';
+  }
+
+  function appendRailRow(list, label, value) {
+    var row = document.createElement('li');
+    row.className = 'desk-rail-row';
+    var key = document.createElement('span');
+    key.className = 'rail-label';
+    key.textContent = label;
+    var reading = document.createElement('span');
+    reading.className = 'rail-value';
+    reading.textContent = value;
+    row.appendChild(key);
+    row.appendChild(reading);
+    list.appendChild(row);
+  }
+
+  function paintRail(sectionId, rowsId, stampId, rows, reason, at) {
+    var section = el(sectionId);
+    var list = el(rowsId);
+    var stamp = el(stampId);
+    if (!section || !list) return;
+    var hasRows = Array.isArray(rows) && rows.length > 0;
+    section.setAttribute('data-state', hasRows ? 'available' : 'unavailable');
+    if (at) section.setAttribute('data-updated-at', at);
+    else section.removeAttribute('data-updated-at');
+    if (stamp) stamp.textContent = hasRows ? 'MEASURED · ' + (at || 'read just now') : 'UNAVAILABLE';
+    list.textContent = '';
+    if (!hasRows) {
+      var empty = document.createElement('li');
+      empty.className = 'rail-empty';
+      empty.textContent = reason ? 'Reading unavailable — ' + reason : 'Reading unavailable — source returned no values.';
+      list.appendChild(empty);
+      return;
+    }
+    for (var i = 0; i < rows.length; i += 1) appendRailRow(list, rows[i].label, rows[i].value);
+  }
+
+  function paintTelemetryRails(rails) {
+    var source = rails && typeof rails === 'object' ? rails : null;
+    var host = source && source.host && typeof source.host === 'object' ? source.host : null;
+    var resources = host && host.resources && typeof host.resources === 'object' ? host.resources : null;
+    var processRead = host && host.processes && typeof host.processes === 'object' ? host.processes : null;
+    var rows = [];
+    var cpu = resources && resources.cpu;
+    if (cpu && cpu.available === true) {
+      var cpuCount = Number.isSafeInteger(cpu.logicalCount) ? String(cpu.logicalCount) + ' logical' : 'count unavailable';
+      var load = Number.isFinite(cpu.loadPerCpu1m) ? cpu.loadPerCpu1m.toFixed(2) : 'unavailable';
+      rows.push({ label: 'CPU', value: cpuCount + ' · load/core ' + load });
+    }
+    var memory = resources && resources.memory;
+    if (memory && memory.available === true && Number.isFinite(memory.totalBytes) && memory.totalBytes > 0
+      && Number.isFinite(memory.freeBytes) && memory.freeBytes >= 0) {
+      var used = Math.max(0, memory.totalBytes - memory.freeBytes);
+      rows.push({ label: 'Memory', value: Math.round((used / memory.totalBytes) * 100) + '% used · ' + displayBytes(used) });
+    }
+    var storage = resources && Array.isArray(resources.storage) ? resources.storage : [];
+    var volume = storage.find(function (entry) {
+      return entry && entry.reported === true && Number.isFinite(entry.totalBytes) && entry.totalBytes > 0
+        && Number.isFinite(entry.availableBytes) && entry.availableBytes >= 0;
+    });
+    if (volume) {
+      var diskUsed = Math.max(0, volume.totalBytes - volume.availableBytes);
+      rows.push({ label: 'Storage', value: Math.round((diskUsed / volume.totalBytes) * 100) + '% used · ' + displayBytes(volume.availableBytes) + ' free' });
+    }
+    var network = resources && resources.network;
+    if (network) {
+      if (network.available === true && network.rateAvailable === true
+        && Number.isFinite(network.rxPerSecond) && Number.isFinite(network.txPerSecond)) {
+        rows.push({ label: 'Network', value: 'RX ' + (network.rxPerSecond / 1024).toFixed(1) + ' · TX ' + (network.txPerSecond / 1024).toFixed(1) + ' KiB/s' });
+      } else if (network.available === true) {
+        rows.push({ label: 'Network', value: 'sampling · second reading pending' });
+      } else {
+        rows.push({ label: 'Network', value: 'unavailable · ' + String(network.reason || 'source unreadable') });
+      }
+    }
+    var battery = resources && resources.battery;
+    if (battery && battery.available === true && Number.isFinite(battery.capacity)) {
+      rows.push({ label: 'Battery', value: battery.capacity + '% · ' + (battery.charging ? 'charging' : 'discharging') });
+    } else if (battery && battery.reason && battery.reason !== 'NO_BATTERY') {
+      rows.push({ label: 'Battery', value: 'unavailable · ' + String(battery.reason) });
+    }
+    var top = processRead && processRead.available === true && Array.isArray(processRead.top) ? processRead.top : [];
+    if (top.length > 0) {
+      var names = top.slice(0, 2).map(function (item) {
+        return String(item && (item.name || item.command || item.pid) || 'process');
+      });
+      rows.push({ label: 'Processes', value: names.join(' · ') + (top.length > 2 ? ' · +' + (top.length - 2) : '') });
+    }
+    var hostReason = host && (host.reason || resources && resources.unavailable || processRead && processRead.reason);
+    paintRail('host-rail', 'host-rows', 'host-stamp', rows, hostReason, resources && resources.at || source && source.at);
+
+    var workspace = source && source.workspace && typeof source.workspace === 'object' ? source.workspace : null;
+    var workspaceRows = [];
+    if (workspace && workspace.available === true) {
+      if (typeof workspace.branch === 'string' && workspace.branch) workspaceRows.push({ label: 'Branch', value: workspace.branch });
+      if (typeof workspace.head === 'string' && workspace.head) workspaceRows.push({ label: 'HEAD', value: workspace.head });
+      if (Number.isSafeInteger(workspace.dirtyFiles) && Number.isSafeInteger(workspace.untrackedFiles)) {
+        workspaceRows.push({ label: 'Working tree', value: workspace.dirtyFiles + ' modified · ' + workspace.untrackedFiles + ' untracked' });
+      }
+    }
+    paintRail('workspace-rail', 'workspace-rows', 'workspace-stamp', workspaceRows,
+      workspace && (workspace.reason || (workspace.available === true ? 'workspace fields are incomplete' : 'workspace sensor unavailable')),
+      workspace && (workspace.readAt || source && source.at));
+  }
+
+  function paintTaskProgress(progress) {
+    var reading = progress && typeof progress === 'object' ? progress : null;
+    var note = el('task-progress-note');
+    var blocks = document.querySelectorAll('.task-progress-block');
+    var state = 'unavailable';
+    var filled = 0;
+    var text = 'task progress unavailable — task-store reading unavailable';
+    if (reading && reading.available === true && reading.activeTasks === 0) {
+      state = 'idle';
+      text = 'task progress idle — no active tasks';
+    } else if (reading && reading.available === true && Number.isSafeInteger(reading.activeTasks) && reading.activeTasks > 0
+      && Number.isSafeInteger(reading.completedSteps) && Number.isSafeInteger(reading.totalSteps)
+      && reading.totalSteps > 0 && reading.completedSteps >= 0 && reading.completedSteps <= reading.totalSteps) {
+      state = 'available';
+      filled = Math.round((reading.completedSteps / reading.totalSteps) * ${DESK_PROGRESS_BLOCKS});
+      text = 'task progress ' + reading.completedSteps + '/' + reading.totalSteps + ' completed steps · ' + filled + '/' + ${DESK_PROGRESS_BLOCKS} + ' blocks';
+    } else if (reading && typeof reading.reason === 'string' && reading.reason) {
+      text = 'task progress unavailable — ' + reading.reason;
+    }
+    if (note) {
+      note.setAttribute('data-state', state);
+      note.textContent = text;
+    }
+    desk.setAttribute('data-progress', state);
+    for (var i = 0; i < blocks.length; i += 1) blocks[i].setAttribute('data-on', state === 'available' && i < filled ? 'true' : 'false');
+  }
+
   // ------------------------------------------------------- live refresh
   // THE SAME STREAM THE SCENE USES. This is not a second transport: /api/events is the server's own SSE
   // stream, with a heartbeat every EVENT_HEARTBEAT_MS (500 ms) and state-changed frames on every owner-visible
@@ -1053,10 +1285,14 @@ export const DESK_CLIENT = `'use strict';
         paintState({ lock: { state: 'unknown', label: 'Latch unavailable' },
           core: { state: 'DEGRADED', word: 'DEGRADED', reason: 'the desk state could not be read' },
           caption: 'The engine is not answering, so nothing here should be trusted as current.' });
+        paintTelemetryRails(null);
+        paintTaskProgress(null);
         return;
       }
       paintState(result.body);
       paintAttention(result.body.attention);
+      paintTelemetryRails(result.body.rails);
+      paintTaskProgress(result.body.taskProgress);
     });
   }
 
