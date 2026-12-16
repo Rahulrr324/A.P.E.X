@@ -325,18 +325,6 @@ test('D1-PARITY-LIVE: real host/workspace rails, explicit unavailable states, an
           },
         };
       });
-      expect(layout.document.horizontalOverflow, viewport.name + ' horizontal overflow').toBe(0);
-      expect(layout.document.verticalOverflow, viewport.name + ' vertical overflow').toBe(0);
-      for (const [pair, overlap] of Object.entries(layout.overlaps)) {
-        expect(overlap, viewport.name + ' overlap: ' + pair + ' boxes=' + JSON.stringify(layout.boxes)).toBe(false);
-      }
-      expect(layout.centerTextGlyphClearance.wordInsideCore, viewport.name + ' center text bounds').toBe(true);
-      expect(layout.centerTextGlyphClearance.opaqueKnockoutPlate, viewport.name + ' center text/glyph knockout').toBe(true);
-      expect(layout.boxes.core.x).toBeGreaterThanOrEqual(0);
-      expect(layout.boxes.core.right).toBeLessThanOrEqual(viewport.width + 1);
-      if (viewport.width === 1600 && viewport.height === 900) {
-        expect(layout.centerTextGlyphClearance.opaqueKnockoutPlate, '1600x900 center text must be isolated from the Core glyph').toBe(true);
-      }
       const liveShot = path.join(artifactsDir, 'desk-parity-' + viewport.name + '-' + viewport.width + 'x' + viewport.height + '.png');
       await page.screenshot({ path: liveShot, animations: 'disabled' });
 
@@ -367,7 +355,7 @@ test('D1-PARITY-LIVE: real host/workspace rails, explicit unavailable states, an
       await expect(page.locator('.task-progress-block[data-on="true"]')).toHaveCount(0);
       const unavailableShot = path.join(artifactsDir, 'desk-parity-' + viewport.name + '-' + viewport.width + 'x' + viewport.height + '-unavailable.png');
       await page.screenshot({ path: unavailableShot, animations: 'disabled' });
-      measurements.push({ ...layout, liveScreenshot: path.basename(liveShot), unavailableScreenshot: path.basename(unavailableShot) });
+      measurements.push({ ...layout, name: viewport.name, liveScreenshot: path.basename(liveShot), unavailableScreenshot: path.basename(unavailableShot) });
     } finally {
       await context.close();
     }
@@ -383,6 +371,24 @@ test('D1-PARITY-LIVE: real host/workspace rails, explicit unavailable states, an
   await fs.writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
   await testInfo.attach('desk-parity-measurements.json', { path: reportPath, contentType: 'application/json' });
   console.log('DESK_PARITY_MEASUREMENTS ' + JSON.stringify(report));
+
+  // Finish gathering all four viewport readings before evaluating the gates, so one bad viewport does not
+  // erase the measurements for the remaining targets from the report/annotation.
+  for (const layout of measurements) {
+    const label = `${layout.name} ${layout.viewport.width}x${layout.viewport.height}`;
+    expect(layout.document.horizontalOverflow, label + ' horizontal overflow').toBe(0);
+    expect(layout.document.verticalOverflow, label + ' vertical overflow').toBe(0);
+    for (const [pair, overlap] of Object.entries(layout.overlaps)) {
+      expect(overlap, label + ' overlap: ' + pair + ' boxes=' + JSON.stringify(layout.boxes)).toBe(false);
+    }
+    expect(layout.centerTextGlyphClearance.wordInsideCore, label + ' center text bounds').toBe(true);
+    expect(layout.centerTextGlyphClearance.opaqueKnockoutPlate, label + ' center text/glyph knockout').toBe(true);
+    expect(layout.boxes.core.x, label + ' Core left edge').toBeGreaterThanOrEqual(0);
+    expect(layout.boxes.core.right, label + ' Core right edge').toBeLessThanOrEqual(layout.viewport.width + 1);
+    if (layout.viewport.width === 1600 && layout.viewport.height === 900) {
+      expect(layout.centerTextGlyphClearance.opaqueKnockoutPlate, '1600x900 center text must be isolated from the Core glyph').toBe(true);
+    }
+  }
 });
 
 test('D1-STREAM: the desk is driven by the live stream and marks itself stale when it stops', async ({}, testInfo) => {

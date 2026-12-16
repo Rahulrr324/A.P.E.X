@@ -643,6 +643,17 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }
+
+/* Keep these geometry overrides after the base Core rules above; earlier media blocks precede the Core
+   definitions and would otherwise lose the cascade for .core-holder's dimensions. */
+@media (max-width: 900px) {
+  .core-holder { height: 26vh; width: 26vh; max-width: 78vw; max-height: 78vw; transform: translateY(12vh); }
+  .core-state-word { font-size: 11px; }
+  .core-state-sub { font-size: 8px; }
+}
+@media (max-width: 720px) {
+  .core-holder { height: 22vh; width: 22vh; max-width: 70vw; max-height: 70vw; transform: translateY(10vh); }
+}
 `;
 
 // The browser client. Vanilla, no dependencies, and written to survive a strict CSP:

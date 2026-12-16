@@ -919,9 +919,12 @@ text plate property. No Chromium-family executable or required runtime libraries
 therefore none of those new measurements/assertions has run here. The prior CI run `49760255420` predates this working change; its browser success and seven passing T-49 cases do
 not validate the responsive correction. The fresh validation run `49780398403` executed the updated T-49 test
 and exposed a real tablet `railsCore` overlap at 768×1024 (T-49: 6 passed, 1 failed; overall browser verification:
-82 passed, 1 failed). The failure occurred before the test emitted its consolidated measurement JSON, so no exact
-box values are available from that run. A follow-up 4vh downward Core adjustment and richer failure diagnostics
-are now in the working tree for the next validation. The prior artifact download failure remains an EOF after
+82 passed, 1 failed). The next run, `49782800507`, showed why the first follow-up missed: the responsive Core
+rules appeared earlier in the stylesheet than the base `.core-holder` rule, so the base 60.5vh dimensions won.
+Its tablet measurement was `rails bottom=435.328px`, `Core x=74.234px, y=325.114px, 619.516×619.516px`; the
+vertical overlap was 110.214px. The current working change moves the Core dimension overrides after the base CSS
+and makes the browser test collect all four viewports before asserting, so failures do not suppress later
+measurements. This correction is not yet validated. The prior artifact download failure remains an EOF after
 redirect to blob storage; that path was not retried. The 1600×900 text/glyph appearance is **UNVERIFIED** pending
 actual rendered screenshot/pixel inspection.
 
