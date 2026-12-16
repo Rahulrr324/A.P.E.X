@@ -154,6 +154,9 @@ function isImmutableGovernance(capabilityId) {
 // read in the system, which would leave a Standing Order able to do nothing at all. So the rule is
 // stated as a set of two declarations rather than one, and the test file asserts both.
 const DELEGABLE_REVERSIBILITY = Object.freeze(['reversible', 'read_only']);
+export const STANDING_ORDER_FORBIDDEN_CAPABILITIES = Object.freeze([
+  'input.arm', 'input.type', 'input.kill',
+]);
 
 // Why a capability may not be delegated, or an empty list when it may. Every reason names the rule it
 // broke, because "forbidden" without a reason is indistinguishable from a bug.
@@ -164,6 +167,9 @@ export function standingOrderForbiddenReasons(definition) {
   const reasons = [];
   const name = definition.name ?? 'the capability';
   const reversible = DELEGABLE_REVERSIBILITY.includes(definition.reversibility);
+  if (STANDING_ORDER_FORBIDDEN_CAPABILITIES.includes(name)) {
+    reasons.push(`${name} is guarded input and requires direct owner confirmation for each use; it may never be carried by a Standing Order`);
+  }
   // The blast radius rule. A read that declares `none` has a smaller radius than local_state, so it is
   // inside the boundary rather than outside it; a read that declares `local_state` is equally fine. What
   // is outside is anything that touches the owner's files, the safety latch, or a session.

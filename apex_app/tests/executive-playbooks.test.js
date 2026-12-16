@@ -26,7 +26,8 @@ import { makeTempDataDir, cleanup } from './helpers.js';
 import { createApp } from '../src/app.js';
 import { createUiServer } from '../src/ui/server.js';
 import {
-  PLAYBOOK_IDS, PLAYBOOK_CODES, ExecutivePlaybooks, PLAYBOOK_TEMPLATES, playbookStepRefusalReasons,
+  PLAYBOOK_IDS, PLAYBOOK_CODES, ExecutivePlaybooks, PLAYBOOK_TEMPLATES, PLAYBOOK_FORBIDDEN_CAPABILITIES,
+  playbookStepRefusalReasons,
 } from '../src/executive/playbooks.js';
 
 const dirs = [];
@@ -120,6 +121,18 @@ describe('T-45 Package 1: the playbook catalog', () => {
       assert.deepEqual(joins[0].dependsOn, roots.map((step) => step.stepId),
         `${template.playbookId}'s fan-in must wait on both roots`);
       assert.deepEqual(template.steps.map((step) => step.capabilityId), shapes[template.playbookId]);
+    }
+  });
+
+  test('guarded-input writes are explicitly forbidden as Playbook steps', () => {
+    const app = appWith({ root: null });
+    assert.deepEqual([...PLAYBOOK_FORBIDDEN_CAPABILITIES].sort(), ['input.arm', 'input.kill', 'input.type']);
+    for (const name of PLAYBOOK_FORBIDDEN_CAPABILITIES) {
+      const definition = app.registry.get(name);
+      assert.ok(definition, `${name} remains registered`);
+      const reasons = playbookStepRefusalReasons(definition);
+      assert.ok(reasons.some((reason) => /guarded input.*direct owner confirmation.*never be a Playbook step/i.test(reason)),
+        `${name} has an explicit direct-confirmation Playbook ban`);
     }
   });
 

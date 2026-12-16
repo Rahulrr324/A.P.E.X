@@ -942,11 +942,12 @@ retried; the metrics here came from GitHub check annotations, not screenshots.
 
 ### Full test suite and CI
 
-The most recent completed local `npm test` invocation (4,944 total) reported **4,941 passed, 1 failed, 2 skipped**.
-Its sole failure was the unchanged `T-38 metadata: every write declares a blast radius that is not none`
-assertion: **expected 100 writes, actual 103**. I reran `node --test tests/t38-values-metadata.test.js` in
-isolation: 17 passed, 1 failed, at `tests/t38-values-metadata.test.js:109` (assertion at line 130). The same T-38
-assertion is the sole full-suite failure recorded in latest CI run `49788129364`.
+Before the owner classification decision, local `npm test` (4,944 total) reported **4,941 passed, 1 failed, 2 skipped**.
+Its sole failure was `T-38 metadata: every write declares a blast radius that is not none`: expected 100, actual 103;
+the isolated file confirmed 17 passed and that assertion failed at `tests/t38-values-metadata.test.js:130`. The owner
+then chose to retain and classify the three writes. After that change, full local `npm test` completed **4,945 total:
+4,943 passed, 0 failed, 2 skipped (exit 0)**. CI run `49788129364` predates the classification change and still
+records the pre-fix T-38 failure; CI for the current code change is pending.
 
 | CI run | Overall conclusion | Browser / relevant result |
 |---|---|---|
@@ -968,9 +969,12 @@ reachability; no absence is claimed outside this repository tree.
 
 ### Open items and boundaries
 
-- **T-38 OPEN:** owner must choose whether to (1) classify `input.arm`, `input.type`, and `input.kill` as ECP
-  actions and ledger them, or (2) stop registering refusal-only actions as writes. Neither choice was applied.
-  `tests/t38-values-metadata.test.js` and T-38/T-39/T-41 E2E specs were not edited.
+- **T-38 classification decision applied:** retain `input.arm`, `input.type`, and `input.kill` as owner-only,
+  unplannable ECP writes, each `reversible` / `local_state`, L2 Confirm per use with max autonomy 2. Each is
+  explicitly forbidden for model origin, Standing Orders and Playbooks. The T-38 test now pins the exact 103
+  write-action names and each guarded-input classification. Four focused suites passed 67/67; full `npm test`
+  passed 4,943, failed 0, skipped 2 (4,945 total). CI for this code change is pending. T-38/T-39/T-41 E2E
+  specs and fixtures remain untouched.
 - `/desk` remains **PROVISIONAL / NOT READY TO SHIP**, separate and non-default. Owner screenshot review and
   visual acceptance, rendered pixel-level text/glyph collision inspection, owner-hardware behavior,
   Notepad readback and visible toast delivery remain **UNVERIFIED**. The Edge CI renderer is not owner hardware.

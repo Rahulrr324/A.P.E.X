@@ -270,6 +270,14 @@ const DECLARATIONS = Object.freeze({
   'git.checkpoint_create': ['reversible', 'local_state'],
   'git.checkpoint_restore': ['reversible', 'workspace_fs'],
 
+  // ----------------------------------------------------------- guarded input (P2) ---
+  // The refusal-only arm/type actions write a bounded guarded-input audit record; kill invalidates
+  // in-memory arm state. The actions remain owner-confirmed at L2 and are separately barred from
+  // standing orders and Playbooks even though their recorded effects are reversible/local_state.
+  'input.arm': ['reversible', 'local_state'],
+  'input.type': ['reversible', 'local_state'],
+  'input.kill': ['reversible', 'local_state'],
+
   // ----------------------------------------------------------------------- safety ---
   // The latch is system-wide and stays engaged until released. It is *reversible* - release is a
   // supported, required operation - but its blast radius is the whole system, which is why the

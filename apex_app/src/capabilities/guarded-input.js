@@ -118,7 +118,7 @@ export function guardedInputActions(service) {
   if (!service || typeof service.arm !== 'function' || typeof service.typeText !== 'function') throw new TypeError('guardedInputActions requires GuardedInputService');
   const base = (name, description, validate, execute) => ({
     name, description, inputHint: '{"appName":"notepad.exe","pid":123,"windowId":"verified-window","ttlMs":60000}',
-    permission: 'write', origins: ['user'], plannable: false, domain: 'system', autonomyLevel: 'L2',
+    permission: 'write', origins: ['user'], plannable: false, domain: 'system', autonomyLevel: 'L2', maxAutonomy: 2,
     reversibility: 'reversible', blastRadius: 'local_state',
     validate(input) {
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error(`${name} expects an object`);

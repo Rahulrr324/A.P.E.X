@@ -160,8 +160,9 @@ describe('AF-19: the registry is the inventory', () => {
     // and the L1 `watchpoint.evaluate`. All eight register without a workspace root, because a watchpoint's
     // measurements and a playbook's steps each handle the absent-repository case themselves rather than
     // being un-registered - so both totals move by eight.
-    // P2 adds three user-only guarded-input writes. They remain outside experience capture because typing
-    // must never copy the owner's text into behavioural records.
+    // P2 adds three user-only guarded-input writes: reversible/local_state, L2 Confirm per use and max
+    // autonomy 2. Each is explicitly excluded from Standing Orders and Playbooks; all remain outside
+    // experience capture because typing must never copy the owner's text into behavioural records.
     assert.equal(plain.registry.list().length, 194, 'the default registry has 194 actions, including the three guarded-input capabilities');
     const rooted = appWith(tempDir(), plain.dataDir);
     assert.equal(rooted.registry.list().length, 213, 'a configured workspace root adds nineteen actions');
@@ -239,6 +240,17 @@ describe('AF-19: the registry is the inventory', () => {
     for (const def of writes) {
       assert.deepEqual([...def.origins], ['user'], `${def.name} must be user-origin only`);
       assert.equal(app.registry.authorize(def.name, 'model').decision, 'deny', `${def.name} must deny a model origin`);
+    }
+    for (const name of ['input.arm', 'input.type', 'input.kill']) {
+      const definition = app.registry.get(name);
+      assert.equal(definition.permission, 'write', `${name} stays an ECP write`);
+      assert.equal(definition.reversibility, 'reversible', `${name} inventory class`);
+      assert.equal(definition.blastRadius, 'local_state', `${name} inventory class`);
+      assert.equal(definition.autonomyLevel, 'L2', `${name} requires direct owner confirmation`);
+      assert.equal(definition.maxAutonomy, 2, `${name} has an ECP ceiling of L2`);
+      assert.equal(app.registry.controlPlane.permissionFor(name, { origin: 'user' }).autonomyLevel, 2,
+        `${name} resolves to L2 Confirm in the ECP`);
+      assert.deepEqual(app.registry.authorize(name, 'model'), { decision: 'deny', reason: 'ORIGIN_NOT_PERMITTED' });
     }
   });
 

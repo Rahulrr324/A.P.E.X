@@ -120,6 +120,7 @@ describe('T-44 standing orders: the delegable set', () => {
       'workshop.apply_file', 'workshop.apply_changeset', 'workshop.rollback_file',
       'git.checkpoint_restore', 'git.checkpoint_create', 'safety.release', 'safety.lockdown',
       'evolution.stage_to_workshop', 'evolution.decide', 'filesystem.write',
+      'input.arm', 'input.type', 'input.kill',
     ];
     for (const capabilityId of forbidden) {
       assert.throws(
@@ -128,6 +129,10 @@ describe('T-44 standing orders: the delegable set', () => {
           assert.equal(err.code, 'STANDING_ORDER_CAPABILITY_FORBIDDEN', `${capabilityId} must be refused`);
           assert.equal(err.status, 403, `${capabilityId} must be a 403`);
           assert.ok(Array.isArray(err.detail.reasons) && err.detail.reasons.length > 0, 'a refusal names its reason');
+          if (['input.arm', 'input.type', 'input.kill'].includes(capabilityId)) {
+            assert.ok(err.detail.reasons.some((reason) => /guarded input.*direct owner confirmation.*never be carried/i.test(reason)),
+              `${capabilityId} must be explicitly forbidden as owner-confirmed guarded input`);
+          }
           return true;
         },
         `${capabilityId} must not be delegable`,

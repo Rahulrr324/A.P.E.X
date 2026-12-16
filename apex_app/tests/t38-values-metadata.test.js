@@ -124,10 +124,136 @@ test('T-38 metadata: every write declares a blast radius that is not none', () =
     // claims it has to be looked at by a person rather than absorbed by a bound.
     // T-44 Package 2 adds three more: `agenda.create`, `.complete` and `.dismiss`, all `local_state`.
     // `agenda.list` is a read and does not count here.
-    // T-45 Packages 1 and 2 add five writes: `playbook.launch`, and `watchpoint.create`, `.toggle`,
-  // `.delete` and `.evaluate`. Every one of them declares a blast radius; `.evaluate` is a write because
-  // it records the readings it took, and its radius is the watchpoint ledger.
-  assert.equal(writes.length, 100, `expected 100 writes after T-45 Packages 1 and 2, got ${writes.length}`);
+    // T-45 Packages 1 and 2 bring the running total to 100: `playbook.launch`, plus the four watchpoint
+    // writes. P2 registers three owner-only refusal actions (`input.arm`, `input.type`, `input.kill`),
+    // making 103. They are pinned by exact name and by the ECP classification below, not waved through
+    // by a count alone.
+    const expectedWriteNames = [
+      'adaptation.decide',
+      'adaptation.derive',
+      'adaptation.guide',
+      'adaptation.retire',
+      'adaptation.review.decide',
+      'adaptation.review.open',
+      'agenda.complete',
+      'agenda.create',
+      'agenda.dismiss',
+      'backup.export',
+      'backup.restore',
+      'briefing.acknowledge',
+      'cognition.run',
+      'evolution.decide',
+      'evolution.promote',
+      'evolution.propose',
+      'evolution.stage_to_workshop',
+      'evolution.verify',
+      'experience.record',
+      'feedback.record',
+      'goal.add',
+      'goal.complete',
+      'goal.confirm',
+      'goal.evidence',
+      'goal.link',
+      'goal.revise',
+      'goal.update',
+      'input.arm',
+      'input.kill',
+      'input.type',
+      'knowledge.add',
+      'knowledge.resolve',
+      'knowledge.retract',
+      'learning.measure',
+      'learning.observe',
+      'learning.propose',
+      'learning.rollback',
+      'memory.add',
+      'memory.correct',
+      'memory.save_conclusion',
+      'neural.bridge_reset',
+      'neural.step',
+      'note.add',
+      'note.from_digest',
+      'note.update',
+      'perception.dismiss_alert',
+      'perception.revoke_suppression',
+      'perception.sense_host',
+      'plan.add',
+      'plan.approve',
+      'plan.assess',
+      'plan.cancel',
+      'plan.pause',
+      'plan.resume',
+      'plan.revise',
+      'plan.supersede',
+      'playbook.launch',
+      'prediction.evaluate',
+      'prediction.invalidate',
+      'prediction.record',
+      'presence.handoff.claim',
+      'presence.handoff.revoke',
+      'presence.handoff.stage',
+      'proposal.accept',
+      'proposal.invalidate',
+      'proposal.reject',
+      'safety.lockdown',
+      'safety.release',
+      'situation.decide',
+      'situation.evaluate',
+      'situation.ingest',
+      'situation.response',
+      'standing_order.create',
+      'standing_order.invoke',
+      'standing_order.revoke',
+      'standing_order.toggle',
+      'system.bootstrap',
+      'task.feedback',
+      'watchpoint.create',
+      'watchpoint.delete',
+      'watchpoint.evaluate',
+      'watchpoint.toggle',
+      'workshop.apply_changeset',
+      'workshop.apply_file',
+      'workshop.compose',
+      'workshop.promote',
+      'workshop.promote_file',
+      'workshop.rollback_changeset',
+      'workshop.rollback_file',
+      'workshop.stage_file',
+      'workshop.verify',
+      'workshop.verify_file',
+      'world.entity.add',
+      'world.entity.alias',
+      'world.entity.merge',
+      'world.entity.retire',
+      'world.entity.unmerge',
+      'world.event.add',
+      'world.fact.add',
+      'world.identity.decide',
+      'world.relationship.add',
+      'world.statement.retract',
+      'world.statement.supersede',
+  ];
+  assert.equal(writes.length, 103, `expected 103 writes after guarded-input registration, got ${writes.length}`);
+  assert.deepEqual(writes.map((definition) => definition.name).sort(), expectedWriteNames,
+    'the exact registered write set is pinned, so a new or missing action cannot hide behind the count');
+  const guardedInputNames = ['input.arm', 'input.kill', 'input.type'];
+  for (const name of guardedInputNames) {
+    const definition = app.registry.get(name);
+    assert.ok(definition, `${name} must remain registered as a write`);
+    assert.equal(definition.permission, 'write', `${name} is classified as an ECP write`);
+    assert.deepEqual([...definition.origins], ['user'], `${name} requires owner origin`);
+    assert.equal(definition.plannable, false, `${name} must remain unplannable`);
+    assert.equal(definition.reversibility, 'reversible', `${name} classification is pinned`);
+    assert.equal(definition.blastRadius, 'local_state', `${name} classification is pinned and not none`);
+    assert.equal(definition.autonomyLevel, 'L2', `${name} requires owner confirmation per use`);
+    assert.equal(definition.maxAutonomy, 2, `${name} may never exceed owner confirmation`);
+    assert.equal(app.registry.controlPlane.permissionFor(name, { origin: 'user' }).autonomyLevel, 2,
+      `${name} ECP permission ceiling must be L2 Confirm`);
+    assert.deepEqual(app.registry.authorize(name, 'user'), { decision: 'allow', reason: 'PERMITTED' },
+      `${name} remains available for an owner-confirmed use`);
+    assert.deepEqual(app.registry.authorize(name, 'model'), { decision: 'deny', reason: 'ORIGIN_NOT_PERMITTED' },
+      `${name} must be refused to model origin`);
+    }
     for (const definition of writes) {
       assert.notEqual(definition.blastRadius, 'none',
         `${definition.name} is a write that claims to change nothing`);

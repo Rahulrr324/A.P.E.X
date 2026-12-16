@@ -37,6 +37,10 @@ export const PLAYBOOKS_SCHEMA = 'apex.executive.playbooks/1';
 export const PLAYBOOK_RUN_SCHEMA = 'apex.executive.playbook-run/1';
 export const PLAYBOOK_TEMPLATE_SCHEMA = 'apex.executive.playbook-template/1';
 
+export const PLAYBOOK_FORBIDDEN_CAPABILITIES = Object.freeze([
+  'input.arm', 'input.type', 'input.kill',
+]);
+
 export const PLAYBOOK_CODES = Object.freeze({
   PLAYBOOK_NOT_FOUND: 'PLAYBOOK_NOT_FOUND',
   PLAYBOOK_TEMPLATE_BROKEN: 'PLAYBOOK_TEMPLATE_BROKEN',
@@ -174,6 +178,9 @@ export function playbookStepRefusalReasons(definition) {
   }
   const reasons = [];
   const name = definition.name ?? '(unnamed)';
+  if (PLAYBOOK_FORBIDDEN_CAPABILITIES.includes(name)) {
+    reasons.push(`${name} is guarded input and requires direct owner confirmation for each use; it may never be a Playbook step`);
+  }
   if (!REQUIRED_REVERSIBILITY.includes(definition.reversibility)) {
     reasons.push(`${name} declares reversibility ${definition.reversibility ?? 'nothing'}; a Playbook step may only run a capability that declares itself reversible or read_only`);
   }
