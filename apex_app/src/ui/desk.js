@@ -352,6 +352,7 @@ html, body {
   margin: 0;
   padding: 0;
   width: 100%;
+  height: 100vh;
   min-height: 100%;
   background: var(--void);
   color: var(--text);
@@ -373,7 +374,7 @@ html, body {
   mask-image: radial-gradient(75% 65% at 50% 50%, #05080F 30%, transparent 100%);
 }
 
-.desk { position: relative; width: 100%; min-height: 100vh; z-index: 1; }
+.desk { position: relative; width: 100%; height: 100vh; min-height: 100vh; z-index: 1; }
 
 /* The stream note is the one element that starts hidden, and it is hidden by its own opacity rather than by
    clipping: it occupies its corner of the screen at all times so showing it shifts nothing. */
@@ -538,7 +539,7 @@ html, body {
 }
 .task-progress-note[data-state="idle"] { color: var(--text-dim); border-left-color: rgba(127,163,199,0.65); }
 .task-progress-note[data-state="unavailable"] { color: var(--warn); border-left-color: var(--warn); }
-.core-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; }
+.core-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: calc(35% - 40px); pointer-events: none; text-align: center; }
 .core-state-word { padding: 0.22em 0.55em; border-radius: var(--radius); background: rgba(5,8,15,0.94); box-shadow: 0 0 10px 5px rgba(5,8,15,0.88); font-size: clamp(9px, 1.05vh, 14px); letter-spacing: 0.34em; text-indent: 0.34em; text-transform: uppercase; color: var(--accent-warm); }
 .core-state-sub { margin-top: 0.4vh; padding: 0.18em 0.45em; border-radius: var(--radius); background: rgba(5,8,15,0.94); box-shadow: 0 0 8px 4px rgba(5,8,15,0.84); font-size: clamp(7px, 0.8vh, 10px); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-faint); max-width: 70%; }
 
@@ -647,12 +648,36 @@ html, body {
 /* Keep these geometry overrides after the base Core rules above; earlier media blocks precede the Core
    definitions and would otherwise lose the cascade for .core-holder's dimensions. */
 @media (max-width: 900px) {
-  .core-holder { height: 26vh; width: 26vh; max-width: 78vw; max-height: 78vw; transform: translateY(12vh); }
+  .topbar { height: 52px; min-height: 52px; padding: 0 12px; }
+  .readiness-note { top: max(62px, 7.5vh); }
+  .telemetry-rails { top: max(228px, 27vh); }
+  .core-holder { height: 24vh; width: 24vh; max-width: 70vw; max-height: 70vw; transform: translateY(9vh); }
   .core-state-word { font-size: 11px; }
   .core-state-sub { font-size: 8px; }
+  .caption { bottom: calc(2vh + 36px + 1.5vh); }
+  .commandline { bottom: max(10px, 1.5vh); height: 34px; }
 }
 @media (max-width: 720px) {
-  .core-holder { height: 22vh; width: 22vh; max-width: 70vw; max-height: 70vw; transform: translateY(10vh); }
+  .topbar { padding: 0 8px; }
+  .clock-block { gap: 4px; }
+  .clock-time { font-size: 13px; }
+  .clock-date { font-size: 8px; letter-spacing: 0.08em; }
+  .topright { gap: 4px; }
+  .latch-pill { font-size: 7px; padding: 2px 4px; }
+  .provisional-badge { font-size: 6px; letter-spacing: 0.08em; padding: 1px 3px; }
+  .readiness-note { top: 62px; left: 8px; right: 8px; padding: 7px 8px; font-size: 8px; line-height: 1.35; }
+  .telemetry-rails { top: max(228px, 27vh); left: 8px; right: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .desk-rail { padding: 5px; }
+  .desk-rail-head h2 { font-size: 8px; }
+  .rail-stamp { font-size: 6px; }
+  .desk-rail-row { font-size: 7px; }
+  .core-holder { height: 22vh; width: 22vh; max-width: 62vw; max-height: 62vw; transform: translateY(8vh); }
+  .core-state-word { font-size: 9px; letter-spacing: 0.2em; }
+  .core-state-sub { font-size: 7px; }
+  .task-progress-note { max-width: calc(100vw - 28px); font-size: 7px; }
+  .caption { width: calc(100vw - 24px); bottom: calc(10px + 34px + 12px); font-size: 9px; }
+  .commandline { width: calc(100vw - 16px); padding: 0 8px; }
+  .command-hint { font-size: 6px; letter-spacing: 0.02em; }
 }
 `;
 

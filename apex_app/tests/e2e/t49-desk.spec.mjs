@@ -282,12 +282,27 @@ test('D1-PARITY-LIVE: real host/workspace rails, explicit unavailable states, an
           return { x: box.x, y: box.y, width: box.width, height: box.height, right: box.right, bottom: box.bottom };
         };
         const viewport = { width: window.innerWidth, height: window.innerHeight };
+        const coreBox = rect('.core-holder');
+        // The canvas lens mark is drawn at lensR = 0.3 * (canvas width / 2), i.e. 15% of the Core
+        // diameter in each direction. This conservative square bounds the visible center glyph.
+        const centerGlyph = coreBox && {
+          x: coreBox.x + coreBox.width * 0.35,
+          y: coreBox.y + coreBox.height * 0.35,
+          right: coreBox.x + coreBox.width * 0.65,
+          bottom: coreBox.y + coreBox.height * 0.65,
+          width: coreBox.width * 0.3,
+          height: coreBox.height * 0.3,
+        };
         const boxes = {
           readinessNote: rect('.readiness-note'),
+          clock: rect('.clock-block'),
+          latch: rect('#latch-pill'),
+          commandInput: rect('#command-input'),
           rails: rect('.telemetry-rails'),
           host: rect('#host-rail'),
           workspace: rect('#workspace-rail'),
-          core: rect('.core-holder'),
+          core: coreBox,
+          centerGlyph,
           coreWord: rect('#core-word'),
           coreSub: rect('#core-sub'),
           progressNote: rect('#task-progress-note'),
@@ -310,10 +325,21 @@ test('D1-PARITY-LIVE: real host/workspace rails, explicit unavailable states, an
           },
           boxes,
           overlaps: {
+            readinessClock: overlaps(boxes.readinessNote, boxes.clock),
+            readinessLatch: overlaps(boxes.readinessNote, boxes.latch),
             noteRails: overlaps(boxes.readinessNote, boxes.rails),
             noteCore: overlaps(boxes.readinessNote, boxes.core),
             railsCore: overlaps(boxes.host, boxes.core) || overlaps(boxes.workspace, boxes.core),
             coreCaption: overlaps(boxes.core, boxes.caption),
+            coreCommand: overlaps(boxes.core, boxes.command),
+            centerGlyphStatusText: overlaps(boxes.centerGlyph, boxes.coreWord),
+            commandInputOutsideBar: !!(boxes.commandInput && boxes.command
+              && (boxes.commandInput.x < boxes.command.x || boxes.commandInput.right > boxes.command.right
+                || boxes.commandInput.y < boxes.command.y || boxes.commandInput.bottom > boxes.command.bottom)),
+            clockOutsideViewport: !!(boxes.clock && (boxes.clock.x < 0 || boxes.clock.right > viewport.width
+              || boxes.clock.y < 0 || boxes.clock.bottom > viewport.height)),
+            latchOutsideViewport: !!(boxes.latch && (boxes.latch.x < 0 || boxes.latch.right > viewport.width
+              || boxes.latch.y < 0 || boxes.latch.bottom > viewport.height)),
             progressNoteCaption: overlaps(boxes.progressNote, boxes.caption),
             captionCommand: overlaps(boxes.caption, boxes.command),
           },
@@ -386,13 +412,19 @@ test('D1-PARITY-LIVE: real host/workspace rails, explicit unavailable states, an
     const label = `${layout.name} ${layout.viewport.width}x${layout.viewport.height}`;
     expect(layout.document.horizontalOverflow, label + ' horizontal overflow').toBe(0);
     expect(layout.document.verticalOverflow, label + ' vertical overflow').toBe(0);
+    expect(layout.document.scrollHeight, label + ' document scrollHeight').toBe(layout.viewport.height);
+    expect(layout.boxes.command.y, label + ' command starts inside viewport').toBeGreaterThanOrEqual(0);
+    expect(layout.boxes.command.bottom, label + ' command is not clipped below viewport').toBeLessThanOrEqual(layout.viewport.height + 1);
+    expect(layout.boxes.core.x, label + ' Core left edge').toBeGreaterThanOrEqual(0);
+    expect(layout.boxes.core.right, label + ' Core right edge').toBeLessThanOrEqual(layout.viewport.width + 1);
+    expect(layout.boxes.core.y, label + ' Core top edge').toBeGreaterThanOrEqual(0);
+    expect(layout.boxes.core.bottom, label + ' Core bottom edge').toBeLessThanOrEqual(layout.viewport.height + 1);
+    expect(layout.boxes.centerGlyph, label + ' measured center glyph bounds').not.toBeNull();
     for (const [pair, overlap] of Object.entries(layout.overlaps)) {
       expect(overlap, label + ' overlap: ' + pair + ' boxes=' + JSON.stringify(layout.boxes)).toBe(false);
     }
     expect(layout.centerTextGlyphClearance.wordInsideCore, label + ' center text bounds').toBe(true);
     expect(layout.centerTextGlyphClearance.opaqueKnockoutPlate, label + ' center text/glyph knockout').toBe(true);
-    expect(layout.boxes.core.x, label + ' Core left edge').toBeGreaterThanOrEqual(0);
-    expect(layout.boxes.core.right, label + ' Core right edge').toBeLessThanOrEqual(layout.viewport.width + 1);
     if (layout.viewport.width === 1600 && layout.viewport.height === 900) {
       expect(layout.centerTextGlyphClearance.opaqueKnockoutPlate, '1600x900 center text must be isolated from the Core glyph').toBe(true);
     }

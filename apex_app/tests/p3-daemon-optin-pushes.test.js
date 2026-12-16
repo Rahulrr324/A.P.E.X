@@ -14,7 +14,7 @@ import {
 } from '../src/daemon/opt-in-governor.js';
 import { runDaemonCommand } from '../src/daemon/cli.js';
 import { clearDaemonState, isAlive, readDaemonState, writeDaemonState } from '../src/daemon/daemon.js';
-import { IDENTITIES, identitySignalsFrom, resolveIdentity, SCENE_CSS } from '../src/ui/scene.js';
+import { IDENTITIES, identitySignalsFrom, resolveIdentity, resolveIdentityWithSignals, SCENE_CSS } from '../src/ui/scene.js';
 import { DESK_CSS } from '../src/ui/desk.js';
 
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -235,17 +235,19 @@ test('P3-PUSH-RATE-LIMIT [SIMULATED CLOCK]: enforces hard max 3/hour across daem
   }
 });
 
-test('P5-IDENTITY-MAPPINGS: five persona labels require runtime mode; missing signal is unavailable; incident is separate status', () => {
-  const expected = { classic: 'JARVIS', tactical: 'FRIDAY', overwatch: 'EDITH', synthesis: 'VISION', quiet: 'JARVIS' };
-  for (const [mode, persona] of Object.entries(expected)) {
+test('P5-IDENTITY-MAPPINGS: client runtime presentationMode cannot select persona; incident is separate status', () => {
+  // The server snapshot does not publish runtime.presentationMode. Even if an older/client-shaped state
+  // object supplies one, identitySignalsFrom deliberately ignores it; persona selection remains in the
+  // server resolver's actual state/lockdown signals rather than an unused client preference input.
+  const unsupportedModes = ['classic', 'tactical', 'overwatch', 'synthesis', 'quiet'];
+  for (const mode of unsupportedModes) {
     const signals = identitySignalsFrom({ state: { runtime: { presentationMode: mode } } });
-    const resolved = resolveIdentity({ runtimeMode: signals.runtimeMode });
-    assert.equal(resolved.id, mode);
-    assert.equal(IDENTITIES.find((entry) => entry.id === resolved.id).persona, persona);
+    assert.equal(Object.hasOwn(signals, 'runtimeMode'), false);
+    assert.equal(resolveIdentityWithSignals({ signals }).id, null);
   }
   const missingSignals = identitySignalsFrom({ state: {} });
-  assert.equal(missingSignals.runtimeMode, null);
-  assert.equal(resolveIdentity({ runtimeMode: missingSignals.runtimeMode }).id, null);
+  assert.equal(Object.hasOwn(missingSignals, 'runtimeMode'), false);
+  assert.equal(resolveIdentityWithSignals({ signals: missingSignals }).id, null);
   const incidentOnly = resolveIdentity({ incident: true });
   assert.equal(incidentOnly.id, 'engaged');
   assert.equal(IDENTITIES.find((entry) => entry.id === incidentOnly.id).persona, null);

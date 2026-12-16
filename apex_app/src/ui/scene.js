@@ -258,9 +258,6 @@ export function identitySignalsFrom({ standingOrders = null, state = null } = {}
       : (criticalAdvisory ? `critical advisory: ${criticalAdvisory.summary ?? criticalAdvisory.alertClass ?? 'unnamed'}` : null),
     pressureLevel,
     criticalAdvisories: advisories.filter((entry) => entry && entry.critical === true).length,
-    runtimeMode: ["classic", "tactical", "overwatch", "synthesis", "quiet"].includes(state?.runtime?.presentationMode)
-      ? state.runtime.presentationMode
-      : null,
   };
 }
 
@@ -283,7 +280,6 @@ export function resolveIdentityWithSignals({ signals, lockdown = false }) {
     lockdown,
     incident: signals.incident === true,
     standingOrderRunning: signals.standingOrderRunning === true,
-    runtimeMode: signals.runtimeMode,
   });
   return { ...resolved, signals };
 }
