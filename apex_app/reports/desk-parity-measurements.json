@@ -1,0 +1,476 @@
+{
+  "schema": "apex.desk.parity-review/1",
+  "status": "CI MEASURED LAYOUT \u2014 OWNER VISUAL ACCEPTANCE UNVERIFIED",
+  "source": {
+    "workflow": "APEX Local Alpha Tests",
+    "runId": "49788129364",
+    "headSha": "39f2235334b834a77616992d29c5ec9ff1c81720",
+    "checkRunId": "153388434069",
+    "browser": "Microsoft Edge 158.0.4370.45 (system, headless CI)",
+    "test": "apex_app/tests/e2e/t49-desk.spec.mjs / D1-PARITY-LIVE",
+    "provenance": "Per-viewport GitHub check annotations. Screenshot artifacts were not used for measurement or visual acceptance."
+  },
+  "viewports": [
+    {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "document": {
+        "scrollHeight": 844,
+        "horizontalOverflow": 0,
+        "verticalOverflow": 0
+      },
+      "boxes": {
+        "attention": {
+          "bottom": 0,
+          "height": 0,
+          "right": 0,
+          "width": 0,
+          "x": 0,
+          "y": 0
+        },
+        "caption": {
+          "bottom": 773.953125,
+          "height": 16.453125,
+          "right": 284.6953125,
+          "width": 179.390625,
+          "x": 105.3046875,
+          "y": 757.5
+        },
+        "command": {
+          "bottom": 827.125,
+          "height": 27.84375,
+          "right": 280.796875,
+          "width": 171.59375,
+          "x": 109.203125,
+          "y": 799.28125
+        },
+        "core": {
+          "bottom": 599.2281494140625,
+          "height": 185.67190551757812,
+          "right": 287.828125,
+          "width": 185.671875,
+          "x": 102.15625,
+          "y": 413.5562438964844
+        },
+        "coreSub": {
+          "bottom": 522.4156494140625,
+          "height": 11.875030517578125,
+          "right": 251.15625,
+          "width": 112.328125,
+          "x": 138.828125,
+          "y": 510.5406188964844
+        },
+        "coreWord": {
+          "bottom": 507.1656188964844,
+          "height": 16.8125,
+          "right": 222.609375,
+          "width": 55.25,
+          "x": 167.359375,
+          "y": 490.3531188964844
+        },
+        "host": {
+          "bottom": 388.53125,
+          "height": 169.09375,
+          "right": 192,
+          "width": 184,
+          "x": 8,
+          "y": 219.4375
+        },
+        "progressNote": {
+          "bottom": 624.8218994140625,
+          "height": 18.59375,
+          "right": 307,
+          "width": 224.03125,
+          "x": 82.96875,
+          "y": 606.2281494140625
+        },
+        "rails": {
+          "bottom": 388.53125,
+          "height": 169.09375,
+          "right": 382,
+          "width": 374,
+          "x": 8,
+          "y": 219.4375
+        },
+        "readinessNote": {
+          "bottom": 213.90625,
+          "height": 159.046875,
+          "right": 378,
+          "width": 366,
+          "x": 12,
+          "y": 54.859375
+        },
+        "workspace": {
+          "bottom": 334.53125,
+          "height": 115.09375,
+          "right": 382,
+          "width": 184,
+          "x": 198,
+          "y": 219.4375
+        }
+      },
+      "overlaps": {
+        "captionCommand": false,
+        "coreCaption": false,
+        "noteCore": false,
+        "noteRails": false,
+        "progressNoteCaption": false,
+        "railsCore": false
+      },
+      "centerTextGlyphClearance": {
+        "backgroundColor": "rgba(5, 8, 15, 0.94)",
+        "opaqueKnockoutPlate": true,
+        "wordInsideCore": true
+      }
+    },
+    {
+      "viewport": {
+        "width": 768,
+        "height": 1024
+      },
+      "document": {
+        "scrollHeight": 1024,
+        "horizontalOverflow": 0,
+        "verticalOverflow": 0
+      },
+      "boxes": {
+        "attention": {
+          "bottom": 0,
+          "height": 0,
+          "right": 0,
+          "width": 0,
+          "x": 0,
+          "y": 0
+        },
+        "caption": {
+          "bottom": 939.015625,
+          "height": 19.96875,
+          "right": 560.6328125,
+          "width": 353.265625,
+          "x": 207.3671875,
+          "y": 919.046875
+        },
+        "command": {
+          "bottom": 1003.53125,
+          "height": 33.78125,
+          "right": 552.953125,
+          "width": 337.90625,
+          "x": 215.046875,
+          "y": 969.75
+        },
+        "core": {
+          "bottom": 767.9893798828125,
+          "height": 266.234375,
+          "right": 517.109375,
+          "width": 266.234375,
+          "x": 250.875,
+          "y": 501.7550048828125
+        },
+        "coreSub": {
+          "bottom": 651.2550048828125,
+          "height": 11.875,
+          "right": 440.15625,
+          "width": 112.328125,
+          "x": 327.828125,
+          "y": 639.3800048828125
+        },
+        "coreWord": {
+          "bottom": 635.2862548828125,
+          "height": 16.8125,
+          "right": 411.609375,
+          "width": 55.25,
+          "x": 356.359375,
+          "y": 618.4737548828125
+        },
+        "host": {
+          "bottom": 435.328125,
+          "height": 169.09375,
+          "right": 381,
+          "width": 373,
+          "x": 8,
+          "y": 266.234375
+        },
+        "progressNote": {
+          "bottom": 793.5831298828125,
+          "height": 18.59375,
+          "right": 496,
+          "width": 224.03125,
+          "x": 271.96875,
+          "y": 774.9893798828125
+        },
+        "rails": {
+          "bottom": 435.328125,
+          "height": 169.09375,
+          "right": 760,
+          "width": 752,
+          "x": 8,
+          "y": 266.234375
+        },
+        "readinessNote": {
+          "bottom": 169.796875,
+          "height": 103.25,
+          "right": 756,
+          "width": 744,
+          "x": 12,
+          "y": 66.546875
+        },
+        "workspace": {
+          "bottom": 381.328125,
+          "height": 115.09375,
+          "right": 760,
+          "width": 373,
+          "x": 387,
+          "y": 266.234375
+        }
+      },
+      "overlaps": {
+        "captionCommand": false,
+        "coreCaption": false,
+        "noteCore": false,
+        "noteRails": false,
+        "progressNoteCaption": false,
+        "railsCore": false
+      },
+      "centerTextGlyphClearance": {
+        "backgroundColor": "rgba(5, 8, 15, 0.94)",
+        "opaqueKnockoutPlate": true,
+        "wordInsideCore": true
+      }
+    },
+    {
+      "viewport": {
+        "width": 1280,
+        "height": 720
+      },
+      "document": {
+        "scrollHeight": 720,
+        "horizontalOverflow": 0,
+        "verticalOverflow": 0
+      },
+      "boxes": {
+        "attention": {
+          "bottom": 0,
+          "height": 0,
+          "right": 0,
+          "width": 0,
+          "x": 0,
+          "y": 0
+        },
+        "caption": {
+          "bottom": 658,
+          "height": 14.03125,
+          "right": 934.3984375,
+          "width": 588.796875,
+          "x": 345.6015625,
+          "y": 643.96875
+        },
+        "command": {
+          "bottom": 705.609375,
+          "height": 26,
+          "right": 921.59375,
+          "width": 563.1875,
+          "x": 358.40625,
+          "y": 679.609375
+        },
+        "core": {
+          "bottom": 577.796875,
+          "height": 435.59375,
+          "right": 857.796875,
+          "width": 435.59375,
+          "x": 422.203125,
+          "y": 142.203125
+        },
+        "coreSub": {
+          "bottom": 373.15625,
+          "height": 9.5,
+          "right": 689.140625,
+          "width": 98.28125,
+          "x": 590.859375,
+          "y": 363.65625
+        },
+        "coreWord": {
+          "bottom": 360.78125,
+          "height": 13.9375,
+          "right": 662.578125,
+          "width": 45.171875,
+          "x": 617.40625,
+          "y": 346.84375
+        },
+        "host": {
+          "bottom": 265.9375,
+          "height": 114.75,
+          "right": 255.984375,
+          "width": 230.390625,
+          "x": 25.59375,
+          "y": 151.1875
+        },
+        "progressNote": {
+          "bottom": 603.390625,
+          "height": 18.59375,
+          "right": 752.015625,
+          "width": 224.03125,
+          "x": 527.984375,
+          "y": 584.796875
+        },
+        "rails": {
+          "bottom": 265.9375,
+          "height": 114.75,
+          "right": 1254.40625,
+          "width": 1228.8125,
+          "x": 25.59375,
+          "y": 151.1875
+        },
+        "readinessNote": {
+          "bottom": 130.84375,
+          "height": 80.453125,
+          "right": 950,
+          "width": 620,
+          "x": 330,
+          "y": 50.390625
+        },
+        "workspace": {
+          "bottom": 240.734375,
+          "height": 89.546875,
+          "right": 1254.40625,
+          "width": 230.390625,
+          "x": 1024.015625,
+          "y": 151.1875
+        }
+      },
+      "overlaps": {
+        "captionCommand": false,
+        "coreCaption": false,
+        "noteCore": false,
+        "noteRails": false,
+        "progressNoteCaption": false,
+        "railsCore": false
+      },
+      "centerTextGlyphClearance": {
+        "backgroundColor": "rgba(5, 8, 15, 0.94)",
+        "opaqueKnockoutPlate": true,
+        "wordInsideCore": true
+      }
+    },
+    {
+      "viewport": {
+        "width": 1600,
+        "height": 900
+      },
+      "document": {
+        "scrollHeight": 900,
+        "horizontalOverflow": 0,
+        "verticalOverflow": 0
+      },
+      "boxes": {
+        "attention": {
+          "bottom": 0,
+          "height": 0,
+          "right": 0,
+          "width": 0,
+          "x": 0,
+          "y": 0
+        },
+        "caption": {
+          "bottom": 825.3125,
+          "height": 17.546875,
+          "right": 1140,
+          "width": 680,
+          "x": 460,
+          "y": 807.765625
+        },
+        "command": {
+          "bottom": 882,
+          "height": 29.6875,
+          "right": 1110,
+          "width": 620,
+          "x": 490,
+          "y": 852.3125
+        },
+        "core": {
+          "bottom": 722.25,
+          "height": 544.5,
+          "right": 1072.25,
+          "width": 544.5,
+          "x": 527.75,
+          "y": 177.75
+        },
+        "coreSub": {
+          "bottom": 465.15625,
+          "height": 11.5625,
+          "right": 850.46875,
+          "width": 100.953125,
+          "x": 749.515625,
+          "y": 453.59375
+        },
+        "coreWord": {
+          "bottom": 450,
+          "height": 15.15625,
+          "right": 823.703125,
+          "width": 47.421875,
+          "x": 776.28125,
+          "y": 434.84375
+        },
+        "host": {
+          "bottom": 312.015625,
+          "height": 123.015625,
+          "right": 320,
+          "width": 288,
+          "x": 32,
+          "y": 189
+        },
+        "progressNote": {
+          "bottom": 747.84375,
+          "height": 18.59375,
+          "right": 912.015625,
+          "width": 224.03125,
+          "x": 687.984375,
+          "y": 729.25
+        },
+        "rails": {
+          "bottom": 312.015625,
+          "height": 123.015625,
+          "right": 1568,
+          "width": 1536,
+          "x": 32,
+          "y": 189
+        },
+        "readinessNote": {
+          "bottom": 150.625,
+          "height": 87.625,
+          "right": 1110,
+          "width": 620,
+          "x": 490,
+          "y": 63
+        },
+        "workspace": {
+          "bottom": 274.953125,
+          "height": 85.953125,
+          "right": 1568,
+          "width": 288,
+          "x": 1280,
+          "y": 189
+        }
+      },
+      "overlaps": {
+        "captionCommand": false,
+        "coreCaption": false,
+        "noteCore": false,
+        "noteRails": false,
+        "progressNoteCaption": false,
+        "railsCore": false
+      },
+      "centerTextGlyphClearance": {
+        "backgroundColor": "rgba(5, 8, 15, 0.94)",
+        "opaqueKnockoutPlate": true,
+        "wordInsideCore": true
+      }
+    }
+  ],
+  "caveats": [
+    "No owner visual acceptance or owner-hardware measurement is claimed.",
+    "The 1600x900 center-text clearance is the passing geometry + opaque knockout-plate assertion, not a pixel-by-pixel glyph segmentation audit.",
+    "Zero horizontal/vertical overflow follows from the browser assertions passing; scrollHeight is the exact measured root scrollHeight."
+  ]
+}

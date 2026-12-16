@@ -904,42 +904,74 @@ two distinct non-nested elements. That is the joint state the resolver previousl
 visibility, not appearance — no screenshot review, no mockup comparison, no bloom/phone-rail/toast judgement
 exists. `/desk` appearance stays **UNVERIFIED**, and no owner-hardware latency claim is made.
 
-## G9. Bounded responsive correction and source audit (record date: 2026-12-11 UTC)
+## G9. Bounded responsive correction, measured CI evidence, and source audit (record date: 2026-12-11 UTC)
 
-The current responsive CSS inspection found that, at `max-width: 900px`, the readiness note and rails returned
-to normal flow while the fixed stage added `43vh` top padding (`42vh` under `720px`). The Core was 35vh/32vh,
-so preceding content plus stage padding could create collision and extra document height. The working correction
-keeps the readiness note and rails fixed in a reserved top band, returns the fixed stage to centered placement,
-and uses a smaller, vertically offset Core on narrow screens. The center-state text now has a high-opacity
-background plate to visually separate its glyph from the canvas art.
+The responsive source inspection found that, at `max-width: 900px`, the readiness note and rails returned to
+normal flow while the fixed stage added `43vh` top padding (`42vh` under `720px`); the Core was 35vh/32vh. The
+bounded correction pins the review note and telemetry rails into a top band, eliminates the extra stage offset,
+uses smaller offset Core geometry on tablet/phone, and places the mobile Core overrides after its base rules so
+the intended sizes win the cascade. A high-opacity plate isolates the center-state text from canvas glyphs.
 
-**This is a source-level correction, not a measured pass.** The revised T-49 browser test targets 1600×900,
-1280×720, 768×1024 and 390×844 and records `scrollHeight`, bounding boxes, overlap predicates, and the center
-text plate property. No Chromium-family executable or required runtime libraries are available in this sandbox;
-therefore none of those new measurements/assertions has run here. The prior CI run `49760255420` predates this working change; its browser success and seven passing T-49 cases do
-not validate the responsive correction. The fresh validation run `49780398403` executed the updated T-49 test
-and exposed a real tablet `railsCore` overlap at 768×1024 (T-49: 6 passed, 1 failed; overall browser verification:
-82 passed, 1 failed). The next run, `49782800507`, showed why the first follow-up missed: the responsive Core
-rules appeared earlier in the stylesheet than the base `.core-holder` rule, so the base 60.5vh dimensions won.
-Its tablet measurement was `rails bottom=435.328px`, `Core x=74.234px, y=325.114px, 619.516×619.516px`; the
-vertical overlap was 110.214px. The current working change moves the Core dimension overrides after the base CSS
-and makes the browser test collect all four viewports before asserting, so failures do not suppress later
-measurements. This correction is not yet validated. The prior artifact download failure remains an EOF after
-redirect to blob storage; that path was not retried. The 1600×900 text/glyph appearance is **UNVERIFIED** pending
-actual rendered screenshot/pixel inspection.
+### Measured browser result
 
-**`runtime.presentationMode` production writer audit:** searching all of `apex_app` outside dependencies and
-reports found only consumer reads in `src/ui/scene.js` and `src/ui/assets.js`, plus a test fixture in
-`tests/p3-daemon-optin-pushes.test.js`. No production writer/configuration was found in the searched tree.
-Accordingly, those client reads are documented as dormant unless an upstream state producer supplies the field;
-the fixture-driven mapping tests prove only the consumer mapping, not production reachability. No writer absence
-is claimed outside the searched repository tree.
+The current branch's CI run **`49788129364`** (head `39f2235334b834a77616992d29c5ec9ff1c81720`) ran Microsoft
+Edge **158.0.4370.45** headless on the GitHub runner. T-49 `D1-PARITY-LIVE` passed and the flake table reported
+**83 distinct browser tests: 0 flaky, 0 always failing, 83 always passing**. The four exact per-viewport
+measurements are also saved in `reports/desk-parity-measurements.json`; that file includes all measured element
+boxes, six overlap booleans, scroll heights, and center-text checks.
 
-**T-38 remains OPEN at 100 expected versus 103 actual.** Owner choice is pending between (1) classify the three
-refusal-only `input.arm`, `input.type`, and `input.kill` registrations as ECP actions and ledger the classification,
-or (2) stop registering refusal-only actions as writes. Neither choice has been applied. T-38/T-39/T-41 E2E
-specs and the T-38 values-metadata test remain untouched by this responsive change.
+| Viewport | `documentElement.scrollHeight` | Readiness note (x,y,w,h) | Host rail (x,y,w,h) | Workspace rail (x,y,w,h) | Core (x,y,w,h) | Caption (x,y,w,h) | Command (x,y,w,h) | Overlap checks |
+|---|---:|---|---|---|---|---|---|---|
+| 1600×900 | 900 | 490, 63, 620, 87.625 | 32, 189, 288, 123.016 | 1280, 189, 288, 85.953 | 527.75, 177.75, 544.5, 544.5 | 460, 807.766, 680, 17.547 | 490, 852.312, 620, 29.688 | all 6 false |
+| 1280×720 | 720 | 330, 50.391, 620, 80.453 | 25.594, 151.188, 230.391, 114.75 | 1024.016, 151.188, 230.391, 89.547 | 422.203, 142.203, 435.594, 435.594 | 345.602, 643.969, 588.797, 14.031 | 358.406, 679.609, 563.188, 26 | all 6 false |
+| 768×1024 | 1024 | 12, 66.547, 744, 103.25 | 8, 266.234, 373, 169.094 | 387, 266.234, 373, 115.094 | 250.875, 501.755, 266.234, 266.234 | 207.367, 919.047, 353.266, 19.969 | 215.047, 969.75, 337.906, 33.781 | all 6 false |
+| 390×844 | 844 | 12, 54.859, 366, 159.047 | 8, 219.438, 184, 169.094 | 198, 219.438, 184, 115.094 | 102.156, 413.556, 185.672, 185.672 | 105.305, 757.5, 179.391, 16.453 | 109.203, 799.281, 171.594, 27.844 | all 6 false |
 
-**Status:** `/desk` remains **PROVISIONAL / NOT READY TO SHIP**, separate and non-default. Owner visual acceptance,
-all four requested measurements, owner-hardware behavior, and the 1600×900 rendered text/glyph clearance remain
-**UNVERIFIED**. No merge, cutover, default-route change, old-UI deletion, or DESK-2.
+All viewport assertions passed: horizontal overflow 0, vertical overflow 0, note/rails, note/Core, rails/Core,
+Core/caption, progress-note/caption, and caption/command intersections all false. At **1600×900**, the measured
+center-word box is within the Core, and its `rgba(5, 8, 15, 0.94)` knockout plate passes the opaque-plate
+assertion. This is a geometry/style assertion, **not** a pixel-level segmentation audit or a visual acceptance.
+
+**Earlier CI evidence and corrections:** `49780398403` found a tablet rails/Core overlap; `49782800507` showed
+the mobile size declarations lost to later base CSS; `49785274212` exposed two reporting/harness issues (GitHub
+truncated the combined annotation near 4 KB, and `route.fetch()` sometimes returned a disposed response). The
+CSS overrides were moved after the base styles, annotations were split one per viewport, and the test now reads
+the baseline state before installing its test-only outage route and gathers all viewport measurements before
+asserting. The final measured run is `49788129364` above. The earlier known artifact-download EOF path was not
+retried; the metrics here came from GitHub check annotations, not screenshots.
+
+### Full test suite and CI
+
+The most recent completed local `npm test` invocation (4,944 total) reported **4,941 passed, 1 failed, 2 skipped**.
+Its sole failure was the unchanged `T-38 metadata: every write declares a blast radius that is not none`
+assertion: **expected 100 writes, actual 103**. I reran `node --test tests/t38-values-metadata.test.js` in
+isolation: 17 passed, 1 failed, at `tests/t38-values-metadata.test.js:109` (assertion at line 130). The same T-38
+assertion is the sole full-suite failure recorded in latest CI run `49788129364`.
+
+| CI run | Overall conclusion | Browser / relevant result |
+|---|---|---|
+| `49760255420` @ `d862bc6` | **failure** | T-38 mismatch; browser verification 83 passed, including T-49 7/7. |
+| `49780398403` @ `3f53a89` | **failure** | T-49 tablet `railsCore` overlap; flake table: 83 distinct, 1 always failing, 82 passing. |
+| `49782800507` @ `707bd88` | **failure** | T-49 still failed because the base 60.5vh rule overrode the earlier responsive size; T-38 also remained. |
+| `49785274212` @ `584a8fc` | **failure** | T-38; flake table: 83 distinct, 2 flaky (T-49 disposed response 4/5 and T-40 1/5), 81 always passing. |
+| `49788129364` @ `39f2235` | **failure** | T-38 only in the unit suite; browser verification succeeded; flake table: 83 distinct, 0 flaky, 0 always failing, 83 always passing. The measured T-49 viewport annotations are the source of `desk-parity-measurements.json`. |
+
+The Dec 16 GitHub run timestamps remain unreconciled with the authoritative record date **2026-12-11 UTC**.
+
+### `runtime.presentationMode` production-writer audit
+
+Searching all of `apex_app` outside dependencies and reports found only consumer reads in `src/ui/scene.js` and
+`src/ui/assets.js`, plus a test fixture in `tests/p3-daemon-optin-pushes.test.js`. No production writer or
+configuration was found in the searched tree. The client reads are documented as dormant unless an upstream
+producer supplies the field. Fixture-driven mapping tests prove consumer mapping only, not production
+reachability; no absence is claimed outside this repository tree.
+
+### Open items and boundaries
+
+- **T-38 OPEN:** owner must choose whether to (1) classify `input.arm`, `input.type`, and `input.kill` as ECP
+  actions and ledger them, or (2) stop registering refusal-only actions as writes. Neither choice was applied.
+  `tests/t38-values-metadata.test.js` and T-38/T-39/T-41 E2E specs were not edited.
+- `/desk` remains **PROVISIONAL / NOT READY TO SHIP**, separate and non-default. Owner screenshot review and
+  visual acceptance, rendered pixel-level text/glyph collision inspection, owner-hardware behavior,
+  Notepad readback and visible toast delivery remain **UNVERIFIED**. The Edge CI renderer is not owner hardware.
+- T-39 and T-41 remain OPEN. No cutover, merge, default-route change, old-UI deletion, or DESK-2.
