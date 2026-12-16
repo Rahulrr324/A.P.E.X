@@ -1986,3 +1986,48 @@ suites that read this file — pass 169/169.
 | **Not changed** | No T-39 test behavior, assertions, timeouts, retries, workflow YAML, or product code. |
 | **Verified locally** | `node --check apex_app/tools/flake-report.mjs`; 234/234 gates (`source-syntax`, `t46-spec-syntax`, `t46-gate-integrity`, `stage-a-scene-gates`, `stage-a-scene-collected`, `t38-flake-report`); `git diff --check` clean. |
 | **Status after this entry** | **T-39 OPEN. T-38 OPEN. T-41 OPEN.** A green CI run verifies the unchanged green path and existing suite; it does not exercise the real timeout path or establish a root cause. `/desk` provisional/non-default; `/desk` and `/scene` appearance UNVERIFIED. No cutover, merge, old-UI deletion, or DESK-2. |
+
+### L-140 · Test-file rewrite inventory since `fed5ac1`; bounded responsive review added
+
+| Field | Value |
+|---|---|
+| **Baseline and method** | Compared `apex_app/tests` at `fed5ac1` with `d862bc6` (the verified branch HEAD before this responsive-review working change), using `git diff --numstat` and per-path commit history. The complete inventory below has 32 changed test files: 27 modified files and 5 added test files. Rows identify each rewritten/added file rather than treating a multi-file commit as one ledger line. The `+/-` figures are lines added/removed in that baseline comparison; they are inventory measurements, not test counts. |
+| **Scope** | No T-38 values-metadata test and no T-38/T-39/T-41 E2E spec is in this inventory. This entry records the already-existing rewrites; it does not approve or resolve their semantics. The current bounded correction touches `src/ui/desk.js` and `tests/e2e/t49-desk.spec.mjs` for `/desk` responsive layout and four-viewport geometry, plus `.github/workflows/apex-app-tests.yml` to put the measurements directly in the browser check annotation. |
+| **Per-file rows** | See table immediately below. |
+| **Current T-49 addition** | `tests/e2e/t49-desk.spec.mjs` now targets exactly 1600×900, 1280×720, 768×1024 and 390×844 and records document scroll dimensions, relevant element boxes, pairwise layout overlaps, and the center-text knockout-plate check. The browser executable is absent in this sandbox, so these new measurements and assertions are **NOT YET EXECUTED**; the plate assertion is structural and is not a substitute for screenshot review. |
+| **Timestamps/status** | Authoritative record date remains **2026-12-11 UTC**. GitHub's Dec 16 timestamps remain unreconciled. `/desk` remains **PROVISIONAL / NOT READY TO SHIP**. No owner acceptance, cutover, merge, default-route change, old-UI deletion, or DESK-2 is claimed. |
+
+| Test file (relative to `apex_app/`) | Baseline delta | Change recorded |
+|---|---:|---|
+| `tests/acceptance-batch-f.test.js` | +5 / -0 | Added acceptance coverage for explicit guarded Windows-input capability admission. |
+| `tests/capability-inventory.test.js` | +8 / -3 | Updated the registered-action and write-action inventory for the three guarded input registrations. T-38's 100-versus-103 classification remains open; this row does not settle it. |
+| `tests/core-state-contract.test.js` | +7 / -4 | Updated Core-state/persona contract expectations after the safety wording and runtime-persona changes. |
+| `tests/desk-1.test.js` | +84 / -29 | Added real task-progress and live rail projections; revised structural CSS parsing for multiple responsive rules; strengthened provisional/readiness assertions. |
+| `tests/e2e/t31-real-browser.spec.mjs` | +9 / -13 | Adjusted real-browser checks for the updated scene/client presentation and report evidence. |
+| `tests/e2e/t32-hud-experience.spec.mjs` | +13 / -20 | Updated HUD experience expectations for the current page structure and interaction/report shape. |
+| `tests/e2e/t33-executive-loop.spec.mjs` | +3 / -0 | Added assertions separating unavailable persona state from the safety-derived wit decision. |
+| `tests/e2e/t37-neural-council-router.spec.mjs` | +11 / -10 | Updated routed-command expectations to refuse unsupported intents rather than use a generic mission fallback. |
+| `tests/e2e/t46-experience.spec.mjs` | +13 / -129 | Replaced manual persona-selection coverage with runtime-derived identity and selector-absence checks. |
+| `tests/e2e/t46-fixtures.mjs` | +1 / -1 | Adjusted the shared experience fixture to match the current test route/state contract. |
+| `tests/e2e/t47-scene.spec.mjs` | +3 / -1 | Updated scene test expectation for refusing unsupported command dispatch. |
+| `tests/e2e/t48-identity-states.spec.mjs` | +21 / -48 | Reworked identity-state assertions for unavailable identity and separate incident/status semantics. |
+| `tests/e2e/t49-desk.spec.mjs` | +124 / -14 | Added real-browser `/desk` parity, live rail/task-progress checks and layout measurements; current working change extends the requested viewport/box/overlap evidence. |
+| `tests/exec-comms-surfaces.test.js` | +47 / -1 | Added unavailable-persona and safety-derived wit presentation coverage. |
+| `tests/model-self-authorization.test.js` | +5 / -0 | Added refusal-path coverage for unsupported user intent. |
+| `tests/p1-command-bar-handlers.test.js` | +200 / -0 | New parser/handler tests for supported, ambiguous and unsupported intents, process reading, reminders, changes and non-final acknowledgements. |
+| `tests/p1-command-bar-integration.test.js` | +181 / -0 | New end-to-end command-bar integration checks for real adapters, persistent reminders, refusals and acknowledgements. |
+| `tests/p2-guarded-input-integration.test.js` | +93 / -0 | New guarded-input integration coverage, including the ECP-owner-approval refusal path. |
+| `tests/p2-guarded-input.test.js` | +78 / -0 | New unit coverage for guarded input decisions and refusal semantics. |
+| `tests/p3-daemon-optin-pushes.test.js` | +282 / -0 | New opt-in daemon-push tests, including runtime presentation-mode signal mapping in a supplied test fixture only. |
+| `tests/perception-advisories.test.js` | +5 / -5 | Updated advisory assertions for current status/severity semantics. |
+| `tests/perception-push.test.js` | +9 / -9 | Updated perception-push assertions for revised event payloads and advisory behavior. |
+| `tests/persona-comms.test.js` | +1 / -1 | Updated persona-comms wording expectation. |
+| `tests/stage-a-scene-gates.test.js` | +130 / -91 | Reworked scene contract/gate checks for current scene identity, viewport, overflow, focus and structural-report behavior. |
+| `tests/stage-c-acceptance.test.js` | +12 / -11 | Updated Stage C acceptance assertions for current work/approval state semantics. |
+| `tests/stage-c-c4-semantics.test.js` | +16 / -22 | Revised C4 semantic-boundary assertions for current classification and refusal wording. |
+| `tests/t37-command-router.test.js` | +29 / -29 | Updated command-router route classification and verified/unverified result expectations. |
+| `tests/t42-quiet-hours.test.js` | +2 / -2 | Updated quiet-hours behavior expectations without changing the feature's test scope. |
+| `tests/t46-experience-layout.test.js` | +15 / -31 | Updated layout and screenshot assertions for the current scene composition and selector-free identity. |
+| `tests/ui-experience-system.test.js` | +11 / -23 | Updated the experience-system assertions for current identity and state ownership. |
+| `tests/ui-server.test.js` | +5 / -1 | Added/updated server route assertions for current unsupported-intent handling. |
+| `tests/workshop-changeset-drift-command-help.test.js` | +3 / -2 | Updated command-help/drift assertions for the current command surface. |

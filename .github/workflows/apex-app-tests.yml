@@ -316,6 +316,25 @@ jobs:
               for shot in data['screenshots']:
                   parts.append(f"{shot['file']} {shot['width']}x{shot['height']} {shot['bytes']}B")
               parts.append('checks=' + json.dumps(data.get('checks', {}), sort_keys=True))
+          # T-49 publishes the full /desk geometry as a single JSON line. Keep its exact scroll dimensions,
+          # element boxes and overlap checks in the check annotation so reviewers do not depend on the
+          # screenshot artifact download path (which may redirect to external blob storage).
+          desk_match = re.search(r'^DESK_PARITY_MEASUREMENTS (\{.*\})$', text, re.M)
+          if desk_match:
+              try:
+                  desk_data = json.loads(desk_match.group(1))
+                  for entry in desk_data.get('viewports', []):
+                      viewport = entry.get('viewport') or {}
+                      dimensions = f"{viewport.get('width')}x{viewport.get('height')}"
+                      document = entry.get('document') or {}
+                      parts.append(
+                          f"desk-parity[{dimensions}]: scrollHeight={document.get('scrollHeight')} "
+                          f"boxes=" + json.dumps(entry.get('boxes', {}), sort_keys=True, separators=(',', ':'))
+                          + " overlaps=" + json.dumps(entry.get('overlaps', {}), sort_keys=True, separators=(',', ':'))
+                          + " centerTextGlyphClearance=" + json.dumps(entry.get('centerTextGlyphClearance', {}), sort_keys=True, separators=(',', ':'))
+                      )
+              except Exception as error:
+                  parts.append(f'desk parity measurements could not be parsed: {error}')
           # The JSON reporter's own record of every test, so a red step names the red test rather
           # than leaving it to be inferred from a list the annotation has room to truncate. Each line
           # is "<file> :: <title> -> <status> (<duration>)", read from the runner's temp directory.

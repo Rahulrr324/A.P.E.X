@@ -25,7 +25,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { startT44Ui } from './t44-fixtures.mjs';
 import { resolveBrowser, noBrowserDiagnostic } from '../../src/ui/browser-binary.js';
-import { VIEWPORTS as SCENE_VIEWPORTS } from './scene-walk.mjs';
 
 function playwrightChromiumPath() {
   try {
@@ -246,8 +245,13 @@ test('D1-GEOMETRY: the Core is centred in the viewport, and the dock does not mo
 
 test('D1-PARITY-LIVE: real host/workspace rails, explicit unavailable states, and measured /scene viewports', async ({}, testInfo) => {
   test.skip(!resolution.executable, noBrowserDiagnostic(resolution));
-  // Exact /scene review viewports plus a conventional portrait tablet, so the route gets a true tablet pass too.
-  const viewports = [...SCENE_VIEWPORTS, { name: 'tablet', width: 768, height: 1024 }];
+  // Exact review targets: desktop, compact laptop, portrait tablet and phone.
+  const viewports = [
+    { name: 'desktop', width: 1600, height: 900 },
+    { name: 'laptop', width: 1280, height: 720 },
+    { name: 'tablet', width: 768, height: 1024 },
+    { name: 'phone', width: 390, height: 844 },
+  ];
   const artifactsDir = path.resolve(import.meta.dirname, '../../reports/screenshots/desk-parity');
   await fs.mkdir(artifactsDir, { recursive: true });
   const measurements = [];
@@ -278,12 +282,24 @@ test('D1-PARITY-LIVE: real host/workspace rails, explicit unavailable states, an
           return { x: box.x, y: box.y, width: box.width, height: box.height, right: box.right, bottom: box.bottom };
         };
         const viewport = { width: window.innerWidth, height: window.innerHeight };
-        const host = rect('#host-rail');
-        const workspace = rect('#workspace-rail');
-        const core = rect('.core-holder');
-        const intersects = (a, b) => !!(a && b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
-        const withEdges = (box) => box && ({ ...box, left: box.x, top: box.y });
+        const boxes = {
+          readinessNote: rect('.readiness-note'),
+          rails: rect('.telemetry-rails'),
+          host: rect('#host-rail'),
+          workspace: rect('#workspace-rail'),
+          core: rect('.core-holder'),
+          coreWord: rect('#core-word'),
+          coreSub: rect('#core-sub'),
+          progressNote: rect('#task-progress-note'),
+          caption: rect('.caption'),
+          command: rect('#command-form'),
+          attention: rect('#attention'),
+        };
+        const overlaps = (a, b) => !!(a && b && a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0
+          && a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y);
         const root = document.documentElement;
+        const wordStyle = getComputedStyle(document.querySelector('#core-word'));
+        const wordBackground = wordStyle.backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [];
         return {
           viewport,
           document: {
@@ -292,17 +308,35 @@ test('D1-PARITY-LIVE: real host/workspace rails, explicit unavailable states, an
             horizontalOverflow: Math.max(0, root.scrollWidth - viewport.width),
             verticalOverflow: Math.max(0, root.scrollHeight - viewport.height),
           },
-          host,
-          workspace,
-          core,
-          railCoreOverlap: intersects(withEdges(host), withEdges(core)) || intersects(withEdges(workspace), withEdges(core)),
-          progressNote: rect('#task-progress-note'),
+          boxes,
+          overlaps: {
+            noteRails: overlaps(boxes.readinessNote, boxes.rails),
+            noteCore: overlaps(boxes.readinessNote, boxes.core),
+            railsCore: overlaps(boxes.host, boxes.core) || overlaps(boxes.workspace, boxes.core),
+            coreCaption: overlaps(boxes.core, boxes.caption),
+            progressNoteCaption: overlaps(boxes.progressNote, boxes.caption),
+            captionCommand: overlaps(boxes.caption, boxes.command),
+          },
+          centerTextGlyphClearance: {
+            wordInsideCore: boxes.coreWord.x >= boxes.core.x && boxes.coreWord.right <= boxes.core.right
+              && boxes.coreWord.y >= boxes.core.y && boxes.coreWord.bottom <= boxes.core.bottom,
+            opaqueKnockoutPlate: wordBackground.length === 4 && wordBackground[3] >= 0.9,
+            backgroundColor: wordStyle.backgroundColor,
+          },
         };
       });
       expect(layout.document.horizontalOverflow, viewport.name + ' horizontal overflow').toBe(0);
-      expect(layout.railCoreOverlap, viewport.name + ' rail/Core overlap').toBe(false);
-      expect(layout.core.x).toBeGreaterThanOrEqual(0);
-      expect(layout.core.right).toBeLessThanOrEqual(viewport.width + 1);
+      expect(layout.document.verticalOverflow, viewport.name + ' vertical overflow').toBe(0);
+      for (const [pair, overlap] of Object.entries(layout.overlaps)) {
+        expect(overlap, viewport.name + ' overlap: ' + pair).toBe(false);
+      }
+      expect(layout.centerTextGlyphClearance.wordInsideCore, viewport.name + ' center text bounds').toBe(true);
+      expect(layout.centerTextGlyphClearance.opaqueKnockoutPlate, viewport.name + ' center text/glyph knockout').toBe(true);
+      expect(layout.boxes.core.x).toBeGreaterThanOrEqual(0);
+      expect(layout.boxes.core.right).toBeLessThanOrEqual(viewport.width + 1);
+      if (viewport.width === 1600 && viewport.height === 900) {
+        expect(layout.centerTextGlyphClearance.opaqueKnockoutPlate, '1600x900 center text must be isolated from the Core glyph').toBe(true);
+      }
       const liveShot = path.join(artifactsDir, 'desk-parity-' + viewport.name + '-' + viewport.width + 'x' + viewport.height + '.png');
       await page.screenshot({ path: liveShot, animations: 'disabled' });
 

@@ -903,3 +903,36 @@ two distinct non-nested elements. That is the joint state the resolver previousl
 **What this does NOT prove, and is not claimed:** that the page *looks* right. The test asserts structure and
 visibility, not appearance — no screenshot review, no mockup comparison, no bloom/phone-rail/toast judgement
 exists. `/desk` appearance stays **UNVERIFIED**, and no owner-hardware latency claim is made.
+
+## G9. Bounded responsive correction and source audit (record date: 2026-12-11 UTC)
+
+The current responsive CSS inspection found that, at `max-width: 900px`, the readiness note and rails returned
+to normal flow while the fixed stage added `43vh` top padding (`42vh` under `720px`). The Core was 35vh/32vh,
+so preceding content plus stage padding could create collision and extra document height. The working correction
+keeps the readiness note and rails fixed in a reserved top band, returns the fixed stage to centered placement,
+and uses a smaller, vertically offset Core on narrow screens. The center-state text now has a high-opacity
+background plate to visually separate its glyph from the canvas art.
+
+**This is a source-level correction, not a measured pass.** The revised T-49 browser test targets 1600×900,
+1280×720, 768×1024 and 390×844 and records `scrollHeight`, bounding boxes, overlap predicates, and the center
+text plate property. No Chromium-family executable or required runtime libraries are available in this sandbox;
+therefore none of those new measurements/assertions has run here. The existing CI run `49760255420` predates
+this working change; its browser success and seven passing T-49 cases do not validate the responsive correction.
+The prior artifact download failure remains an EOF after redirect to blob storage; that path was not retried.
+The 1600×900 text/glyph appearance is **UNVERIFIED** pending actual rendered screenshot/pixel inspection.
+
+**`runtime.presentationMode` production writer audit:** searching all of `apex_app` outside dependencies and
+reports found only consumer reads in `src/ui/scene.js` and `src/ui/assets.js`, plus a test fixture in
+`tests/p3-daemon-optin-pushes.test.js`. No production writer/configuration was found in the searched tree.
+Accordingly, those client reads are documented as dormant unless an upstream state producer supplies the field;
+the fixture-driven mapping tests prove only the consumer mapping, not production reachability. No writer absence
+is claimed outside the searched repository tree.
+
+**T-38 remains OPEN at 100 expected versus 103 actual.** Owner choice is pending between (1) classify the three
+refusal-only `input.arm`, `input.type`, and `input.kill` registrations as ECP actions and ledger the classification,
+or (2) stop registering refusal-only actions as writes. Neither choice has been applied. T-38/T-39/T-41 E2E
+specs and the T-38 values-metadata test remain untouched by this responsive change.
+
+**Status:** `/desk` remains **PROVISIONAL / NOT READY TO SHIP**, separate and non-default. Owner visual acceptance,
+all four requested measurements, owner-hardware behavior, and the 1600×900 rendered text/glyph clearance remain
+**UNVERIFIED**. No merge, cutover, default-route change, old-UI deletion, or DESK-2.

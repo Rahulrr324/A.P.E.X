@@ -480,8 +480,11 @@ html, body {
   .readiness-note { width: min(620px, 60vw); }
 }
 @media (max-width: 900px) {
-  .readiness-note { position: relative; left: auto; top: auto; transform: none; width: auto; margin: 56px 12px 0; padding: 8px 10px; font-size: 10px; }
-  .telemetry-rails { position: relative; top: auto; left: auto; right: auto; margin: 10px 8px 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+  /* Keep the review note and rails out of normal flow. In the old rules they added their full heights
+     before a stage padded by 42–43vh, pushing the Core below the content they were meant to frame and
+     making the page needlessly tall. Reserve a compact header band for the note and rails instead. */
+  .readiness-note { position: fixed; left: 12px; right: 12px; top: max(54px, 6.5vh); transform: none; width: auto; margin: 0; padding: 8px 10px; font-size: 10px; }
+  .telemetry-rails { position: fixed; top: 26vh; left: 8px; right: 8px; margin: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
   .desk-rail { padding: 7px 7px 5px; }
   .desk-rail-head { display: block; margin-bottom: 3px; }
   .desk-rail-head h2 { font-size: 9px; }
@@ -489,8 +492,8 @@ html, body {
   .desk-rail-row { display: block; font-size: 8px; line-height: 1.25; }
   .rail-label, .rail-value { display: block; text-align: left; }
   .rail-value { overflow-wrap: anywhere; }
-  .stage { place-items: start center; padding-top: 43vh; }
-  .core-holder { height: 35vh; width: 35vh; max-width: 78vw; max-height: 78vw; }
+  .stage { place-items: center; padding: 0; }
+  .core-holder { height: 26vh; width: 26vh; max-width: 78vw; max-height: 78vw; transform: translateY(8vh); }
   .core-state-word { font-size: 11px; }
   .core-state-sub { font-size: 8px; }
   .task-progress-note { font-size: 8px; max-width: calc(100vw - 24px); }
@@ -501,8 +504,8 @@ html, body {
   .dock { width: min(88vw, 420px); min-width: 0; }
 }
 @media (max-width: 720px) {
-  .stage { padding-top: 42vh; }
-  .core-holder { height: 32vh; width: 32vh; max-width: 78vw; max-height: 78vw; }
+  .telemetry-rails { top: 26vh; }
+  .core-holder { height: 22vh; width: 22vh; max-width: 70vw; max-height: 70vw; transform: translateY(10vh); }
 }
 
 /* ------------------------------------------------------------------ Core */
@@ -536,8 +539,8 @@ html, body {
 .task-progress-note[data-state="idle"] { color: var(--text-dim); border-left-color: rgba(127,163,199,0.65); }
 .task-progress-note[data-state="unavailable"] { color: var(--warn); border-left-color: var(--warn); }
 .core-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; }
-.core-state-word { font-size: clamp(9px, 1.05vh, 14px); letter-spacing: 0.34em; text-indent: 0.34em; text-transform: uppercase; color: var(--accent-warm); }
-.core-state-sub { margin-top: 0.4vh; font-size: clamp(7px, 0.8vh, 10px); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-faint); max-width: 70%; }
+.core-state-word { padding: 0.22em 0.55em; border-radius: var(--radius); background: rgba(5,8,15,0.94); box-shadow: 0 0 10px 5px rgba(5,8,15,0.88); font-size: clamp(9px, 1.05vh, 14px); letter-spacing: 0.34em; text-indent: 0.34em; text-transform: uppercase; color: var(--accent-warm); }
+.core-state-sub { margin-top: 0.4vh; padding: 0.18em 0.45em; border-radius: var(--radius); background: rgba(5,8,15,0.94); box-shadow: 0 0 8px 4px rgba(5,8,15,0.84); font-size: clamp(7px, 0.8vh, 10px); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-faint); max-width: 70%; }
 
 /* ------------------------------------------------------------- attention */
 .attention {
