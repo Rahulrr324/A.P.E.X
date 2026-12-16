@@ -330,9 +330,17 @@ test('D1-PARITY-LIVE: real host/workspace rails, explicit unavailable states, an
 
       // TEST-ONLY fault injection: after capturing the real live reading, replace only this browser response
       // with explicit source-outage records. No synthetic metrics or task progress are treated as product data.
+      // Capture the unmodified response before registering the route; route.fetch() can yield a disposed
+      // response body under parallel browser runs, which would make this unrelated outage check flaky.
+      const originalState = await page.evaluate(async () => {
+        const response = await fetch('/api/desk/state', {
+          credentials: 'same-origin', headers: { 'x-apex-ui': '1' },
+        });
+        if (!response.ok) throw new Error('could not read baseline /api/desk/state: ' + response.status);
+        return response.json();
+      });
       await page.route('**/api/desk/state', async (route) => {
-        const response = await route.fetch();
-        const body = await response.json();
+        const body = { ...originalState };
         body.rails = {
           at: body.at,
           host: {
@@ -343,7 +351,7 @@ test('D1-PARITY-LIVE: real host/workspace rails, explicit unavailable states, an
           workspace: { available: false, reason: 'TEST ONLY — injected workspace sensor outage' },
         };
         body.taskProgress = { available: false, activeTasks: null, completedSteps: null, totalSteps: null, reason: 'TEST ONLY — injected task-store outage' };
-        await route.fulfill({ response, body: JSON.stringify(body) });
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
       });
       await page.reload({ waitUntil: 'load' });
       await expect(page.locator('#host-rail')).toHaveAttribute('data-state', 'unavailable');
