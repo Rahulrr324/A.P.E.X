@@ -76,6 +76,7 @@ describe('executive comms on the owner surfaces', () => {
     assert.equal(safety.witAllowed, false);
     assert.equal(elements.execCommsHeadline.dataset.state, 'unavailable');
     assert.equal(elements.execCommsHeadline.dataset.witAllowed, 'false');
+    assert.equal(elements.execCommsHeadline.dataset.core, 'idle');
     assert.equal('mode' in elements.execCommsHeadline.dataset, false);
     assert.equal('persona' in elements.execCommsHeadline.dataset, false);
     assert.equal(elements.execCommsTone.dataset.witAllowed, 'false');

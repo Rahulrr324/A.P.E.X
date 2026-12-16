@@ -8124,6 +8124,7 @@ function renderExecComms() {
     // selection. Missing safety evidence fails closed; otherwise publish the formatter's signal.
     const witAllowed = set.signals?.witAllowed === true;
     els.execCommsHeadline.dataset.witAllowed = witAllowed ? 'true' : 'false';
+    els.execCommsHeadline.dataset.core = set.signals?.coreState ?? 'unavailable';
     renderList(els.execCommsLines, [], () => null, 'No runtime persona signal is available.');
     if (els.execCommsTone) {
       els.execCommsTone.dataset.witAllowed = witAllowed ? 'true' : 'false';
