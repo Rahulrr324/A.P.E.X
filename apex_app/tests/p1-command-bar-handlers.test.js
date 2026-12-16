@@ -188,11 +188,12 @@ test('P1-NOOP-AND-ACK [SIMULATED CLOCK]: unsupported never creates mission or cl
     assert.equal(refused.completed, false);
     assert.equal(refused.status, 'refused');
 
-    // Guarded typing succeeds only after arming + adapter confirmation
-    guarded.arm({ appName: 'notepad.exe', pid: 4242, windowId: 'test-window', ttlMs: 30_000 });
+    // A standalone arm is not owner approval; type-into-app remains disabled at the ECP boundary.
+    const armed = guarded.arm({ appName: 'notepad.exe', pid: 4242, windowId: 'test-window', ttlMs: 30_000 });
+    assert.equal(armed.code, 'ECP_OWNER_APPROVAL_UNAVAILABLE');
     const typed = svc.execute('Type this in Notepad: hello');
-    assert.equal(typed.completed, true);
-    assert.equal(typed.status, 'completed');
+    assert.equal(typed.completed, false);
+    assert.equal(typed.status, 'refused');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

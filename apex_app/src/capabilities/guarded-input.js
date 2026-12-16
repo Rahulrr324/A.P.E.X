@@ -1,12 +1,8 @@
-// PRIORITY 2 — Guarded type-into-app capability (Windows SendInput adapter).
+// PRIORITY 2 — Guarded type-into-app is disabled pending a verified ECP owner-approval contract.
 //
-// Integrates with APEX's capability/approval model (`type-into-app`):
-//   - Owner explicitly arms a named allowlisted application for a bounded time window.
-//   - Authorization is bound to exact app/window identity and expires reliably.
-//   - Every arm, use, expiry, denial, and kill-switch event is audited — NEVER logging the typed text.
-//   - Kill switch immediately stops further input and invalidates any active arm.
-//   - Fails closed if focus/target identity cannot be verified, or if the target is a password field,
-//     UAC prompt, or secure desktop, or if password-field detection cannot be trusted.
+// There is no raw SendInput transport in this module. The service's arm/type methods only record a
+// refusal until ECP can provide owner approval bound to exact process/window identity and expiry.
+// Typed text is never included in the refusal audit. Do not replace this boundary with standalone arming.
 
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -118,61 +114,6 @@ try {
   }
 }
 
-/**
- * Default Windows SendInput transport using Win32 SendInput (KEYEVENTF_UNICODE).
- * Never runs on non-Windows.
- */
-export function defaultWindowsSendInput({ text, platform = process.platform } = {}) {
-  if (platform !== 'win32') {
-    return { ok: false, reason: `SendInput unsupported on ${platform}` };
-  }
-  const b64 = Buffer.from(String(text ?? ''), 'utf8').toString('base64');
-  const script = `
-Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-public static class ApexSendInput {
-  [StructLayout(LayoutKind.Sequential)]
-  public struct INPUT { public uint type; public InputUnion u; }
-  [StructLayout(LayoutKind.Explicit)]
-  public struct InputUnion { [FieldOffset(0)] public KEYBDINPUT ki; }
-  [StructLayout(LayoutKind.Sequential)]
-  public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
-  [DllImport("user32.dll", SetLastError=true)]
-  public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
-  public static uint TypeUnicode(string s) {
-    var list = new System.Collections.Generic.List<INPUT>();
-    foreach (char c in s) {
-      var down = new INPUT { type = 1, u = new InputUnion { ki = new KEYBDINPUT { wVk = 0, wScan = (ushort)c, dwFlags = 0x0004 } } };
-      var up   = new INPUT { type = 1, u = new InputUnion { ki = new KEYBDINPUT { wVk = 0, wScan = (ushort)c, dwFlags = 0x0004 | 0x0002 } } };
-      list.Add(down); list.Add(up);
-    }
-    if (list.Count == 0) return 0;
-    return SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(INPUT)));
-  }
-}
-"@
-$str = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String("${b64}"))
-$sent = [ApexSendInput]::TypeUnicode($str)
-@{ ok = ($sent -eq ($str.Length * 2)); eventsSent = [int]$sent; expectedEvents = [int]($str.Length * 2) } | ConvertTo-Json -Compress
-`;
-  const res = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-    encoding: 'utf8',
-    timeout: 10_000,
-  });
-  if (res.status !== 0 || !res.stdout) {
-    return { ok: false, reason: `SendInput invocation failed (exit ${res.status ?? 'unknown'})` };
-  }
-  try {
-    const parsed = JSON.parse(res.stdout.trim());
-    return parsed.ok
-      ? { ok: true, eventsSent: parsed.eventsSent }
-      : { ok: false, reason: `SendInput sent ${parsed.eventsSent}/${parsed.expectedEvents} events` };
-  } catch {
-    return { ok: false, reason: 'SendInput returned unparseable output' };
-  }
-}
-
 export function guardedInputActions(service) {
   if (!service || typeof service.arm !== 'function' || typeof service.typeText !== 'function') throw new TypeError('guardedInputActions requires GuardedInputService');
   const base = (name, description, validate, execute) => ({
@@ -192,7 +133,7 @@ export function guardedInputActions(service) {
     },
   });
   return [
-    base('input.arm', 'Owner-authorized bounded arming of an exact allowlisted process and window for guarded text input.', (input) => {
+    base('input.arm', 'Disabled: ECP lacks verified owner approval bound to an exact process/window and expiry; standalone arming is not authorization.', (input) => {
       const { appName, pid, windowId, ttlMs = DEFAULT_TTL_MS } = input;
       if (Object.keys(input).some((key) => !['appName', 'pid', 'windowId', 'ttlMs', 'windowTitle'].includes(key))) throw new Error('unexpected input.arm field');
       if (typeof appName !== 'string' || !Number.isInteger(pid) || typeof windowId !== 'string') throw new Error('appName, pid, and windowId are required');
@@ -201,7 +142,7 @@ export function guardedInputActions(service) {
       const data = service.arm({ ...input, armedBy: 'ecp-owner-action' });
       return { summary: data.message, data, display: data.message };
     }),
-    base('input.type', 'Type owner-provided text into the exact armed foreground app/window; fail closed on protected or unverified surfaces.', (input) => {
+    base('input.type', 'Disabled until verified ECP owner approval bound to the exact process/window and expiry is available.', (input) => {
       if (Object.keys(input).some((key) => !['appName', 'text'].includes(key))) throw new Error('unexpected input.type field');
       if (typeof input.appName !== 'string' || typeof input.text !== 'string' || input.text.length === 0 || input.text.length > 500) throw new Error('appName and 1-500 text characters are required');
       return { appName: input.appName, text: input.text };
@@ -225,13 +166,11 @@ export class GuardedInputService {
     now = () => Date.now(),
     allowlist = DEFAULT_ALLOWLIST,
     probeSurface = defaultWindowsSurfaceProbe,
-    sendInput = defaultWindowsSendInput,
   } = {}) {
     this.dataDir = dataDir;
     this.now = now;
     this.allowlist = new Set(allowlist.map(normalizeApp).filter(Boolean));
     this.probeSurface = probeSurface;
-    this.sendInput = sendInput;
     this.activeArm = null;
     this.killed = false;
     this.auditLog = [];
@@ -274,47 +213,17 @@ export class GuardedInputService {
     };
   }
 
-  arm({ appName, pid = null, windowId = null, windowTitle = null, ttlMs = DEFAULT_TTL_MS, armedBy = 'owner' } = {}) {
+  arm({ appName } = {}) {
+    // ECP currently exposes only local-process-origin authorization. It does not provide an
+    // authenticated owner-approval receipt bound to this exact process/window and expiry. A
+    // standalone arm action therefore cannot establish trusted authorization and must fail closed.
     const normalized = normalizeApp(appName);
-    if (!normalized || !this.allowlist.has(normalized)) {
-      this.#audit('denial', { reason: 'APP_NOT_ALLOWLISTED', appName: normalized || null });
-      return { ok: false, code: 'APP_NOT_ALLOWLISTED', message: `Application "${appName ?? ''}" is not in the allowlist.` };
-    }
-    if (!Number.isFinite(ttlMs) || ttlMs < MIN_TTL_MS || ttlMs > MAX_TTL_MS) {
-      this.#audit('denial', { reason: 'INVALID_TTL', appName: normalized, ttlMs });
-      return { ok: false, code: 'INVALID_TTL', message: `Arm window must be between ${MIN_TTL_MS}ms and ${MAX_TTL_MS}ms.` };
-    }
-    if (!Number.isInteger(pid) || pid <= 0 || typeof windowId !== 'string' || windowId.length === 0) {
-      this.#audit('denial', { reason: 'TARGET_IDENTITY_REQUIRED', appName: normalized });
-      return { ok: false, code: 'TARGET_IDENTITY_REQUIRED', message: 'Refused: verified process and exact window identity are required.' };
-    }
-    let surface;
-    try { surface = this.probeSurface(); } catch { surface = null; }
-    if (!surface || surface.trusted !== true || surface.passwordDetectionTrusted !== true
-      || surface.isPasswordField === true || surface.isUacPrompt === true || surface.isSecureDesktop === true
-      || normalizeApp(surface.focusedApp) !== normalized || surface.focusedPid !== pid || surface.windowId !== windowId) {
-      this.#audit('denial', { reason: 'TARGET_NOT_VERIFIED_AT_ARM', appName: normalized, pid });
-      return { ok: false, code: 'TARGET_NOT_VERIFIED_AT_ARM', message: 'Refused: exact foreground process/window or protected-surface status could not be verified.' };
-    }
-    this.killed = false;
-    const nowMs = this.now();
-    this.activeArm = {
-      appName: normalized,
-      pid,
-      windowId,
-      windowTitle: typeof windowTitle === 'string' ? windowTitle.slice(0, 120) : null,
-      armedBy,
-      armedAt: nowMs,
-      expiresAt: nowMs + ttlMs,
+    this.#audit('denial', { reason: 'ECP_OWNER_APPROVAL_UNAVAILABLE', appName: normalized || null });
+    return {
+      ok: false,
+      code: 'ECP_OWNER_APPROVAL_UNAVAILABLE',
+      message: 'Refused: ECP does not provide verified owner approval bound to this exact process/window and expiry; guarded typing is disabled.',
     };
-    this.#audit('arm', {
-      appName: normalized,
-      pid: this.activeArm.pid,
-      ttlMs,
-      expiresAt: new Date(this.activeArm.expiresAt).toISOString(),
-      armedBy,
-    });
-    return { ok: true, activeArm: { ...this.activeArm } };
   }
 
   kill({ reason = 'owner_kill_switch', triggeredBy = 'owner' } = {}) {
@@ -330,100 +239,14 @@ export class GuardedInputService {
     return { ok: true, killed: true };
   }
 
-  typeText({ appName, text } = {}) {
+  typeText({ appName } = {}) {
     const normalized = normalizeApp(appName);
-    const payload = typeof text === 'string' ? text : '';
-    if (!payload) {
-      this.#audit('denial', { reason: 'EMPTY_TEXT', appName: normalized || null });
-      return { ok: false, completed: false, code: 'EMPTY_TEXT', message: 'Refused: no text provided.' };
-    }
-    if (this.killed) {
-      this.#audit('denial', { reason: 'KILL_SWITCH_ACTIVE', appName: normalized || null });
-      return { ok: false, completed: false, code: 'KILL_SWITCH_ACTIVE', message: 'Refused: kill switch is active.' };
-    }
-    if (!this.activeArm) {
-      this.#audit('denial', { reason: 'NOT_ARMED', appName: normalized || null });
-      return { ok: false, completed: false, code: 'NOT_ARMED', message: `Refused: ${CAPABILITY_ID} is not armed for ${normalized || 'any app'}.` };
-    }
-    const nowMs = this.now();
-    if (nowMs >= this.activeArm.expiresAt) {
-      const expired = this.activeArm;
-      this.activeArm = null;
-      this.#audit('expiry', { appName: expired.appName, pid: expired.pid });
-      this.#audit('denial', { reason: 'ARM_EXPIRED', appName: normalized || null });
-      return { ok: false, completed: false, code: 'ARM_EXPIRED', message: 'Refused: armed capability window has expired.' };
-    }
-    if (normalized !== this.activeArm.appName) {
-      this.#audit('denial', { reason: 'APP_MISMATCH', requestedApp: normalized, armedApp: this.activeArm.appName });
-      return { ok: false, completed: false, code: 'APP_MISMATCH', message: `Refused: armed for ${this.activeArm.appName}, not ${normalized}.` };
-    }
-
-    // Fail-closed surface & focus verification.
-    let probe;
-    try {
-      probe = this.probeSurface();
-    } catch (err) {
-      this.#audit('denial', { reason: 'SURFACE_PROBE_ERROR', appName: normalized });
-      return { ok: false, completed: false, code: 'SURFACE_PROBE_ERROR', message: `Refused: surface probe failed (${err?.message ?? 'error'}).` };
-    }
-    if (!probe || probe.trusted !== true) {
-      this.#audit('denial', { reason: 'UNTRUSTED_SURFACE_PROBE', appName: normalized, detail: probe?.reason ?? 'untrusted' });
-      return { ok: false, completed: false, code: 'UNTRUSTED_SURFACE_PROBE', message: `Refused: target surface could not be verified (${probe?.reason ?? 'untrusted'}).` };
-    }
-    if (probe.isSecureDesktop === true || probe.isUacPrompt === true) {
-      this.#audit('denial', { reason: 'PROTECTED_SURFACE_UAC_OR_SECURE_DESKTOP', appName: normalized });
-      return { ok: false, completed: false, code: 'PROTECTED_SURFACE_UAC_OR_SECURE_DESKTOP', message: 'Refused: target is a UAC prompt or secure desktop.' };
-    }
-    if (probe.passwordDetectionTrusted !== true || probe.isPasswordField === true) {
-      this.#audit('denial', { reason: 'PROTECTED_SURFACE_PASSWORD_FIELD', appName: normalized });
-      return { ok: false, completed: false, code: 'PROTECTED_SURFACE_PASSWORD_FIELD', message: 'Refused: target is a password field or password detection cannot be trusted.' };
-    }
-    if (normalizeApp(probe.focusedApp) !== this.activeArm.appName) {
-      this.#audit('denial', { reason: 'FOCUS_MISMATCH', armedApp: this.activeArm.appName, focusedApp: probe.focusedApp ?? null });
-      return { ok: false, completed: false, code: 'FOCUS_MISMATCH', message: `Refused: focused app (${probe.focusedApp ?? 'none'}) does not match armed app (${this.activeArm.appName}).` };
-    }
-    if (probe.focusedPid !== this.activeArm.pid) {
-      this.#audit('denial', { reason: 'PID_MISMATCH', armedPid: this.activeArm.pid, focusedPid: probe.focusedPid ?? null });
-      return { ok: false, completed: false, code: 'PID_MISMATCH', message: `Refused: focused PID (${probe.focusedPid ?? 'none'}) does not match armed PID (${this.activeArm.pid}).` };
-    }
-    if (probe.windowId !== this.activeArm.windowId) {
-      this.#audit('denial', { reason: 'WINDOW_MISMATCH', armedWindowId: this.activeArm.windowId, focusedWindowId: probe.windowId ?? null });
-      return { ok: false, completed: false, code: 'WINDOW_MISMATCH', message: 'Refused: the foreground window is not the exact armed window.' };
-    }
-
-    // Re-check kill switch right before dispatch.
-    if (this.killed) {
-      this.#audit('denial', { reason: 'KILL_SWITCH_ACTIVE', appName: normalized });
-      return { ok: false, completed: false, code: 'KILL_SWITCH_ACTIVE', message: 'Refused: kill switch is active.' };
-    }
-
-    let result;
-    try {
-      result = this.sendInput({ appName: normalized, pid: this.activeArm.pid, text: payload });
-    } catch (err) {
-      this.#audit('use', { appName: normalized, pid: this.activeArm.pid, charCount: payload.length, ok: false, reason: 'SEND_ERROR' });
-      return { ok: false, completed: false, code: 'SEND_ERROR', message: `Typing failed: ${err?.message ?? 'error'}` };
-    }
-
-    const ok = result?.ok === true;
-    this.#audit('use', {
-      appName: normalized,
-      pid: this.activeArm.pid,
-      charCount: payload.length,
-      ok,
-      reason: ok ? 'completed' : (result?.reason ?? 'send_failed'),
-    });
-    if (!ok) {
-      return { ok: false, completed: false, code: 'SEND_FAILED', message: `Typing failed: ${result?.reason ?? 'adapter did not confirm completion'}` };
-    }
+    this.#audit('denial', { reason: 'ECP_OWNER_APPROVAL_UNAVAILABLE', appName: normalized || null });
     return {
-      ok: true,
-      completed: true,
-      code: 'OK',
-      appName: normalized,
-      pid: this.activeArm.pid,
-      charCount: payload.length,
-      message: `Typed ${payload.length} character(s) into ${normalized}.`,
+      ok: false,
+      completed: false,
+      code: 'ECP_OWNER_APPROVAL_UNAVAILABLE',
+      message: 'Refused: guarded typing is disabled because verified ECP owner approval bound to this exact process/window and expiry is unavailable.',
     };
   }
 }
