@@ -1,7 +1,7 @@
 // T-33 Step 2 (2026-11-19): the Persona and Executive Comms layer.
 //
 // Five characters, five framings, one set of facts. This module is a *formatter*: it takes facts the
-// system already holds, the presentation mode the owner selected, and the safety signals of the
+// system already holds, the presentation mode the runtime reports, and the safety signals of the
 // moment, and it writes the same facts in five voices. It never computes a new fact, never changes a
 // number, never decides anything, and never speaks for the ECP. If a fact is missing it says
 // "unavailable" rather than filling the gap.

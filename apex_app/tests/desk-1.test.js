@@ -470,7 +470,9 @@ describe('DESK-1 - the layout geometry is structural, not flow-dependent', () =>
     // gone, and nothing in the page or client may call the ring progress.
     assert.equal(/ctx\.rotate\(t\s*\*/.test(DESK_CLIENT), false,
       'the canvas still rotates with elapsed time, which reads as progress');
-    assert.equal(/progress/i.test(DESK_PAGE), false, 'the page labels something as progress');
+    assert.equal(/id="[^\"]*progress[^\"]*"/i.test(DESK_PAGE), false,
+      'the page exposes no progress control or progress reading; the readiness note may name that parity gap');
+    assert.match(DESK_PAGE, /Parity gap:[^<]*measured task-progress block arc/);
   });
 });
 
@@ -884,8 +886,10 @@ describe('DESK-1 - the desk is provisional and separate', () => {
     const source = await fsp.readFile(DESK_SOURCE, 'utf8');
     // The disclaimer and concrete blockers must be visible in the page, not only in a report.
     assert.match(source, /NOT READY FOR CUTOVER/);
-    assert.match(source, /Owner visual acceptance and screenshot review are pending/);
+    assert.match(source, /Owner visual acceptance and desktop, tablet, and mobile screenshot review are pending/);
     assert.match(source, /Notepad input readback remains UNVERIFIED/);
+    assert.match(source, /no \/scene-equivalent live host\/workspace module rails or measured task-progress block arc/);
+    assert.match(source, /\/desk remains separate and non-default/);
     assert.match(source, /Parity with \/scene has not been accepted by the owner/);
   });
 });

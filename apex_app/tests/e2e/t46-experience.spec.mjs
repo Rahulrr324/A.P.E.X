@@ -1432,143 +1432,27 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     checkpoint('boot-verified', run.boot);
 
 
-    // =========================================================== STEP 3: MODES ================
-    // Five modes, five properties each, and the brief's rule: any two modes differ in at least three of
-    // the five. Measured from the browser's computed style, not from the stylesheet, and with a pixel
-    // diff so "different" cannot mean "a different word in a variable nobody reads".
-    checkpoint('modes-start', null);
-    run.modes = { table: [], pairs: [], swept: null };
-    const MODE_NAMES = ['classic', 'tactical', 'overwatch', 'synthesis', 'quiet'];
-    const MODE_PROPS = ['palette', 'density', 'motion', 'shape', 'surface'];
+    // =========================================================== STEP 3: PERSONA IDENTITY =====
+    // Personas are runtime-derived. This browser path verifies the UI has no manual selector; command
+    // dispatch refusal and identity mappings are covered at the router and scene data boundaries.
+    checkpoint('persona-identity-start', null);
+    run.personaIdentity = { selectorAbsent: false, lockdown: null, released: null };
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto(fixture.url('?quick=1'), { waitUntil: 'domcontentloaded', timeout: 30_000 });
     await page.waitForFunction(() => /idle|awaiting/i.test(document.getElementById('core-state')?.textContent ?? ''), null, { timeout: 30_000 });
+    run.personaIdentity.selectorAbsent = await page.locator('#mode-select').count() === 0;
+    gate(run.personaIdentity.selectorAbsent, 'manual persona selector is absent',
+      run.personaIdentity.selectorAbsent ? 'no selector in rendered UI' : 'manual mode selector remains');
 
-    const readMode = (mode) => page.evaluate((wanted) => {
-      document.body.dataset.mode = wanted;
-      const style = getComputedStyle(document.body);
-      const value = (name) => style.getPropertyValue(name).trim();
-      const panel = document.querySelector('.rail .panel') ?? document.querySelector('.panel');
-      const panelStyle = panel ? getComputedStyle(panel) : null;
-      return {
-        mode: wanted,
-        palette: [value('--cyan'), value('--gold'), value('--line-strong'), value('--muted')].join('|'),
-        density: [value('--ui-density'), panelStyle ? panelStyle.paddingTop : null,
-          panelStyle ? panelStyle.paddingLeft : null].join('|'),
-        // The RESOLVED duration, not only the token: a custom property reads back as the tokens it was
-        // written with, so a calc() in a token returns the string 'calc(120ms * 1)' and two modes could
-        // "differ" in a value neither of them actually uses. panelStyle.transitionDuration is what the
-        // browser will run.
-        motion: [value('--ui-motion'), value('--motion-panel'), value('--motion-ack'),
-          panelStyle ? panelStyle.transitionDuration : null].join('|'),
-        shape: [value('--radius'), panelStyle ? panelStyle.borderRadius : null].join('|'),
-        surface: [value('--panel-alpha'), panelStyle ? panelStyle.backgroundColor : null].join('|'),
-      };
-    }, mode);
-
-    // T-46 evidence pass: the five mode images are taken at 1600x900, the largest measured viewport,
-    // because that is the size the evidence request names and the size a reviewer will compare against.
-    // The property readings are unaffected by the viewport - they are computed style - so widening the
-    // page here does not change what the pairwise gates compare.
-    await page.setViewportSize({ width: 1600, height: 900 });
-    for (const mode of MODE_NAMES) {
-      const readings = await readMode(mode);
-      await page.waitForTimeout(120);
-      const shotPath = path.join(artifactDir, `mode-${mode}.png`);
-      await page.screenshot({ path: shotPath, fullPage: false });
-      readings.shot = fs.readFileSync(shotPath);
-      run.modes.table.push(readings);
-    }
-    // The count is derived from the manifest at write time (writeSummary), so it cannot drift from
-    // the files on disk - including the images captured after this line runs.
-
-    // The pairwise rule: count the properties that differ and require three.
-    const modePairs = [];
-    for (let a = 0; a < run.modes.table.length; a += 1) {
-      for (let b = a + 1; b < run.modes.table.length; b += 1) {
-        const left = run.modes.table[a];
-        const right = run.modes.table[b];
-        const differing = MODE_PROPS.filter((key) => left[key] !== right[key]);
-        // Byte-level difference is the floor; a mode pair that differs in three properties but renders
-        // identically is a mode pair that exists on paper.
-        const pixelDiffers = !left.shot.equals(right.shot);
-        modePairs.push({ pair: `${left.mode}/${right.mode}`, differing, pixels: pixelDiffers });
-      }
-    }
-    run.modes.pairs = modePairs.map((entry) => ({ pair: entry.pair, differing: entry.differing.length, pixels: entry.pixels }));
-    for (const entry of modePairs) {
-      gate(entry.differing.length >= T46_GATES.modePropertiesRequired,
-        `modes differ in ${T46_GATES.modePropertiesRequired} of 5: ${entry.pair}`,
-        `${entry.differing.length} (${entry.differing.join(', ')})`);
-      gate(entry.pixels === true, `modes render differently: ${entry.pair}`,
-        entry.pixels ? 'screenshots differ' : 'the two modes painted identical pixels');
-    }
-    // T-46 evidence pass: the five mode PNGs are KEPT. They used to be deleted after the byte comparison,
-    // on the argument that the artifact should hold the walk's evidence rather than five full-size images
-    // of one screen. That argument cost the milestone its only visual record of the five modes: the
-    // comparison verdict survived and the pictures did not, so "the modes differ" was a claim with no
-    // image behind it. They stay, under stable names, and the manifest lists them.
-    for (const entry of run.modes.table) {
-      const file = path.join(artifactDir, `mode-${entry.mode}.png`);
-      const bytes = fs.statSync(file).size;
-      run.screens.push({
-        name: `mode-${entry.mode}`,
-        file: path.relative(repoDir, file),
-        bytes,
-        viewport: { name: 'mode', width: 1600, height: 900 },
-        mode: entry.mode,
-        view: 'deck',
-      });
-      delete entry.shot;
-    }
-
-    // The picker drives it, and the picker is the only thing that does.
-    const swept = await page.evaluate(async () => {
-      const select = document.getElementById('mode-select');
-      const seen = [];
-      for (const value of ['tactical', 'overwatch', 'synthesis', 'quiet', 'classic']) {
-        select.value = value;
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-        await new Promise((resolve) => requestAnimationFrame(resolve));
-        seen.push(document.body.dataset.mode);
-      }
-      return seen;
-    });
-    run.modes.swept = swept;
-    gate(JSON.stringify(swept) === JSON.stringify(['tactical', 'overwatch', 'synthesis', 'quiet', 'classic']),
-      'the picker sets every mode', JSON.stringify(swept));
-
-    // Lockdown overrides the picker: the latch is the authority, and a presentation choice may not
-    // paint over an alarm.
     await fixture.lock();
     await page.waitForFunction(() => document.body.dataset.mode === 'lockdown', null, { timeout: 15_000 });
-    const underLockdown = await page.evaluate(() => document.body.dataset.mode);
-    run.modes.locked = underLockdown;
-    gate(underLockdown === 'lockdown', 'Lockdown overrides the presentation picker', String(underLockdown));
-    // And choosing a mode while the latch is on does NOT take effect.
-    const chosenUnderLock = await page.evaluate(async () => {
-      const select = document.getElementById('mode-select');
-      select.value = 'quiet';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      return document.body.dataset.mode;
-    });
-    gate(chosenUnderLock === 'lockdown', 'a mode chosen under Lockdown does not take effect',
-      `after choosing quiet the mode is ${chosenUnderLock}`);
+    run.personaIdentity.lockdown = await page.evaluate(() => document.body.dataset.mode);
+    gate(run.personaIdentity.lockdown === 'lockdown', 'Lockdown overrides any runtime mode', String(run.personaIdentity.lockdown));
     await fixture.release();
     await page.waitForFunction(() => document.body.dataset.mode !== 'lockdown', null, { timeout: 15_000 });
-    const released = await page.evaluate(() => document.body.dataset.mode);
-    run.modes.released = released;
-    gate(released === 'classic', "the owner's mode returns when the latch is released", String(released));
-
-    // The presentation choice touches no authority: the matrix and the ECP state are unchanged by any of
-    // the five modes, and no mode request was sent.
-    const matrixBefore = await page.evaluate(() => fetch('/api/autonomy/matrix').then((r) => r.status).catch(() => 'unreachable'));
-    run.modes.matrixProbe = matrixBefore;
-    gate(!['unreachable'].includes(matrixBefore), 'the autonomy matrix is a server route, untouched by modes',
-      String(matrixBefore));
-
-    checkpoint('modes-verified', { pairs: run.modes.pairs.length, locked: underLockdown, released });
+    run.personaIdentity.released = await page.evaluate(() => document.body.dataset.mode);
+    gate(run.personaIdentity.released === 'classic', 'release returns to the neutral theme', String(run.personaIdentity.released));
+    checkpoint('persona-identity-verified', run.personaIdentity);
 
 
     // =========================================================== STEP 4: OVERLAY TAGS =========

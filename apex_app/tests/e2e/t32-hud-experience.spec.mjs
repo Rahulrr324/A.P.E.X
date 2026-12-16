@@ -33,8 +33,7 @@ const reportDir = path.join(here, '..', '..', 'reports', 'screenshots');
 const shotDir = path.join(reportDir, 't32');
 const summaryPath = path.join(reportDir, 't32-hud-run.json');
 const T32_SCHEMA = 'apex.t32.hud-run/1';
-const MODES = ['classic', 'tactical', 'overwatch', 'synthesis', 'quiet'];
-const STATES = [...MODES, 'lockdown'];
+const STATES = ['classic', 'lockdown'];
 
 function playwrightChromiumPath() {
   try {
@@ -708,24 +707,18 @@ test.describe('T-32 HUD experience', () => {
         console.log(`T32_PHASE screenshots:start ${viewport.width}x${viewport.height}`);
         await openDeck(page);
         await setState(page, 'awaiting_approval');
-        for (const mode of MODES) {
-          await page.selectOption('#mode-select', mode);
-          await expect(page.locator('body')).toHaveAttribute('data-mode', mode);
-          // One frame of settle so the screenshot is the mode, not the transition into it.
-          await page.waitForTimeout(120);
-          const file = path.join(shotDir, `t32_${mode}_${viewport.width}x${viewport.height}.png`);
-          await page.screenshot({ path: file, fullPage: false });
-          const size = pngSize(file);
-          expect(size.png, `${mode} screenshot is a real PNG: ${JSON.stringify(size)}`).toBe(true);
-          expect(size.width).toBe(viewport.width);
-          expect(size.height).toBe(viewport.height);
-          run.screenshots.push({
-            state: mode,
-            viewport: `${viewport.width}x${viewport.height}`,
-            file: path.relative(path.join(here, '..', '..'), file),
-            ...size,
-          });
-        }
+        await expect(page.locator('#mode-select')).toHaveCount(0);
+        await expect(page.locator('body')).toHaveAttribute('data-mode', 'classic');
+        const defaultFile = path.join(shotDir, `t32_classic_${viewport.width}x${viewport.height}.png`);
+        await page.screenshot({ path: defaultFile, fullPage: false });
+        const defaultSize = pngSize(defaultFile);
+        expect(defaultSize.png, `default screenshot is a real PNG: ${JSON.stringify(defaultSize)}`).toBe(true);
+        expect(defaultSize.width).toBe(viewport.width);
+        expect(defaultSize.height).toBe(viewport.height);
+        run.screenshots.push({
+          state: 'classic', viewport: `${viewport.width}x${viewport.height}`,
+          file: path.relative(path.join(here, '..', '..'), defaultFile), ...defaultSize,
+        });
         await lockDown(page, 'T-32 Step 2: lockdown screenshot');
         await expect(page.locator('body')).toHaveAttribute('data-mode', 'lockdown');
         await page.waitForTimeout(120);

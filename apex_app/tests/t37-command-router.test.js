@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { ROUTE_KIND, ROUTER_SCHEMA, RECEIPT_SCHEMA, PRESENTATION_MODES, createCommandRouter, routeLine } from '../src/cognition/command-router.js';
+import { ROUTE_KIND, ROUTER_SCHEMA, RECEIPT_SCHEMA, createCommandRouter, routeLine } from '../src/cognition/command-router.js';
 import { createApp } from '../src/app.js';
 import { createUiServer } from '../src/ui/server.js';
 
@@ -51,8 +51,7 @@ test('T-37 router: the argument-carrying routes keep the owner’s words', () =>
   assert.equal(deliberate.argument, 'should we widen the sensor budget');
 
   const mode = routeLine('mode overwatch');
-  assert.equal(mode.kind, ROUTE_KIND.MODE);
-  assert.equal(mode.argument, 'overwatch');
+  assert.equal(mode.kind, ROUTE_KIND.MISSION, 'persona selection is not a dispatch route');
 
   const safety = routeLine('lockdown the sensor is compromised');
   assert.equal(safety.kind, ROUTE_KIND.SAFETY);
@@ -135,13 +134,13 @@ test('T-37 router: every dispatch returns a receipt with the fields the deck ren
     const router = app.commandRouter;
     assert.ok(router, 'the application must compose a router');
     assert.equal(router.schema, ROUTER_SCHEMA);
-    assert.deepEqual(router.modes(), [...PRESENTATION_MODES]);
-
     const receipt = await router.dispatch('mode tactical');
     assert.equal(receipt.schema, RECEIPT_SCHEMA);
     for (const field of ['routeKind', 'actionInvoked', 'targetView', 'ecpDecision', 'verified', 'summary']) {
       assert.ok(field in receipt, `the receipt is missing ${field}`);
     }
+    assert.equal(receipt.routeKind, 'unsupported', 'manual persona selection is refused, not applied');
+    assert.match(receipt.summary, /Unsupported command/);
     // A routing decision is never an authorization, and every receipt says so.
     assert.equal(receipt.authorizesExecution, false);
   } finally {
@@ -220,16 +219,15 @@ test('T-37 router: `deliberate` with no question opens the workspace and invents
   }
 });
 
-test('T-37 router: an unknown mode is refused by name and lists the real ones', async () => {
+test('persona identity cannot be changed through command dispatch', async () => {
   const dir = tempDir();
   try {
     const app = createApp({ dataDir: dir });
-    const receipt = await app.commandRouter.dispatch('mode cinematic');
-    assert.equal(receipt.routeKind, ROUTE_KIND.MODE);
-    assert.equal(receipt.target, null);
-    assert.match(receipt.summary, /not a presentation mode/);
-    for (const mode of PRESENTATION_MODES) {
-      assert.match(receipt.detail, new RegExp(mode));
+    for (const line of ['mode cinematic', 'mode tactical', 'mode quiet']) {
+      const receipt = await app.commandRouter.dispatch(line);
+      assert.equal(receipt.routeKind, 'unsupported', `${line} must not select a persona`);
+      assert.equal(receipt.actionInvoked, null);
+      assert.equal(receipt.authorizesExecution, false);
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -268,12 +266,12 @@ test('T-37 router: lockdown is routed, latches the ECP, and cannot be routed aro
     assert.equal(latched.verified, true, latched.summary);
     assert.equal(app.ecp.killSwitchStatus().active, true, 'the latch did not engage');
 
-    // With the latch engaged, a presentation mode is refused: a mode must not make a stopped system
-    // look calm.
+    // Even under Lockdown, presentation identity remains runtime-derived; there is no mode command
+    // that can select a different persona or claim an ECP decision.
     const mode = await app.commandRouter.dispatch('mode tactical');
-    assert.equal(mode.ecpDecision, 'deny');
-    assert.equal(mode.verified, false);
-    assert.match(mode.summary, /lockdown latch is engaged/);
+    assert.equal(mode.routeKind, 'unsupported');
+    assert.equal(mode.actionInvoked, null);
+    assert.equal(mode.authorizesExecution, false);
 
     // And a capability route is denied by the ECP itself, not by the router deciding for it.
     const sensed = await app.commandRouter.dispatch('sense workspace');
@@ -302,8 +300,9 @@ test('T-37 route: POST /api/command/dispatch returns the receipt and refuses a b
     assert.equal(ok.status, 200);
     const receipt = await ok.json();
     assert.equal(receipt.schema, RECEIPT_SCHEMA);
-    assert.equal(receipt.routeKind, ROUTE_KIND.MODE);
-    assert.equal(receipt.target, 'overwatch');
+    assert.equal(receipt.routeKind, 'unsupported');
+    assert.equal(receipt.target, null);
+    assert.equal(receipt.actionInvoked, null);
 
     const empty = await fetch(`${base}/api/command/dispatch`, {
       method: 'POST', headers, body: JSON.stringify({ line: '   ' }),

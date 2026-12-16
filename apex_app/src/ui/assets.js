@@ -95,14 +95,6 @@ export const UI_PAGE = `<!doctype html>
     <button id="hud-help-toggle" type="button" class="hud-chip" aria-keyshortcuts="?" aria-controls="hud-command-help" aria-expanded="false">
       Help <kbd>?</kbd>
     </button>
-    <label class="visually-hidden" for="mode-select">Presentation mode</label>
-    <select id="mode-select" class="small" aria-label="Presentation mode">
-      <option value="classic">Classic</option>
-      <option value="tactical">Tactical</option>
-      <option value="overwatch">Overwatch</option>
-      <option value="synthesis">Synthesis</option>
-      <option value="quiet">Quiet</option>
-    </select>
     <!-- T-46 STEP 1: the popover. It is a panel, not a modal: it never traps focus, Escape closes it and
          returns focus to this button, and everything it carries is also reachable from the System view.
          The overlay toggle moved INTO it in the second pass: the band keeps two buttons and two
@@ -2721,7 +2713,6 @@ ${CLIENT_CONTRACT_SOURCE}\nconst els = {
   integrations: document.getElementById('integrations'),
   sentinelFull: document.getElementById('sentinel-full'),
   conversationHistory: document.getElementById('conversation-history'),
-  modeSelect: document.getElementById('mode-select'),
   // T-35 Step 1: the visual step-down ladder and the system sensor indicator.
   stepDownSelect: document.getElementById('stepdown-select'),
   stepDownState: document.getElementById('stepdown-state'),
@@ -2761,7 +2752,6 @@ const state = {
   // T-46 STEP 1: whether the measures popover is open. Held here rather than read back from the DOM,
   // for the reason measuresOpen() gives.
   measuresOpen: false,
-  mode: 'classic',
   // T-35 Step 2: the enrolled devices the handoff form offers, and the ledger last read.
   handoffDevices: [],
   handoffLedger: null,
@@ -2853,6 +2843,14 @@ function ownerStatusText(result, label) {
   return { text: '', state: 'available' };
 }
 
+const RUNTIME_PERSONA_MODES = Object.freeze(['classic', 'tactical', 'overwatch', 'synthesis', 'quiet']);
+
+function runtimePersonaMode() {
+  if (state.stateReadAvailable !== true) return null;
+  const candidate = state.last?.runtime?.presentationMode;
+  return RUNTIME_PERSONA_MODES.includes(candidate) ? candidate : null;
+}
+
 function setCore(next, caption) {
   if (!CORE_REACHABLE_STATES.includes(next)
     || !CORE_STATE_DEFINITIONS.some((definition) => definition.id === next && definition.reachability === 'reachable')) {
@@ -2862,12 +2860,11 @@ function setCore(next, caption) {
   const definition = CORE_STATE_DEFINITIONS.find((stateDefinition) => stateDefinition.id === next);
   state.core = next;
   document.body.dataset.coreState = next;
-  // Presentation only: an active ECP latch always presents as Lockdown, whatever mode the
-  // owner selected, and the selector is disabled so the UI cannot imply otherwise. No
-  // authorization decision is made here.
+  // The latch owns the Lockdown presentation. Outside Lockdown, mode-derived persona styling is
+  // applied only when the authoritative snapshot carries a valid runtime mode; no control or command
+  // route can manufacture one.
   const lockdown = next === 'lockdown';
-  document.body.dataset.mode = lockdown ? 'lockdown' : state.mode;
-  if (els.modeSelect) els.modeSelect.disabled = lockdown;
+  document.body.dataset.mode = lockdown ? 'lockdown' : (runtimePersonaMode() || 'classic');
   if (els.coreState) els.coreState.textContent = definition ? definition.label : 'Degraded';
   if (els.coreCaption && caption) els.coreCaption.textContent = caption;
 }
@@ -4584,12 +4581,6 @@ function renderDispatchReceipt(receipt) {
 async function dispatchCommand(line) {
   const receipt = await api('/api/command/dispatch', { method: 'POST', body: { line } });
   renderDispatchReceipt(receipt);
-  // Applying a presentation mode is the deck's job: a mode is presentation, not an API call the
-  // server can make on the owner's behalf. A refused mode is not applied - the latch wins, and the
-  // receipt already says so.
-  if (receipt.routeKind === 'mode' && receipt.target && receipt.ecpDecision !== 'deny') {
-    applyMode(receipt.target);
-  }
   // A receipt that clarified carries a pending question; the rail may have changed too (an approval refused, a
   // latch engaged), so it is re-read rather than assumed.
   //
@@ -8123,8 +8114,19 @@ function renderExecComms() {
     if (els.execCommsTone) els.execCommsTone.textContent = 'Nothing is claimed while the framings are unavailable.';
     return;
   }
-  const mode = MODES.includes(state.mode) ? state.mode : 'classic';
-  const framing = set.framings[mode] ?? set.framings.classic;
+  const mode = runtimePersonaMode();
+  if (!mode || !set.framings[mode]) {
+    els.execCommsHeadline.textContent = 'Executive comms unavailable: no authoritative runtime persona signal is available.';
+    els.execCommsHeadline.dataset.state = 'unavailable';
+    delete els.execCommsHeadline.dataset.mode;
+    delete els.execCommsHeadline.dataset.persona;
+    delete els.execCommsHeadline.dataset.witAllowed;
+    renderList(els.execCommsLines, [], () => null, 'No runtime persona signal is available.');
+    if (els.execCommsTone) els.execCommsTone.textContent = 'Persona identity is unavailable until runtime reports it.';
+    if (els.execCommsPanel) delete els.execCommsPanel.dataset.witAllowed;
+    return;
+  }
+  const framing = set.framings[mode];
   els.execCommsHeadline.textContent = framing.headline;
   els.execCommsHeadline.dataset.state = 'available';
   els.execCommsHeadline.dataset.mode = mode;
@@ -8198,36 +8200,8 @@ function setView(view) {
   }
 }
 
-// T-30 Package 5 (2026-11-19): presentation preferences. They change palette, motion and
-// contrast only. They never call an API, write a store or reach the ECP; a mode is not a
-// permission and the Lockdown presentation is derived from the latch, not selected here.
 const VIEW_ORDER = ['deck', 'conversations', 'missions', 'tasks', 'approvals', 'sentinel', 'memory',
   'documents', 'reasoning', 'council', 'cognition', 'presence', 'system', 'integrations', 'workshop'];
-const MODES = ['classic', 'tactical', 'overwatch', 'synthesis', 'quiet'];
-
-function applyMode(mode) {
-  const next = MODES.includes(mode) ? mode : 'classic';
-  // T-46 STEP 3: while the latch is on, a mode chosen here is NOT taken.
-  //
-  // It is tempting to accept it and let lockdown paint over it, which is what this did: it stored the
-  // choice, so when the latch released the deck showed a mode the owner picked WHILE the alarm was up -
-  // touching the picker under an alarm is not a considered choice, and the owner's actual preference was
-  // silently replaced. The latch owns the presentation while it is on, and releasing it (or turning it
-  // on and off with no choice made) returns the deck to the mode the owner had set.
-  if (state.core === 'lockdown' || document.body.dataset.mode === 'lockdown') {
-    // The select is pulled back to the mode that is actually showing, so the control cannot claim a
-    // choice the deck refused.
-    if (els.modeSelect) els.modeSelect.value = MODES.includes(state.mode) ? state.mode : 'classic';
-    return state.mode;
-  }
-  state.mode = next;
-  if (state.core !== 'lockdown') document.body.dataset.mode = next;
-  if (els.modeSelect && els.modeSelect.value !== next) els.modeSelect.value = next;
-  // T-33 Step 2: the same facts, the voice the owner just chose. The framings are already held, so
-  // this is a selection and not a round trip.
-  renderExecComms();
-  return next;
-}
 
 function applyMotion(reduced) {
   state.reducedMotion = reduced === true;
@@ -8550,7 +8524,6 @@ renderCandidates();
 if (els.doctorRun) els.doctorRun.addEventListener('click', () => { runDoctor(); });
 if (els.handoffStage) els.handoffStage.addEventListener('click', () => { stageHandoff(); });
 if (els.handoffSource) els.handoffSource.addEventListener('change', () => { fillHandoffDevices(); });
-if (els.modeSelect) els.modeSelect.addEventListener('change', () => { applyMode(els.modeSelect.value); });
 if (els.motionToggle) els.motionToggle.addEventListener('click', () => { applyMotion(!state.reducedMotion); });
 if (els.contrastToggle) els.contrastToggle.addEventListener('click', () => { applyContrast(state.contrast !== 'high'); });
 if (els.stepDownSelect) {
@@ -9226,8 +9199,8 @@ function toggleHudPosture() {
 }
 
 // Every number on the strip is a reading the deck already holds: state.core is the projected Core the
-// top bar shows, state.mode is the presentation mode, state.watchpoints and state.standingOrders are
-// the last reads of those two ledgers, and the approval total is the one the Approval Centre rendered. The
+// top bar shows, runtime persona mode comes only from the authoritative snapshot, state.watchpoints and
+// state.standingOrders are the last reads of those ledgers, and the approval total is the one rendered. The
 // strip never fetches. A surface visible on every screen that added a request to every screen would make
 // the compact posture cost more than the full one, which is the opposite of what it is for.
 function syncOverlayStrip() {
@@ -9238,8 +9211,8 @@ function syncOverlayStrip() {
     els.overlayCoreState.dataset.core = String(core);
   }
   if (els.overlayMode) {
-    const mode = document.body.dataset.mode ?? state.mode ?? 'classic';
-    els.overlayMode.textContent = String(mode).toUpperCase();
+    const mode = runtimePersonaMode();
+    els.overlayMode.textContent = mode ? mode.toUpperCase() : 'PERSONA N/A';
   }
   if (els.overlayLockdown) {
     // Three independent readers agree before the strip says OPEN. Any one of them naming an engaged latch
@@ -10731,7 +10704,6 @@ document.body.dataset.motion = state.reducedMotion ? 'reduced' : 'full';
 const contrastQuery = window.matchMedia && window.matchMedia('(prefers-contrast: more)');
 applyMotion(state.reducedMotion);
 applyContrast(!!(contrastQuery && contrastQuery.matches));
-applyMode(state.mode);
 
 let eventSource = null;
 let eventWatchdog = null;

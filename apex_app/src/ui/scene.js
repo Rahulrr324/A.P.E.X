@@ -73,17 +73,15 @@ export { MAX_STAGE };
 // V2-0105. So the six are five presentation personas + ULTRON (standing order running) + ENGAGED
 // (critical incident), and the last two are driven by state and are not selectable.
 //
-// The fingerprint is the part that makes "presentation only" checkable. If two identities produced the
-// same fingerprint they would be the same screen with a different word on it, and a manual selector
-// that changes nothing would look like it worked.
+// The fingerprint is the part that makes each runtime identity's presentation change checkable. If two
+// identities produced the same fingerprint they would be the same screen with a different word on it.
 import { PERSONAS, EXEC_MODES } from '../cognition/persona-comms.js';
 
 /**
  * The identity table: runtime-derived presentation personas plus state-driven ULTRON and ENGAGED status.
  *
  * `drivenBy` names the CONDITION, not a flag to be set by hand. A state-driven identity is produced by
- * `resolveIdentity` reading real data, and the selector is disabled while either is in force - a control
- * that cannot take effect must not look like it can.
+ * `resolveIdentity` reading real data; no persona selector is rendered on this route.
  */
 export const IDENTITIES = Object.freeze([
   ...EXEC_MODES.map((mode) => Object.freeze({
@@ -266,6 +264,19 @@ export function identitySignalsFrom({ standingOrders = null, state = null } = {}
   };
 }
 
+/** Convert the authoritative task-progress reading into the renderer's only accepted arc inputs. */
+export function progressPresentation(progress) {
+  if (!progress || progress.available !== true) {
+    return { value: null, reason: progress && progress.reason ? progress.reason : 'task progress unavailable' };
+  }
+  if (progress.activeTasks === 0) return { value: null, reason: 'idle: no active tasks' };
+  if (Number.isInteger(progress.completedSteps) && Number.isInteger(progress.totalSteps)
+    && progress.totalSteps > 0 && progress.completedSteps >= 0 && progress.completedSteps <= progress.totalSteps) {
+    return { value: progress.completedSteps / progress.totalSteps, reason: null };
+  }
+  return { value: null, reason: 'task progress unavailable — incomplete or inconsistent reading' };
+}
+
 /** The resolved identity plus the signals that produced it, in one object for the route to return. */
 export function resolveIdentityWithSignals({ signals, lockdown = false }) {
   const resolved = resolveIdentity({
@@ -280,10 +291,10 @@ export function resolveIdentityWithSignals({ signals, lockdown = false }) {
 /**
  * Which identity the screen should show.
  *
- * Precedence is the whole point of this function, and it is the charter's rule: a LOCKDOWN overrides
- * every manual choice, and a running standing order forces ENGAGED. Only when neither is true does a
- * manual selection apply - and a manual selection is ALWAYS tagged PREVIEW, because a choice made in
- * a menu is a preview of a presentation, never an instruction to the machine.
+ * Precedence is the whole point of this function: a LOCKDOWN overrides the ordinary runtime persona
+ * while preserving ENGAGED as a separate incident status; a critical incident otherwise leaves the
+ * runtime persona intact, and a running standing order drives ULTRON. Only a validated runtime signal
+ * can select one of the five ordinary personas; absent or ambiguous signals remain unavailable.
  *
  * ── `statusMode`: WHO OWNS THE PERSONA SLOT, AND WHAT IS TRUE ALONGSIDE IT (2026-12-11) ──────────────
  *
@@ -549,15 +560,8 @@ const SCENE_PAGE_BASE = `<!doctype html>
        documented contract is "no state, no claim", while a lockdown is a presentation posture, not a state.
        Hidden with no attribute value, so no status means nothing is claimed on screen. -->
   <span class="badge persona-status" id="scene-persona-status" data-status="" hidden></span>
-  <!-- A4: the PREVIEW tag. It is present in the DOM from the start and hidden until a manual selection
-       makes it true - a tag that is created on demand can be forgotten by the code path that needs it,
-       and a manual selection that is not marked is an identity change the owner did not authorize. -->
-  <!-- STAGE A RESIDUAL (item 1): WHY the identity changed, and what it means.
-       PREVIEW says a manual choice is being shown; this says what the machine is doing when the choice
-       was taken away. ULTRON and ENGAGED are states, not choices, and the charter requires the limits of
-       that state be VISIBLE rather than implied - so the framing sentence the identity already carries
-       is rendered here instead of staying in the data. It is present but empty until a state drives the
-       identity: no tag, no claim. -->
+  <!-- The state tag is separate from persona identity. It remains empty until a real state-driven identity
+       (ULTRON or ENGAGED) supplies its framing, so no condition means no claim. -->
   <span class="badge state-tag" id="scene-state-tag" data-driven-by="none" hidden></span>
   <span class="badge" id="scene-latch" data-latch="clear">LATCH: CLEAR</span>
   <span class="badge" id="scene-daemon" data-daemon="stopped">daemon: not running</span>
@@ -610,6 +614,7 @@ const SCENE_PAGE_BASE = `<!doctype html>
     </section>
   </aside>
   <section class="scene-core-region" id="core-region" aria-label="Core">
+    <p class="scene-wordmark" id="scene-wordmark">APEX</p>
     <div class="core-stage" id="core-stage">
 ${CORE_SVG}
     </div>
@@ -701,11 +706,13 @@ export const SCENE_CSS = `/* STAGE A1 (2026-12-01): the new scene's stylesheet.
    pushing the page taller. There is NO overflow:hidden on html or body - the page not scrolling is a
    property to be measured, not a clamp applied to hide the measurement. */
 :root {
-  --ink: #e8eef7; --muted: #9fb0c6; --line: rgba(120, 170, 220, 0.22);
-  --cyan: #35d0ff; --amber: #ffb000; --red: #ff5a4d;
-  --violet: #a98bff; --green: #4de3a0; --grey: #8d99a8; --ultron: #bfe4ff;
+  /* The scene and Desk share this exact owner-approved palette. Identity accents below are aliases
+     of these tokens, never additional hues, so a persona cannot silently introduce a new colour. */
+  --ink: #DCEBFF; --muted: #7FA3C7; --line: rgba(127, 163, 199, 0.22);
+  --cyan: #00E5FF; --amber: #FFB000; --red: #E10600;
+  --green: #2BFF88; --violet: var(--amber); --grey: var(--muted); --ultron: var(--ink);
   --accent: var(--cyan);
-  --bg: #04070d;
+  --bg: #05080F;
 }
 /* A-REV item 5: the identity accent, from an ATTRIBUTE rather than an inline custom property.
    :root keeps cyan as the fallback so the page is correct before the identity has been resolved. */
@@ -733,24 +740,24 @@ body {
 }
 .boot-overlay {
   position: fixed; inset: 0; z-index: 50;
-  background: rgba(4, 7, 13, .97);
+  background: rgba(5, 8, 15, .97);
   display: flex; align-items: center; justify-content: center;
 }
 .boot-overlay[hidden] { display: none; }
-.boot-panel { width: min(92vw, 460px); border: 1px solid var(--line); padding: 1.1rem 1.2rem; background: rgba(6, 11, 20, .98); }
+.boot-panel { width: min(92vw, 460px); border: 1px solid var(--line); padding: 1.1rem 1.2rem; background: rgba(5, 8, 15, .98); }
 .boot-title { margin: 0 0 .7rem; font-size: 1rem; letter-spacing: .5em; font-weight: 500; color: var(--ink); }
 .boot-checks { list-style: none; margin: 0; padding: 0; font-size: .76rem; }
 .boot-checks li { display: flex; justify-content: space-between; gap: .75rem; padding: .18rem 0; color: var(--muted); }
 .boot-checks li[data-state="pass"] { color: var(--ink); }
-.boot-checks li[data-state="failed"] { color: var(--red); }
+.boot-checks li[data-state="failed"] { color: var(--ink); border-left: 2px solid var(--red); padding-left: .35rem; }
 .boot-checks li[data-state="degraded"] { color: var(--amber); }
 .boot-checks li[data-state="not_configured"] { color: var(--muted); font-style: italic; }
 .boot-checks li[data-state="pending"] { color: var(--muted); }
 .boot-status { margin: .7rem 0 0; font-size: .72rem; color: var(--muted); letter-spacing: .06em; }
-.boot-status[data-state="failed"] { color: var(--red); }
+.boot-status[data-state="failed"] { color: var(--ink); border-left: 2px solid var(--red); padding-left: .35rem; }
 .boot-status[data-state="degraded"] { color: var(--amber); }
 .boot-skip {
-  margin-top: .8rem; background: transparent; color: var(--cyan); border: 1px solid rgba(53,208,255,.45);
+  margin-top: .8rem; background: transparent; color: var(--cyan); border: 1px solid rgba(0, 229, 255,.45);
   border-radius: 2px; padding: .3rem .8rem; font: inherit; font-size: .72rem; letter-spacing: .1em; cursor: pointer;
 }
 @media (prefers-reduced-motion: reduce) { .boot-overlay { transition: none; } }
@@ -770,7 +777,7 @@ body {
   width: auto; height: auto; margin: 0; padding: 4px 8px;
   clip-path: none; overflow: visible;
   background: var(--bg); color: var(--ink);
-  border: 1px solid rgba(53, 208, 255, .6);
+  border: 1px solid rgba(0, 229, 255, .6);
 }
 
 /* A1: one compact header row, 48px, must not wrap. */
@@ -789,7 +796,7 @@ body {
    into a second one". */
 .scene-header > * { white-space: nowrap; flex: 0 0 auto; line-height: 1; }
 #scene-clock { font-variant-numeric: tabular-nums; color: var(--ink); letter-spacing: .08em; }
-#owner-badge { color: var(--cyan); border-color: rgba(53, 208, 255, .4); }
+#owner-badge { color: var(--cyan); border-color: rgba(0, 229, 255, .4); }
 
 /* A1: the main band. min-height:0 is what lets the rails scroll inside themselves instead of making the
    page taller - the single most important layout rule in this file. */
@@ -859,8 +866,8 @@ body {
   position: absolute; inset: 0; overflow: hidden; z-index: 0; visibility: hidden;
 }
 .beam-band svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.beam-band .beam { stroke: rgba(120, 190, 240, .38); stroke-width: 1; fill: none; visibility: visible; }
-.beam-band .beam-live { stroke: rgba(214, 178, 96, .55); }
+.beam-band .beam { stroke: rgba(127, 163, 199, .38); stroke-width: 1; fill: none; visibility: visible; }
+.beam-band .beam-live { stroke: rgba(255, 176, 0, .55); }
 .scene-rail, .scene-core-region { position: relative; z-index: 1; }
 
 /* A1: modules are borderless line-art, not cards. No border, no shadow, no background. This is exactly
@@ -873,34 +880,34 @@ body {
 /* A1: panels scroll INSIDE. The A1 gate requires every overflow panel to declare a scroller and reach
    its last child; this is that declaration. */
 .module-body { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; max-height: 46vh; }
-.module-body li { padding: .18rem 0; border-bottom: 1px solid rgba(120,170,220,.08); color: var(--muted); }
+.module-body li { padding: .18rem 0; border-bottom: 1px solid rgba(127,163,199,.08); color: var(--muted); }
 .module-empty { margin: 0; color: var(--muted); font-style: italic; font-size: .72rem; }
 
 /* STAGE B: the provenance stamp. It rides in the heading so a module cannot be read without it, and its
    tooltip carries the exact endpoint and instant. The visible part is the AGE, because "how old is this
    number" is the question a reader actually has; the tier is a word beside it. */
-.module-stamp { float: right; font-size: .58rem; letter-spacing: .06em; color: rgba(150,175,205,.62); font-weight: 400; text-transform: none; }
+.module-stamp { float: right; font-size: .58rem; letter-spacing: .06em; color: rgba(127, 163, 199,.62); font-weight: 400; text-transform: none; }
 .module-stamp::before { content: attr(data-tier) " · "; }
-.module[data-evidence-tier="derived"] .module-stamp { color: rgba(200,178,120,.72); }
-.module[data-evidence-tier="measured"] .module-stamp { color: rgba(150,205,175,.7); }
+.module[data-evidence-tier="derived"] .module-stamp { color: rgba(255, 176, 0,.72); }
+.module[data-evidence-tier="measured"] .module-stamp { color: rgba(43, 255, 136,.7); }
 
 /* A stale module says so on the module itself, not only in a banner at the top of a screen the reader
    has scrolled past. The marker is a rule ON every module, so it cannot be missed on one of nine. */
 .module[data-stale="true"] { opacity: .55; }
 .module[data-stale="true"] h2::after {
   content: 'stale'; margin-left: .5em; font-size: .58rem; letter-spacing: .08em;
-  color: rgba(226,150,120,.92); text-transform: none;
+  color: rgba(225, 6, 0,.92); text-transform: none;
 }
 .scene-stream {
   margin: .15rem 0 0; font-size: .64rem; letter-spacing: .1em; text-transform: uppercase;
-  color: rgba(226,150,120,.92);
+  color: rgba(225, 6, 0,.92);
 }
 .scene-stream[hidden] { display: none; }
 
 /* STAGE B2: a graph cell. The SVG stretches; the LABEL says how many samples are behind the line, so a
    two-point line reads as a two-point line rather than as a trend. */
 .hud-graph { display: flex; flex-direction: column; gap: .1rem; padding: .2rem 0; }
-.hud-spark { width: 100%; height: 24px; display: block; color: rgba(130,190,240,.85); }
+.hud-spark { width: 100%; height: 24px; display: block; color: rgba(127, 163, 199,.85); }
 .hud-graph-label, .hud-graph-short {
   font-size: .58rem; letter-spacing: .08em; color: var(--muted);
 }
@@ -914,7 +921,7 @@ body {
    content, which is what run 48096910887 reported as three overflowing elements. min-width:0 lets the
    flex item shrink below its min-content width, and the date wraps rather than pushes. */
 .hud-clock { display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
-.hud-clock-time { font-size: 1.45rem; line-height: 1; letter-spacing: .04em; font-variant-numeric: tabular-nums; color: rgba(226,236,248,.96); }
+.hud-clock-time { font-size: 1.45rem; line-height: 1; letter-spacing: .04em; font-variant-numeric: tabular-nums; color: rgba(220, 235, 255,.96); }
 .hud-clock-date {
   font-size: .62rem; letter-spacing: .05em; color: var(--muted);
   min-width: 0; overflow-wrap: anywhere; white-space: normal;
@@ -936,6 +943,10 @@ body {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   border: 0; background: transparent; box-shadow: none;
   min-width: 0; min-height: 0;
+}
+.scene-wordmark {
+  margin: 0 0 .25rem; color: var(--ink); text-align: center;
+  font-size: .72rem; font-weight: 600; letter-spacing: .48em; line-height: 1.2;
 }
 .core-stage {
   width: min(56vh, 40vw); height: min(56vh, 40vw);
@@ -963,31 +974,31 @@ body {
 .bloom-ring.depth-2 { opacity: 0.21; stroke-width: 0.8; }
 .bloom-ring.depth-3 { opacity: 0.145; stroke-width: 0.7; }
 .bloom-ring.depth-4 { opacity: 0.08; stroke-width: 0.6; }
-.tick { stroke: rgba(150, 200, 240, .55); stroke-width: .28; }
-.tick.major { stroke: rgba(180, 225, 255, .9); stroke-width: .5; }
+.tick { stroke: rgba(127, 163, 199, .55); stroke-width: .28; }
+.tick.major { stroke: rgba(220, 235, 255, .9); stroke-width: .5; }
 @keyframes ring-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-.accent-dot { fill: rgba(214, 178, 96, .85); }
+.accent-dot { fill: rgba(255, 176, 0, .85); }
 .accent-ring { animation: ring-spin 42s linear infinite; transform-origin: 50px 50px; }
 
 /* STAGE A-REV item 2: HUD widgets. Line-art only - a bar is a rule with a fill, a sparkline is one
    polyline, a row is two text runs. No raster, no charts library, no colour that means nothing. */
 .hud-bar { display: grid; grid-template-columns: minmax(0, 7.5em) 1fr auto; align-items: center; gap: .5em; padding: .18em 0; }
-.hud-bar-label { color: rgba(190, 214, 234, .75); font-size: .72em; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hud-bar-track { position: relative; height: 3px; background: rgba(120, 160, 200, .18); border-radius: 2px; overflow: hidden; }
+.hud-bar-label { color: rgba(220, 235, 255, .75); font-size: .72em; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud-bar-track { position: relative; height: 3px; background: rgba(127, 163, 199, .18); border-radius: 2px; overflow: hidden; }
 .hud-bar-fill { position: absolute; inset: 0 auto 0 0; width: 0;
-  background: linear-gradient(90deg, rgba(120, 190, 240, .85), rgba(214, 178, 96, .9)); }
+  background: linear-gradient(90deg, rgba(127, 163, 199, .85), rgba(255, 176, 0, .9)); }
 ${BAR_FILL_RULES}
-.hud-bar-value { color: rgba(226, 238, 248, .9); font-size: .72em; font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; }
-.hud-spark { width: 100%; height: 22px; color: rgba(120, 190, 240, .8); display: block; padding: .3em 0 .1em; }
-.hud-row { display: flex; align-items: baseline; justify-content: space-between; gap: .6em; padding: .16em 0; border-bottom: 1px solid rgba(110, 150, 190, .1); }
-.hud-row-main { color: rgba(222, 234, 245, .92); font-size: .78em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hud-row-meta { color: rgba(170, 198, 222, .7); font-size: .7em; letter-spacing: .03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.hud-row.risk-high .hud-row-meta, .hud-row.risk-critical .hud-row-meta { color: rgba(232, 122, 92, .95); }
+.hud-bar-value { color: rgba(220, 235, 255, .9); font-size: .72em; font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; }
+.hud-spark { width: 100%; height: 22px; color: rgba(127, 163, 199, .8); display: block; padding: .3em 0 .1em; }
+.hud-row { display: flex; align-items: baseline; justify-content: space-between; gap: .6em; padding: .16em 0; border-bottom: 1px solid rgba(127, 163, 199, .1); }
+.hud-row-main { color: rgba(220, 235, 255, .92); font-size: .78em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud-row-meta { color: rgba(127, 163, 199, .7); font-size: .7em; letter-spacing: .03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hud-row.risk-high .hud-row-meta, .hud-row.risk-critical .hud-row-meta { color: rgba(225, 6, 0, .95); }
 
 /* A collapsed module takes no box at all. Not "hidden but occupying space" - absent. */
 .module[data-empty="true"] { display: none !important; }
-.pblock { fill: none; stroke: rgba(120, 180, 225, .22); stroke-width: 1.1; }
-.pblock.on { stroke: var(--cyan); filter: drop-shadow(0 0 1.2px rgba(53,208,255,.8)); }
+.pblock { fill: none; stroke: rgba(127, 163, 199, .22); stroke-width: 1.1; }
+.pblock.on { stroke: var(--cyan); filter: drop-shadow(0 0 1.2px rgba(0, 229, 255,.8)); }
 .core-glyph path { fill: none; stroke: var(--cyan); stroke-width: .7; }
 .core-glyph circle { fill: var(--cyan); }
 .core-word {
@@ -1001,29 +1012,29 @@ ${BAR_FILL_RULES}
   font-size: .72rem; letter-spacing: .06em;
   flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
-.scene-header #scene-sound[aria-pressed="true"] { color: var(--cyan); border-color: rgba(53,208,255,.45); }
+.scene-header #scene-sound[aria-pressed="true"] { color: var(--cyan); border-color: rgba(0, 229, 255,.45); }
 body[data-core-state="degraded"] .core-word { color: var(--amber); }
-body[data-core-state="lockdown"] .core-word { color: var(--red); }
+body[data-core-state="lockdown"] .core-word { color: var(--ink); text-shadow: 0 0 8px rgba(225, 6, 0, .95); }
 
 /* A1: the docked command line. Docked at the bottom of the viewport, never scrolling away. */
 .scene-command {
   flex: 0 0 auto; display: flex; gap: .5rem; align-items: center;
-  padding: .5rem .75rem; border-top: 1px solid var(--line); background: rgba(4, 7, 13, .92);
+  padding: .5rem .75rem; border-top: 1px solid var(--line); background: rgba(5, 8, 15, .92);
 }
 #scene-input {
-  flex: 1 1 auto; min-width: 0; background: rgba(10, 18, 30, .9); color: var(--ink);
+  flex: 1 1 auto; min-width: 0; background: rgba(5, 8, 15, .9); color: var(--ink);
   border: 1px solid var(--line); border-radius: 2px; padding: .42rem .6rem; font: inherit;
 }
 #scene-input::placeholder { color: var(--muted); }
 #scene-send {
-  background: transparent; color: var(--cyan); border: 1px solid rgba(53,208,255,.45);
+  background: transparent; color: var(--cyan); border: 1px solid rgba(0, 229, 255,.45);
   border-radius: 2px; padding: .42rem .8rem; font: inherit; letter-spacing: .08em; cursor: pointer;
 }
 /* A4: the identity accent. The Core's strokes read --accent, so changing identity is visible on the
    Core itself rather than only in a badge - otherwise "six identities" would mean six words. */
 .core-ring, .tick.major, .core-glyph path, .core-glyph circle { stroke: var(--accent); }
 .core-glyph circle { fill: var(--accent); }
-.preview-tag { color: var(--amber) !important; border-color: rgba(255,176,0,.5) !important; }
+.preview-tag { color: var(--amber) !important; border-color: rgba(255, 176, 0,.5) !important; }
 /* STAGE A RESIDUAL (item 1): the state tag is a SENTENCE, not a word, so it may not stretch the 48px
    header or push the command line down. It is bounded, truncated with an ellipsis, and carries the full
    text in the title attribute for a pointer. The colour follows the accent, so ULTRON reads cool and
@@ -1032,10 +1043,16 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
    same header rules as the state tag: a nowrap row whose every other child is flex: 0 0 auto, so this one
    must be able to YIELD. It is short by construction (one word), but a chip that cannot shrink is how the
    48px header was broken twice before, so it shrinks for the same reason rather than by luck. */
-.persona-status { color: var(--red) !important; border-color: rgba(255, 90, 77, .55) !important;
+.persona-status { color: var(--ink) !important; border-color: rgba(225, 6, 0, .8) !important;
+  background: rgba(225, 6, 0, .12);
   flex: 0 1 auto; min-width: 0; max-width: 12ch;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 720px) { .persona-status { display: none; } }
+@media (max-width: 720px) {
+  .scene-header #scene-mode, .scene-header .persona-status {
+    font-size: .56rem; letter-spacing: .035em; padding: .1rem .25rem;
+  }
+  .scene-header .persona-status { display: inline-block; max-width: 8ch; }
+}
 .state-tag { color: var(--accent) !important; border-color: currentColor !important;
   /* It must SHRINK, not just be capped. Every child of the header is flex: 0 0 auto (the header is a
      nowrap row and nothing in it may reflow), so a tag with only a max-width keeps its full intrinsic
@@ -1130,7 +1147,7 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
      B1's borderless rule is deliberately relaxed, and it is relaxed for the phone only.
      The selector keys on the module class rather than a stamp attribute: every mounted module has one,
      and an attribute that only some modules carry would leave the rest invisible at the edge. */
-  .scene-rail > .module { border-left: 1px solid rgba(120,170,220,.18); padding-left: .5rem; }
+  .scene-rail > .module { border-left: 1px solid rgba(127,163,199,.18); padding-left: .5rem; }
 }
 
 /* A5: the tab bar is a phone control. Hidden by default, shown inside the phone breakpoint. */
@@ -1139,14 +1156,14 @@ body[data-core-state="lockdown"] .core-word { color: var(--red); }
 @media (max-width: 720px) {
   .scene-tabs {
     display: flex; gap: .35rem; padding: .35rem .5rem;
-    border-top: 1px solid var(--line); background: rgba(4, 7, 13, .96);
+    border-top: 1px solid var(--line); background: rgba(5, 8, 15, .96);
   }
   .scene-tab {
     flex: 1 1 0; min-width: 0; background: transparent; color: var(--muted);
     border: 1px solid var(--line); border-radius: 2px; padding: .4rem .2rem;
     font: inherit; font-size: .68rem; letter-spacing: .06em; cursor: pointer;
   }
-  .scene-tab[aria-current="true"] { color: var(--cyan); border-color: rgba(53,208,255,.45); }
+  .scene-tab[aria-current="true"] { color: var(--cyan); border-color: rgba(0, 229, 255,.45); }
 
   /* A5: SWIPEABLE CARDS.
      The two rails become one horizontally-scrolling strip with scroll snap, so the modules are browsed
@@ -1195,6 +1212,7 @@ export const SCENE_CLIENT = `'use strict';
    the rotation is measurable by sampling transforms - which is what the acceptance walk does. */
 (function () {
   var SCHEMA = '${SCENE_SCHEMA}';
+  var progressPresentation = ${progressPresentation.toString()};
   var layers = Array.prototype.slice.call(document.querySelectorAll('.ring-layer'));
   var blocks = Array.prototype.slice.call(document.querySelectorAll('.pblock'));
   var wordEl = document.getElementById('core-word');
@@ -2443,7 +2461,7 @@ export const SCENE_CLIENT = `'use strict';
           // AND RE-READ THE IDENTITY. A lockdown typed here sets the ECP latch, which changes BOTH the
           // identity and the separate status chip - and nothing else on this page would re-read them. The
           // identity is not polled (B3 removed the 2s timer), so without this the page would keep showing
-          // the pre-command persona until a storage event, a tab switch or a reload. Found by driving the
+          // the pre-command identity until the visibility refresh or a reload. Found by driving the
           // real command line, in the same way the same defect was found on /desk.
           refreshIdentity();
         });
@@ -2502,17 +2520,8 @@ export const SCENE_CLIENT = `'use strict';
         var approvals = results[1];
         var word = deriveState(state, approvals);
         setState(word.word, word.reason);
-        var progress = state.taskProgress;
-        if (!progress || progress.available !== true) {
-          setProgress(null, progress && progress.reason ? progress.reason : 'task progress unavailable');
-        } else if (progress.activeTasks === 0) {
-          setProgress(null, 'idle: no active tasks');
-        } else if (Number.isInteger(progress.completedSteps) && Number.isInteger(progress.totalSteps)
-          && progress.totalSteps > 0 && progress.completedSteps >= 0 && progress.completedSteps <= progress.totalSteps) {
-          setProgress(progress.completedSteps / progress.totalSteps);
-        } else {
-          setProgress(null, 'task progress unavailable — incomplete or inconsistent reading');
-        }
+        var progressView = progressPresentation(state.taskProgress);
+        setProgress(progressView.value, progressView.reason);
 
         // STAGE B1/B3: THE MODULES ARE FED BY THE STREAM, NOT BY THIS READ.
         //
@@ -2823,9 +2832,8 @@ export const SCENE_CLIENT = `'use strict';
   // --- A4: identities ---------------------------------------------------------------------------
   //
   // The identities are RENDERED here and DECIDED on the server (IDENTITIES + resolveIdentity in
-  // scene.js). The client may not invent a precedence order, because the rule that matters - a
-  // lockdown overrides a manual selection - is a safety rule and belongs where it can be tested
-  // without a browser.
+  // scene.js). The client may not invent a precedence order; lockdown and incident precedence belong
+  // where they can be tested without a browser.
   // STAGE A RESIDUAL (item 1): framing travels with the identity.
   //
   // This line mapped only { id, persona, stateDriven }, so entry.framing was undefined inside the page and
@@ -2865,13 +2873,8 @@ export const SCENE_CLIENT = `'use strict';
       personaStatusEl.setAttribute('data-status', statusMode);
       personaStatusEl.hidden = statusMode === '';
     }
-    // STAGE A RESIDUAL (item 1): a state-driven identity shows WHAT limits it.
-    //
-    // ULTRON and ENGAGED take the screen away from the owner without asking, so the reason has to be on
-    // the screen, not in the payload. The sentence comes from the identity's own framing field, and
-    // incident's cause is appended when the product reported one - so the tag says "a critical incident
-    // is in progress" AND "resource pressure is critical (...)", which is the difference between a mood
-    // and a measurement. A manual selection shows PREVIEW instead; the two are never both true.
+    // State-driven identities show their real cause beside the persona/status, not only in the payload.
+    // The framing comes from the identity table and an incident cause is appended only when reported.
     if (stateTag) {
       var stateDriven = entry.stateDriven === true;
       stateTag.hidden = !stateDriven;
@@ -2901,11 +2904,8 @@ export const SCENE_CLIENT = `'use strict';
     // block count now come from the identity's own shape, and the DOM is rebuilt so a test can count the
     // rendered nodes rather than trust the table.
     applyStructure(entry.id);
-    // STAGE A TIGHTENING (item 4), found in CI 47518064637 by the assertion that ULTRON locks the
-    // selector: 'locked' was NOT in this return, so both callers evaluated applied.locked === true
-    // against undefined and never disabled the select. The attribute on <html> was always right
-    // (data-identity-locked), which is why every static test passed - the page SAID it was locked while
-    // the menu stayed operable. A flag that is published but not returned is a flag nobody consumes.
+    // Keep the resolver's lock state in the returned reading so diagnostics and tests can verify it;
+    // it is descriptive only.
     return {
       id: entry.id,
       persona: entry.persona,
@@ -3156,15 +3156,9 @@ export const SCENE_CLIENT = `'use strict';
       }).then(applyIdentity);
   }
 
-  // STAGE A TIGHTENING (item 4): IDENTITY IS POLLED, not fetched once.
-  //
-  // A4 resolved the identity on load and on a manual change, which meant a standing-order routine that
-  // started while the page was open never turned the screen to ULTRON. A state-driven identity that only
-  // changes when you reload is not state-driven - it is a reading of the state at page load.
-  //
-  // This is a separate timer from the 3s state poll, with its own cadence, because the two read
-  // different things and a slow identity read must not stall the state word.
-  var identityTimer = null;
+  // Identity is fetched from the server on load, after a command that may change real safety state,
+  // and once when the tab becomes visible again. It is never selected or persisted in browser storage.
+  var identityListening = false;
   function refreshIdentity() {
     return resolveIdentityRemote().catch(function (error) {
       document.documentElement.setAttribute('data-identity-error', String(error && error.message ? error.message : error));
@@ -3172,31 +3166,14 @@ export const SCENE_CLIENT = `'use strict';
     });
   }
   window.__apexScene.refreshIdentity = refreshIdentity;
-  function startIdentityPolling() {
-    // B3: THE IDENTITY IS NO LONGER POLLED.
-    //
-    // What was here was a 2-second /api/identity read for the life of the page, to notice a change made
-    // in another tab. It is now event-driven twice over: the scene's own select control re-reads after it
-    // applies a change, and the storage event notices a change made in a sibling tab. Neither is a poll.
-    if (identityTimer !== null) return;
-    identityTimer = -1;    // sentinel: "listening" rather than "on a timer"
-    window.addEventListener('storage', onIdentityStorage);
-    document.addEventListener('visibilitychange', onIdentityVisible);
-  }
-  function onIdentityStorage(event) {
-    if (!event || event.key === null || event.key === 'apex.identity') refreshIdentity();
-  }
   function onIdentityVisible() {
     if (!document.hidden) refreshIdentity();
   }
-  function stopIdentityPolling() {
-    if (identityTimer === null) return;
-    window.removeEventListener('storage', onIdentityStorage);
-    document.removeEventListener('visibilitychange', onIdentityVisible);
-    identityTimer = null;
+  function startIdentityRefreshListeners() {
+    if (identityListening) return;
+    identityListening = true;
+    document.addEventListener('visibilitychange', onIdentityVisible);
   }
-  // A tab that becomes visible re-reads once, because a change made in another tab while this one was
-  // hidden is not something a storage event can always deliver. One read, not a timer.
 
   // --- A3: the boot sequence --------------------------------------------------------------------
   //
@@ -3430,7 +3407,7 @@ export const SCENE_CLIENT = `'use strict';
   setState('INITIALIZING', 'reading the machine');
   // A4: paint the identity the server resolves for the first load. A page that shows its default
   // persona before asking has already told the owner something that may be wrong.
-  refreshIdentity().then(function () { startIdentityPolling(); });
+  refreshIdentity().then(function () { startIdentityRefreshListeners(); });
   runBoot().then(function () {
     // The scene's own read starts immediately either way. The boot sequence measures readiness; it does
     // not gate the scene behind itself, because a page that shows nothing until it is "ready" has no way

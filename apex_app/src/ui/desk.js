@@ -206,9 +206,10 @@ export const DESK_PAGE = `<!doctype html>
   <aside class="readiness-note" aria-labelledby="readiness-title">
     <strong id="readiness-title">NOT READY FOR CUTOVER</strong>
     <ul>
-      <li>Owner visual acceptance and screenshot review are pending.</li>
+      <li>Owner visual acceptance and desktop, tablet, and mobile screenshot review are pending.</li>
       <li>Notepad input readback remains UNVERIFIED.</li>
-      <li>Parity with /scene has not been accepted by the owner.</li>
+      <li>Parity gap: /desk has no /scene-equivalent live host/workspace module rails or measured task-progress block arc.</li>
+      <li>Parity with /scene has not been accepted by the owner; /desk remains separate and non-default.</li>
     </ul>
   </aside>
 
@@ -281,22 +282,19 @@ export const DESK_CSS = `/* DESK-1 — /desk stylesheet. PROVISIONAL: no human v
      claim that the two sets matched was TRUE of the product and the mockup between themselves and FALSE
      with respect to this sheet; the superseding note in DESK_1_CORRECTION_REPORT.md records that.
 
-     Two values are derived from the owner's set rather than new: --accent-warm is arc-cyan lifted toward
-     text-hi (the Core's centre word needs to sit apart from the ring at the same hue), and the --*-rgb
-     triplets are the same colours in the form rgba() needs. Neither introduces a colour that is not in
-     the sheet. */
+     Supporting values are alpha variants of the approved palette; they do not add new hues. */
   --void: #05080F;
   --grid: rgba(127, 163, 199, 0.045);
   --grid-major: rgba(127, 163, 199, 0.075);
   --grid-step: 48px;
   --accent: #00E5FF;
-  --accent-dim: #0A7387;
-  --accent-warm: #9BF2FF;
+  --accent-dim: rgba(0, 229, 255, 0.45);
+  --accent-warm: #00E5FF;
   --accent-rgb: 0, 229, 255;
   --text: #DCEBFF;
   --text-hi: #DCEBFF;
   --text-dim: #7FA3C7;
-  --text-faint: #4A6280;
+  --text-faint: #7FA3C7;
   --warn: #FFB000;
   --warn-rgb: 255, 176, 0;
   --critical: #E10600;
@@ -334,8 +332,8 @@ html, body {
   background-image:
     repeating-linear-gradient(to right, var(--grid) 0 1px, transparent 1px var(--grid-step)),
     repeating-linear-gradient(to bottom, var(--grid) 0 1px, transparent 1px var(--grid-step));
-  -webkit-mask-image: radial-gradient(75% 65% at 50% 50%, #000 30%, transparent 100%);
-  mask-image: radial-gradient(75% 65% at 50% 50%, #000 30%, transparent 100%);
+  -webkit-mask-image: radial-gradient(75% 65% at 50% 50%, #05080F 30%, transparent 100%);
+  mask-image: radial-gradient(75% 65% at 50% 50%, #05080F 30%, transparent 100%);
 }
 
 .desk { position: relative; width: 100%; min-height: 100vh; z-index: 1; }
@@ -383,15 +381,15 @@ html, body {
 .persona-status {
   position: absolute; top: 5.19vh; left: 50%; transform: translateX(-50%); z-index: 6;
   font-size: clamp(6.5px, 0.85vh, 9px); letter-spacing: 0.26em; text-transform: uppercase;
-  color: var(--critical); border: 1px solid rgba(var(--critical-rgb), 0.55);
-  border-radius: var(--radius); padding: 1px 6px; white-space: nowrap;
+  color: var(--text); border: 1px solid rgba(var(--critical-rgb), 0.8);
+  background: rgba(var(--critical-rgb), 0.12); border-radius: var(--radius); padding: 1px 6px; white-space: nowrap;
 }
 .persona-status[data-status=""] { display: none; }
 .topright { display: flex; align-items: center; justify-content: flex-end; gap: 0.7vw; }
 
 .latch-pill {
   display: inline-flex; align-items: center; gap: 0.4vw;
-  height: clamp(18px, 2.2vh, 26px); padding: 0 0.7vw; border-radius: 999px;
+  height: clamp(18px, 2.2vh, 26px); padding: 0 0.7vw; border-radius: var(--radius);
   font-size: clamp(7px, 0.9vh, 10px); letter-spacing: 0.15em; text-transform: uppercase;
   border: 1px solid rgba(var(--accent-rgb), 0.22);
   background: rgba(var(--accent-rgb), 0.05); color: var(--text-dim); white-space: nowrap;
@@ -474,8 +472,8 @@ html, body {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: 2vh; z-index: 5;
   width: min(620px, 44vw); height: clamp(26px, 3.3vh, 36px);
   display: flex; align-items: center; gap: 0.6vw; padding: 0 0.9vw;
-  border-radius: 999px; border: 1px solid rgba(var(--accent-rgb), 0.26);
-  background: rgba(8,16,26,0.72);
+  border-radius: var(--radius); border: 1px solid rgba(var(--accent-rgb), 0.26);
+  background: rgba(5,8,15,0.72);
   box-shadow: 0 0 22px rgba(var(--accent-rgb), 0.10), inset 0 0 16px rgba(var(--accent-rgb), 0.04);
 }
 .command-input {
@@ -489,7 +487,7 @@ html, body {
 .dock {
   position: fixed; top: 0; right: 0; bottom: 0; width: var(--dock-w); min-width: 300px;
   display: flex; flex-direction: column; z-index: 8;
-  background: linear-gradient(to left, rgba(6,13,21,0.97), rgba(6,13,21,0.86));
+  background: linear-gradient(to left, rgba(5,8,15,0.97), rgba(5,8,15,0.86));
   border-left: 1px solid rgba(var(--accent-rgb), 0.14);
   backdrop-filter: blur(9px);
   transform: translateX(100%); opacity: 0; pointer-events: none;
@@ -530,14 +528,14 @@ html, body {
 .turn-tag[data-epistemic="asserted"] { color: var(--warn); }
 .turn-tag[data-epistemic="inferred"] { color: var(--warn); }
 .turn-tag[data-epistemic="assumed"] { color: var(--text-faint); }
-.turn-tag[data-epistemic="unavailable"] { color: var(--critical); }
+.turn-tag[data-epistemic="unavailable"] { color: var(--text); border-color: rgba(var(--critical-rgb), 0.8); }
 
 .clarify-options { list-style: none; margin: 0.5vh 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.2vh; }
 .clarify-option { font-size: clamp(9px, 1.05vh, 11.5px); color: var(--text-dim); }
 .clarify-num { color: rgba(var(--accent-rgb), 0.8); font-variant-numeric: tabular-nums; margin-right: 6px; }
 
 .dock-compose { flex: none; display: flex; gap: 0.5vw; padding: 0.9vh 1.1vw; border-top: 1px solid rgba(var(--accent-rgb),0.10); }
-.dock-input { flex: 1; min-width: 0; background: rgba(8,16,26,0.9); border: 1px solid rgba(var(--accent-rgb),0.2); border-radius: var(--radius); padding: 0.5vh 0.6vw; font-family: inherit; font-size: clamp(9px, 1.05vh, 11.5px); color: var(--text); outline: none; }
+.dock-input { flex: 1; min-width: 0; background: rgba(5,8,15,0.9); border: 1px solid rgba(var(--accent-rgb),0.2); border-radius: var(--radius); padding: 0.5vh 0.6vw; font-family: inherit; font-size: clamp(9px, 1.05vh, 11.5px); color: var(--text); outline: none; }
 
 /* --------------------------------------------------------------- states */
 .desk[data-state="LOCKDOWN"]::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 9; box-shadow: inset 0 0 0 1px rgba(var(--critical-rgb), 0.55), inset 0 0 90px rgba(var(--critical-rgb), 0.12); }

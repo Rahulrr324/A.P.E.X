@@ -7,7 +7,7 @@
 // that fails for an unintended reason is a gate that is not testing what it claims to.
 import test from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
-import { UI_CLIENT } from '../src/ui/assets.js';
+import { UI_CLIENT, UI_PAGE } from '../src/ui/assets.js';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -43,6 +43,7 @@ import {
   identityFingerprint,
   fingerprintKey,
   resolveIdentity,
+  progressPresentation,
   // STAGE A-REV item 0.b.3 / item 5: the CSP probe, so the console gate has a failure it has seen.
   scenePageWith,
   CSP_VIOLATION_PROBE,
@@ -50,6 +51,7 @@ import {
   SHAPE_BY_IDENTITY,
 } from '../src/ui/scene.js';
 import { VISUAL_STAGES } from '../src/ui/hud.js';
+import { DESK_CLIENT, DESK_CSS, DESK_PAGE } from '../src/ui/desk.js';
 
 import {
   goldenSnapshot,
@@ -339,13 +341,21 @@ test('A2 BROKEN FIXTURE: the state word is never IDLE on a failed read', () => {
   assert.match(SCENE_CLIENT, /setState\('DEGRADED'/, 'and the real client must still have them');
 });
 
-test('A2: the progress arc is bound to real work or explicitly n/a', () => {
-  // The arc must be computed from active-task step progress, with explicit idle/unavailable states -
-  // never a filled arc that means "no data".
-  assert.match(SCENE_CLIENT, /progress\.completedSteps \/ progress\.totalSteps/, 'the arc is bound to verified active-task progress');
-  assert.match(SCENE_CLIENT, /progress\.activeTasks === 0/, 'idle has an explicit, non-progress state');
-  assert.match(SCENE_CLIENT, /task progress unavailable/, 'unreadable task progress stays unavailable');
-  assert.match(SCENE_CLIENT, /idle: no active tasks/, 'an idle arc states why');
+test('P4: authoritative progress readings become real arc values or explicit unavailable/idle states', () => {
+  assert.deepEqual(progressPresentation(null), { value: null, reason: 'task progress unavailable' });
+  assert.deepEqual(progressPresentation({ available: false, reason: 'task owner unavailable' }),
+    { value: null, reason: 'task owner unavailable' });
+  assert.deepEqual(progressPresentation({ available: true, activeTasks: 0, completedSteps: 0, totalSteps: 0 }),
+    { value: null, reason: 'idle: no active tasks' });
+  assert.deepEqual(progressPresentation({ available: true, activeTasks: 1, completedSteps: 1, totalSteps: 4 }),
+    { value: 0.25, reason: null });
+  assert.deepEqual(progressPresentation({ available: true, activeTasks: 1, completedSteps: 5, totalSteps: 4 }),
+    { value: null, reason: 'task progress unavailable — incomplete or inconsistent reading' });
+  assert.match(SCENE_CLIENT, /var progressPresentation = function progressPresentation/,
+    'the tested data-to-render mapper is the one served to the page');
+  assert.match(SCENE_CLIENT, /setProgress\(progressView\.value, progressView\.reason\)/,
+    'the mapped reading reaches the renderer without an invented default');
+  assert.match(SCENE_CLIENT, /value === null \|\| value === undefined \? 'n\/a'/);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -676,6 +686,42 @@ test('A5: the phone modules keep a REAL scroller (F-02), not a clip', () => {
   assert.match(SCENE_CSS, /\.module-body \{ list-style: none; margin: 0; padding: 0; overflow-y: auto;/);
 });
 
+test('P4-P6 review contract: exact shared palette, centered marks, and 2px geometry', () => {
+  const expected = ['#05080F', '#00E5FF', '#FFB000', '#E10600', '#2BFF88', '#DCEBFF', '#7FA3C7'];
+  for (const [name, css] of [['/scene', SCENE_CSS], ['/desk', DESK_CSS]]) {
+    const activeCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    const found = [...new Set(activeCss.match(/#[0-9a-fA-F]{6}/g) || [])].map((color) => color.toUpperCase()).sort();
+    assert.deepEqual(found, [...expected].sort(), `${name} uses only the exact palette`);
+    const allowedRgb = new Set(['5,8,15', '0,229,255', '255,176,0', '225,6,0',
+      '43,255,136', '220,235,255', '127,163,199']);
+    for (const match of activeCss.matchAll(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g)) {
+      const channels = match.slice(1).join(',');
+      assert.ok(allowedRgb.has(channels), `${name} has a non-palette RGB literal ${channels}`);
+    }
+    if (name === '/desk') assert.match(css, /--radius:\s*2px/);
+    assert.doesNotMatch(css, /border-radius:\s*(?:[3-9]|[1-9][0-9]+)px|border-radius:\s*999px/,
+      `${name} uses 2px corners except intentional circles`);
+  }
+  const luminance = (hex) => {
+    const channels = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255)
+      .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  };
+  const bg = luminance('#05080F');
+  for (const foreground of ['#00E5FF', '#FFB000', '#2BFF88', '#DCEBFF', '#7FA3C7']) {
+    assert.ok((luminance(foreground) + 0.05) / (bg + 0.05) >= 4.5,
+      `${foreground} meets 4.5:1 on the void background`);
+  }
+  assert.doesNotMatch(SCENE_CSS, /color:\s*var\(--red\)/, 'red is a signal accent, not small text');
+  assert.doesNotMatch(DESK_CSS, /color:\s*var\(--critical\)/, 'critical red is not used as small text');
+  assert.match(SCENE_PAGE, /class="scene-wordmark"[^>]*>APEX</);
+  assert.match(SCENE_CSS, /\.scene-wordmark\s*\{[^}]*text-align:\s*center/);
+  assert.match(SCENE_CSS, /\.core-word\s*\{[^}]*text-align:\s*center/);
+  assert.match(SCENE_CSS, /\.module-stamp::before\s*\{\s*content:\s*attr\(data-tier\) " · ";\s*\}/,
+    'the evidence tier and live age have an explicit separator, not "measurednow"');
+  assert.ok(DESK_PAGE.includes('NOT READY FOR CUTOVER') && DESK_PAGE.includes('data-provisional="true"'));
+});
+
 // ---------------------------------------------------------------------------------------------
 // A4 - identities: six of them, distinct fingerprints, and a presentation that cannot authorize.
 // ---------------------------------------------------------------------------------------------
@@ -695,8 +741,10 @@ test('A3/WALK: the scene walk WAITS for boot to settle before measuring', () => 
 
 test('P5: all five allowed persona labels map from runtime modes; status identities stay separate', () => {
   const runtime = IDENTITIES.filter((entry) => entry.stateDriven === false);
-  assert.equal(runtime.length, 5, 'five runtime presentation modes');
+  assert.equal(runtime.length, 5, 'five runtime-derived persona modes');
   assert.deepEqual(runtime.map((entry) => entry.persona).sort(), ['EDITH', 'FRIDAY', 'JARVIS', 'JARVIS', 'VISION']);
+  assert.deepEqual([...new Set(IDENTITIES.map((entry) => entry.persona).filter(Boolean))].sort(),
+    ['EDITH', 'FRIDAY', 'JARVIS', 'ULTRON', 'VISION'], 'only the five allowed persona names are emitted');
   assert.ok(IDENTITIES.some((entry) => entry.persona === 'ULTRON' && entry.drivenBy === 'standing-order-running'),
     'ULTRON is allowed only as a real running-routine state');
   assert.ok(runtime.every((entry) => entry.drivenBy === null), 'presentation modes are runtime signals, not selectable UI state');
@@ -753,13 +801,27 @@ test('P5: persona states come from runtime signals; missing signals do not inven
   const combined = resolveIdentity({ lockdown: true, incident: true });
   assert.equal(combined.id, 'overwatch');
   assert.equal(combined.statusMode, 'ENGAGED');
+  assert.equal(SCENE_PAGE.indexOf('id="scene-persona-status"') > SCENE_PAGE.indexOf('id="scene-mode"'), true,
+    'the incident chip remains adjacent after the persona element');
+  assert.doesNotMatch(SCENE_CSS, /\.persona-status\s*\{[^}]*display:\s*none/,
+    'ENGAGED is not hidden on the mobile route');
   assert.equal(resolveIdentity({}).id, null, 'missing runtime persona signal must remain unavailable');
 });
 
-test('P5: no manual identity selector, storage migration, or selected identity query is shipped', () => {
+test('P5: no manual identity selector, persistence, selected query, or Her label is shipped', () => {
+  const routerSource = readFileSync(join(appRoot, 'src', 'cognition', 'command-router.js'), 'utf8');
+  const personaSource = readFileSync(join(appRoot, 'src', 'cognition', 'persona-comms.js'), 'utf8');
   assert.doesNotMatch(SCENE_PAGE, /id="scene-identity"/);
+  assert.doesNotMatch(UI_PAGE, /id="mode-select"/);
   assert.doesNotMatch(SCENE_CLIENT, /selectIdentity|selectedIdentity|apex\.scene\.identity|apex\.mode/);
   assert.doesNotMatch(SCENE_CLIENT, /fetch\('\/scene\/identity\?selected=/);
+  assert.doesNotMatch(UI_CLIENT, /function applyMode\(|receipt\.routeKind === 'mode'/);
+  assert.doesNotMatch(routerSource, /prefix:\s*'mode'|ROUTE_KIND\.MODE|PRESENTATION_MODES/);
+  for (const [name, source] of [['/scene page', SCENE_PAGE], ['/scene client', SCENE_CLIENT],
+    ['/desk page', DESK_PAGE], ['/desk client', DESK_CLIENT], ['/root UI', UI_PAGE + UI_CLIENT],
+    ['command router', routerSource], ['persona formatter', personaSource]]) {
+    assert.doesNotMatch(source, /\bHer\b/i, `${name} must not expose a persona named Her`);
+  }
 });
 
 test('A4: identity resolution happens on the SERVER, in one implementation', () => {
@@ -857,7 +919,8 @@ test('A3: a failed check turns RED and HOLDS at DEGRADED - it does not continue'
   // The overlay must stay. The way to prove it stays is that nothing in the failure path touches it.
   const holdBlock = SCENE_CLIENT.slice(SCENE_CLIENT.indexOf('function bootHold'), SCENE_CLIENT.indexOf('if (bootSkipEl)'));
   assert.doesNotMatch(holdBlock, /bootOverlay\.hidden/, 'the hold path must not dismiss the overlay');
-  assert.match(SCENE_CSS, /\.boot-checks li\[data-state="failed"\] \{ color: var\(--red\)/);
+  assert.match(SCENE_CSS, /\.boot-checks li\[data-state="failed"\] \{ color: var\(--ink\); border-left: 2px solid var\(--red\);/,
+    'failed text uses high-contrast ink and the exact red is a border signal');
 });
 
 test('A3: the sequence is skippable by control and by ?quick=1', () => {
@@ -1068,10 +1131,13 @@ test('ITEM 4: the state tag is hideable AND shrinkable, so it cannot break the 4
 });
 
 test('A1 phone header: decorative owner label yields space while the optional sound control remains visible', () => {
-  const phone = SCENE_CSS.match(/@media \(max-width: 720px\) \{([\s\S]*?)(?=\n\})/);
-  assert.ok(phone, 'the phone layout has a dedicated breakpoint');
-  assert.match(phone[1], /#scene-daemon, #scene-status, #owner-badge \{ display: none; \}/,
+  const phoneBlocks = [...SCENE_CSS.matchAll(/@media \(max-width: 720px\) \{([\s\S]*?)(?=\n\})/g)].map((match) => match[1]);
+  const phone = phoneBlocks.find((block) => block.includes('#scene-daemon, #scene-status, #owner-badge'));
+  assert.ok(phone, 'the phone layout has a dedicated header breakpoint');
+  assert.match(phone, /#scene-daemon, #scene-status, #owner-badge \{ display: none; \}/,
     'redundant readings and the decorative owner label are removed from the narrow strip');
+  assert.match(SCENE_CSS, /\.scene-header \.persona-status \{ display: inline-block;/,
+    'ENGAGED remains visible beside the persona on narrow screens');
   assert.match(SCENE_CSS, /\.scene-header #scene-sound \{[^}]*flex: 0 1 auto/,
     'the sound button can yield width rather than overflow the viewport');
 });

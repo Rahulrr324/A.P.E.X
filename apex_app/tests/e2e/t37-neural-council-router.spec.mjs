@@ -10,7 +10,7 @@
 //   2. The Council deliberates with the four canonical perspectives, tags every citation with an
 //      epistemic label, and compiles a recommendation into a real ECP-gated mission.
 //   3. The command router answers typed lines with a receipt, each naming the route it took and the
-//      screen it moved to: "mode tactical", "sense workspace", "council: verify release readiness"
+//      screen it moved to: "sense workspace", "council: verify release readiness" (persona selection is refused)
 //      and a general mission intent.
 //   4. All eleven screens declare a screen id and a one-line message, with no console error, no page
 //      error and no horizontal overflow.
@@ -241,10 +241,10 @@ test('T-37: Track 2, the Council with its constraint core, the command router an
       return receipt;
     };
 
-    const mode = await dispatch('mode tactical', 'mode');
-    expect(mode.route, 'mode tactical').toBe('mode');
-    expect(await page.locator('body')).toHaveAttribute('data-mode', 'tactical');
-    run.receipts.push({ line: 'mode tactical', route: mode.route, verified: mode.verified });
+    const mode = await dispatch('mode tactical', 'unsupported');
+    expect(mode.route, 'manual persona selection is unsupported').toBe('unsupported');
+    expect(await page.locator('body')).not.toHaveAttribute('data-mode', 'tactical');
+    run.receipts.push({ line: 'mode tactical (refused)', route: mode.route, verified: mode.verified });
 
     const sensed = await dispatch('sense workspace', 'sense');
     expect(sensed.route, 'sense workspace').toBe('sense');

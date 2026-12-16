@@ -173,7 +173,7 @@ export async function startT46Ui({ token = T46_TOKEN, port = 0 } = {}) {
       if (!fs.existsSync(file)) return null;
       return JSON.parse(fs.readFileSync(file, 'utf8'));
     },
-    lock: () => post('/api/safety/lockdown', { reason: 'T-46 walk: the latch overrides the presentation picker' }),
+    lock: () => post('/api/safety/lockdown', { reason: 'T-46 walk: the latch drives Lockdown presentation' }),
     release: () => post('/api/safety/release', { reason: 'T-46 walk: release fires nothing', confirm: true }),
     latchActive: () => app.registry.controlPlane.killSwitchStatus().active === true,
     // `suffix` is either a path ('system') or a query ('?quick=1'). The first version concatenated both as

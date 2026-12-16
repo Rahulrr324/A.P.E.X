@@ -431,7 +431,8 @@ test('T-40 command help: the catalogue is derived from the router, and every row
   assert.equal(catalog.readOnly, true);
   assert.equal(catalog.wroteNothing, true);
   assert.equal(catalog.authorizesExecution, false);
-  assert.deepEqual(catalog.modes, [...router.modes()], 'the modes come from the router');
+  assert.equal(catalog.commands.some((row) => row.syntax.startsWith('mode ')), false,
+    'persona selection is not exposed in command help');
 
   // Every literal phrase the router holds is in the catalogue. This is the derivation check: a phrase
   // added to PHRASES and not to the catalogue would fail here, which is the point of building it from
@@ -442,7 +443,7 @@ test('T-40 command help: the catalogue is derived from the router, and every row
     'show briefing', 'briefing', 'verify workshop']) {
     assert.ok(syntaxes.includes(phrase), `${phrase} is missing from the catalogue`);
   }
-  for (const prefix of ['council: <text>', 'deliberate <text>', 'mode <mode>', 'lockdown <text>']) {
+  for (const prefix of ['council: <text>', 'deliberate <text>', 'lockdown <text>']) {
     assert.ok(syntaxes.includes(prefix), `${prefix} is missing from the catalogue`);
   }
 

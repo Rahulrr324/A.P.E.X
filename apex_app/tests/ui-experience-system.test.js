@@ -129,14 +129,16 @@ describe('experience system: served markup and design tokens', () => {
     assert.match(UI_CSS, /@media \(max-width: 480px\)/);
   });
 
-  test('every presentation mode is a token change, and Lockdown is included', () => {
+  test('runtime presentation tokens remain, but persona selection is not rendered', () => {
     // Classic is the default skin (the :root tokens) and needs no override block.
     assert.match(UI_PAGE, /<body[^>]*data-mode="classic"/);
     for (const mode of ['tactical', 'overwatch', 'synthesis', 'quiet', 'lockdown']) {
       assert.ok(UI_CSS.includes(`body[data-mode="${mode}"]`), `${mode} has presentation rules`);
     }
-    assert.equal((UI_PAGE.match(/<option value="(classic|tactical|overwatch|synthesis|quiet)"/g) || []).length, 5,
-      'the selector offers exactly the five owner-selectable modes');
+    assert.equal(UI_PAGE.includes('id="mode-select"'), false,
+      'persona identity has no manual selector');
+    assert.equal(UI_CLIENT.includes('function applyMode('), false,
+      'the client has no manual mode application path');
     // Modes are a palette/behaviour skin: no mode rule may set an authorization-relevant
     // property, and the client never sends a mode anywhere.
     for (const block of UI_CSS.matchAll(/body\[data-mode="[a-z]+"\][^{]*\{([^}]*)\}/g)) {
@@ -169,19 +171,10 @@ describe('experience system: served markup and design tokens', () => {
 });
 
 describe('experience system: behaviour in the shipped client', () => {
-  test('mode selection changes presentation only and issues no write', async () => {
+  test('persona identity has no selector and is unavailable without an authoritative runtime signal', async () => {
     const { browser, document } = await loadClient();
-    assert.equal(document.body.dataset.mode, 'classic');
-
-    const select = document.getElementById('mode-select');
-    for (const mode of ['tactical', 'overwatch', 'synthesis', 'quiet', 'classic']) {
-      select.value = mode;
-      select.dispatchEvent({ type: 'change', target: select, preventDefault() {}, stopPropagation() {} });
-      assert.equal(document.body.dataset.mode, mode, `${mode} applies from the selector`);
-    }
-    // Selecting a mode must not touch the server: no POST/PUT/PATCH was ever issued.
-    const writes = browser.events.fetches.filter((entry) => entry.method !== 'GET');
-    assert.deepEqual(writes, []);
+    assert.equal(UI_PAGE.includes('id="mode-select"'), false);
+    assert.equal(document.body.dataset.mode, 'classic', 'the static theme is the default, not a persona claim');
     assert.deepEqual(browser.events.consoleErrors, []);
   });
 
@@ -230,12 +223,9 @@ describe('experience system: behaviour in the shipped client', () => {
     assert.ok(prevented >= 3, 'the handler claims the shortcut so the browser does not scroll');
   });
 
-  test('Lockdown presentation follows the latch and returns to the owner\'s mode', async () => {
+  test('Lockdown presentation follows the latch without a persona selector', async () => {
     const { browser, source, document } = await loadClient();
-    const select = document.getElementById('mode-select');
-    select.value = 'tactical';
-    select.dispatchEvent({ type: 'change', target: select, preventDefault() {}, stopPropagation() {} });
-    assert.equal(document.body.dataset.mode, 'tactical');
+    assert.equal(UI_PAGE.includes('id="mode-select"'), false);
 
     source.emit('reconcile', reconcile(readyOwners({
       lockdown: { available: true, active: true, policyUnavailable: false, reason: 'reviewed' },
@@ -243,12 +233,10 @@ describe('experience system: behaviour in the shipped client', () => {
     await flushMicrotasks();
     assert.equal(browser.coreState(), 'lockdown');
     assert.equal(document.body.dataset.mode, 'lockdown', 'an active latch presents as Lockdown');
-    assert.equal(select.disabled, true, 'the selector cannot imply a choice while latched');
 
     source.emit('reconcile', reconcile(readyOwners(), 5), { lastEventId: `${STREAM_ID}:5` });
     await flushMicrotasks();
     assert.equal(browser.coreState(), 'idle');
-    assert.equal(document.body.dataset.mode, 'tactical', 'releasing the latch restores the chosen mode');
-    assert.equal(select.disabled, false);
+    assert.equal(document.body.dataset.mode, 'classic', 'release returns to neutral presentation');
   });
 });

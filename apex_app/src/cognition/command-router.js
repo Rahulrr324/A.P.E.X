@@ -3,7 +3,7 @@
 // The deck has one text input. Until now every line typed into it either became a conversation turn or
 // was parsed as an intent. This routes the handful of things an owner says that are not requests for
 // thought: take a reading, run the doctor, open the Council, acknowledge a briefing, verify a sheet,
-// change the presentation, latch lockdown. Each of those has a name, and a name is not a guess.
+// or latch lockdown. Persona identity is runtime-derived and is deliberately not a command.
 //
 // Three rules govern the whole module:
 //
@@ -15,9 +15,8 @@
 //      route kind, the capability invoked, the view to focus, the ECP's decision, whether the result
 //      verified, and a summary. The UI renders the receipt; it never guesses what happened.
 //   3. **Safety is not routed around.** A lockdown dispatch calls the same `safety.lockdown`
-//      capability the form calls, through the controller, which means the same ECP gate. A
-//      presentation mode is refused while the latch is engaged, because a mode is not a permission
-//      and the deck should not look calm while the system is stopped.
+//      capability the form calls, through the controller, which means the same ECP gate. Persona
+//      selection is not routable; Lockdown presentation comes only from the authoritative latch.
 import { truncate } from '../util.js';
 import { createUnderstandingGate } from './understanding-gate.js';
 import { OPERATION_SCHEMA } from '../outcomes.js';
@@ -33,7 +32,6 @@ export const ROUTE_KIND = Object.freeze({
   COUNCIL: 'council',
   BRIEFING: 'briefing',
   WORKSHOP: 'workshop',
-  MODE: 'mode',
   SAFETY: 'safety',
   MISSION: 'mission',
   // T-43 Package 2: the deeper readings. `GIT` names the repository acts and `INSPECT` the host ones;
@@ -55,8 +53,6 @@ export const ROUTE_KIND = Object.freeze({
   HUD: 'hud',
   UNMATCHED: 'unmatched',
 });
-
-export const PRESENTATION_MODES = Object.freeze(['classic', 'tactical', 'overwatch', 'synthesis', 'quiet']);
 
 // The literal phrases. Matching is case-insensitive and whitespace-normalised, and a phrase matches
 // when the line *is* the phrase or begins with it followed by a separator - never when it merely
@@ -111,7 +107,6 @@ const PREFIXES = Object.freeze([
   { kind: ROUTE_KIND.GIT, prefix: 'git diff', action: 'git.diff_inspect', targetView: 'workshop', summary: 'inspect a workspace diff', argumentLabel: 'path' },
   { kind: ROUTE_KIND.COUNCIL, prefix: 'council:', action: 'council.deliberate', targetView: 'council', summary: 'deliberate in the Council' },
   { kind: ROUTE_KIND.COUNCIL, prefix: 'deliberate', action: 'council.deliberate', targetView: 'council', summary: 'deliberate in the Council' },
-  { kind: ROUTE_KIND.MODE, prefix: 'mode', targetView: null, summary: 'change the deck presentation' },
   { kind: ROUTE_KIND.SAFETY, prefix: 'lockdown', action: 'safety.lockdown', targetView: 'system', summary: 'latch the executive lockdown' },
   // T-45. The two ways an owner launches a routine. Listed after `lockdown` and before nothing, because the
   // matching rule takes the longest prefix that fits and neither collides with a shorter one today; they are
@@ -680,32 +675,6 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
           detail: 'The deck toggles between the full HUD and the compact tactical overlay. A posture changes what is on screen and nothing else.',
         });
       }
-      case ROUTE_KIND.MODE: {
-        const requested = (route.argument ?? '').toLowerCase();
-        if (!PRESENTATION_MODES.includes(requested)) {
-          return receipt({
-            routeKind: route.kind, targetView: null,
-            summary: `"${truncate(requested || '(none)', 40)}" is not a presentation mode`,
-            detail: `Modes are ${PRESENTATION_MODES.join(', ')}.`,
-          });
-        }
-        // The presentation mode is refused while the latch is engaged. A mode changes how the deck
-        // looks; it must never make a latched system look like a calm one.
-        const latch = app?.ecp && typeof app.ecp.killSwitchStatus === 'function' ? app.ecp.killSwitchStatus() : null;
-        if (latch && latch.active === true) {
-          return receipt({
-            routeKind: route.kind, target: requested, targetView: null,
-            ecpDecision: 'deny', verified: false,
-            summary: `"${requested}" was refused: the lockdown latch is engaged`,
-            detail: 'A presentation mode is not a permission and cannot be applied while the system is stopped.',
-          });
-        }
-        return receipt({
-          routeKind: route.kind, target: requested, targetView: null,
-          summary: `Presentation mode: ${requested}`,
-          detail: 'Applied by the deck. A mode changes palette, motion and contrast only; it never calls an API or writes a store.',
-        });
-      }
       case ROUTE_KIND.SAFETY: {
         const reason = route.argument && route.argument.length > 0 ? route.argument : 'lockdown requested from the command line';
         const outcome = await dispatchAction(route.action, { reason }, id);
@@ -787,13 +756,13 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
         // A prefix is shown with its argument slot. The slot's name comes from the table where the
         // table knows it (`<label>` for a checkpoint, `<path>` for a diff), because a help panel that
         // says `<text>` for every prefix teaches the owner to guess what the argument is for.
-        syntax: `${entry.prefix} ${entry.argumentLabel ? `<${entry.argumentLabel}>` : entry.kind === ROUTE_KIND.MODE ? '<mode>' : '<text>'}`,
+        syntax: `${entry.prefix} ${entry.argumentLabel ? `<${entry.argumentLabel}>` : '<text>'}`,
         routeKind: entry.kind,
         summary: entry.summary,
         targetView: entry.targetView ?? null,
         action: entry.action ?? null,
         route: entry.route ?? null,
-        argument: entry.kind === ROUTE_KIND.MODE ? [...PRESENTATION_MODES] : null,
+        argument: null,
         capability: capabilityOf(entry.action ?? null),
       });
     }
@@ -825,8 +794,6 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
       // Read-only, like everything else here.
       understandingSchema: understanding?.schema ?? null,
       capabilities: registry,
-      // Listed so the `mode` row's argument slot can be read without guessing at the vocabulary.
-      modes: [...PRESENTATION_MODES],
       commands: rows,
       // The keyboard reference. These are the bindings the deck installs, and the end-to-end suite that
       // exercises them reads this same list, so a binding cannot be documented here and missing there.
@@ -853,7 +820,6 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
     // refresh without holding it in browser memory.
     understanding,
     catalog,
-    modes: () => [...PRESENTATION_MODES],
     routes: () => ({ phrases: PHRASES.length, prefixes: PREFIXES.length }),
   });
 }

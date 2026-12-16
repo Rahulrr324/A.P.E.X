@@ -269,7 +269,7 @@ describe('T-46 STEP 1: the measures popover', () => {
     for (const handler of trigger.__listeners.click ?? []) handler({ target: trigger, preventDefault() {} });
     await flushMicrotasks();
     assert.equal(browser.events.fetches.length, before, 'opening the popover fetched nothing');
-    assert.equal(browser.getElement('mode-select').disabled, false, 'and disabled nothing');
+    assert.equal(UI_PAGE.includes('id="mode-select"'), false, 'no persona selector is rendered');
   });
 
   test('a click outside closes it, and a click inside does not', async () => {
@@ -632,37 +632,21 @@ describe('T-46 STEP 3: five modes, five properties each', () => {
     assert.match(UI_CSS, /background: rgba\(12, 28, 48, var\(--panel-alpha, 0\.55\)\)/);
   });
 
-  test('a mode chosen under Lockdown is refused, not stored for later', () => {
-    // The hosted walk found this: after the latch released, the deck showed 'quiet' - a mode chosen
-    // while the alarm was up - because applyMode stored the choice and let lockdown paint over it. The
-    // latch owns the presentation while it is on, and the owner's real preference is what returns.
-    assert.match(UI_CLIENT,
-      /if \(state\.core === 'lockdown' \|\| document\.body\.dataset\.mode === 'lockdown'\) \{/);
-    // And the refusal is total: the select is pulled back to the showing mode, and state.mode is not
-    // assigned on that path.
-    const start = UI_CLIENT.indexOf("if (state.core === 'lockdown' || document.body.dataset.mode === 'lockdown') {");
-    const refusal = UI_CLIENT.slice(start, UI_CLIENT.indexOf('state.mode = next;', start));
-    assert.ok(refusal.length > 0, 'the refusal branch precedes the assignment');
-    assert.match(refusal, /return state\.mode;/);
+  test('persona identity has no manual selector or mode-application path', () => {
+    assert.equal(UI_PAGE.includes('id="mode-select"'), false);
+    assert.equal(UI_CLIENT.includes('function applyMode('), false);
+    assert.equal(UI_CLIENT.includes("addEventListener('change', () => { applyMode"), false);
+    assert.equal(UI_CLIENT.includes("receipt.routeKind === 'mode'"), false);
+    assert.match(UI_CLIENT, /runtimePersonaMode\(\)/,
+      'the legacy comms surface reads only a runtime-provided persona mode');
+    assert.ok(UI_CSS.includes('body[data-mode="lockdown"]'), 'Lockdown styling remains latch-driven');
   });
 
-  test('the picker offers exactly the five modes, and Lockdown is not one of them', () => {
-    const picker = UI_PAGE.slice(UI_PAGE.indexOf('id="mode-select"'), UI_PAGE.indexOf('</select>'));
-    const values = [...picker.matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]);
-    assert.deepEqual(values, ['classic', 'tactical', 'overwatch', 'synthesis', 'quiet']);
-    // Lockdown is a latch, not a choice: an owner must not be able to select it, and must not be able to
-    // select anything else while it is on.
-    assert.ok(!values.includes('lockdown'));
-    assert.ok(UI_CSS.includes('body[data-mode="lockdown"]'));
-  });
-
-  test('the modes are gated in the browser walk', () => {
+  test('persona identity and latch presentation are covered in the browser walk', () => {
     const spec = fs.readFileSync(new URL('./e2e/t46-experience.spec.mjs', import.meta.url), 'utf8');
-    assert.ok(spec.includes('modes differ in ${T46_GATES.modePropertiesRequired} of 5:'));
-    assert.ok(spec.includes('modes render differently:'));
-    assert.ok(spec.includes("'Lockdown overrides the presentation picker'"));
-    assert.ok(spec.includes("'a mode chosen under Lockdown does not take effect'"));
-    assert.ok(spec.includes("'the picker sets every mode'"));
+    assert.ok(spec.includes("'manual persona selector is absent'"));
+    assert.ok(spec.includes("'Lockdown overrides any runtime mode'"));
+    assert.ok(spec.includes("'release returns to the neutral theme'"));
   });
 });
 

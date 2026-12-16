@@ -12,7 +12,7 @@
 //   * zero unintended horizontal overflow;
 //   * the Core reaches Awaiting Approval from the seeded pending approval, degrades within 2 s
 //     when the stream stops, and recovers when the server comes back;
-//   * all five presentation modes switch, and Lockdown locks the switch;
+//   * persona selection is absent, and Lockdown presentation follows the real latch;
 //   * every workspace renders, including the T-31 surfaces, from real backend data;
 //   * a PNG screenshot per viewport, with its byte size and pixel dimensions recorded.
 //
@@ -238,7 +238,7 @@ test.describe('T-31 real-browser verification', () => {
     }
   });
 
-  test('all five presentation modes switch, and Lockdown locks the switch', async () => {
+  test('persona selection is absent and Lockdown presentation follows the latch', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await context.newPage();
     const consoleErrors = [];
@@ -247,14 +247,9 @@ test.describe('T-31 real-browser verification', () => {
       await page.goto(`${handle.base}/?token=${encodeURIComponent(handle.token)}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
       await page.waitForFunction(() => /awaiting/i.test(document.getElementById('core-state')?.textContent ?? ''), null, { timeout: 30_000 });
 
-      const modes = ['tactical', 'overwatch', 'synthesis', 'quiet', 'classic'];
-      const switched = [];
-      for (const mode of modes) {
-        await page.selectOption('#mode-select', mode);
-        await expect(page.locator('body')).toHaveAttribute('data-mode', mode);
-        switched.push(mode);
-      }
-      run.checks.modes = switched;
+      await expect(page.locator('#mode-select')).toHaveCount(0);
+      await expect(page.locator('body')).toHaveAttribute('data-mode', 'classic');
+      run.checks.personaSelectorAbsent = true;
 
       // T-31 Step 3: with no step-up secret configured, the proof field must stay hidden and the
       // note must say so. A visible credential field here would be a fabricated control.
@@ -276,9 +271,9 @@ test.describe('T-31 real-browser verification', () => {
       });
       expect(locked.status, JSON.stringify(locked.body)).toBe(200);
       await page.waitForFunction(() => document.body.dataset.coreState === 'lockdown', null, { timeout: 20_000 });
-      await expect(page.locator('#mode-select')).toBeDisabled();
+      await expect(page.locator('#mode-select')).toHaveCount(0);
       await expect(page.locator('body')).toHaveAttribute('data-mode', 'lockdown');
-      run.checks.modeLockedByLockdown = true;
+      run.checks.lockdownIsLatchDriven = true;
 
       // The latch is released through the same owner route the System workspace uses. The
       // confirmation and the typed reason are mandatory; T-31 adds the step-up when configured.
@@ -292,7 +287,8 @@ test.describe('T-31 real-browser verification', () => {
       });
       expect(released.status, JSON.stringify(released.body)).toBe(200);
       await page.waitForFunction(() => document.body.dataset.coreState !== 'lockdown', null, { timeout: 20_000 });
-      await expect(page.locator('#mode-select')).toBeEnabled();
+      await expect(page.locator('#mode-select')).toHaveCount(0);
+      await expect(page.locator('body')).toHaveAttribute('data-mode', 'classic');
       run.checks.releasedAfterLockdown = true;
       expect(consoleErrors, consoleErrors.join(' | ')).toEqual([]);
     } finally {
