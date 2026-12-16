@@ -946,8 +946,12 @@ Before the owner classification decision, local `npm test` (4,944 total) reporte
 Its sole failure was `T-38 metadata: every write declares a blast radius that is not none`: expected 100, actual 103;
 the isolated file confirmed 17 passed and that assertion failed at `tests/t38-values-metadata.test.js:130`. The owner
 then chose to retain and classify the three writes. After that change, full local `npm test` completed **4,945 total:
-4,943 passed, 0 failed, 2 skipped (exit 0)**. CI run `49788129364` predates the classification change and still
-records the pre-fix T-38 failure; CI for the current code change is pending.
+4,943 passed, 0 failed, 2 skipped (exit 0)**. The current-code CI run **`49797086749`** (`c8adb33`) passed all
+jobs, including the Node.js test suite, Windows native adapters, and all five browser flake-hunt attempts. Its
+flake table reports 83 distinct tests, 0 flaky, 0 always failing and 83 always passing. The preceding CI run
+`49788129364` predates the classification change and records the pre-fix T-38 failure. The passing Windows job's
+annotations still mark actual foreground Notepad input and toast delivery **UNVERIFIED** on the non-interactive
+runner; that is not desktop/owner-hardware evidence.
 
 | CI run | Overall conclusion | Browser / relevant result |
 |---|---|---|
@@ -956,6 +960,7 @@ records the pre-fix T-38 failure; CI for the current code change is pending.
 | `49782800507` @ `707bd88` | **failure** | T-49 still failed because the base 60.5vh rule overrode the earlier responsive size; T-38 also remained. |
 | `49785274212` @ `584a8fc` | **failure** | T-38; flake table: 83 distinct, 2 flaky (T-49 disposed response 4/5 and T-40 1/5), 81 always passing. |
 | `49788129364` @ `39f2235` | **failure** | T-38 only in the unit suite; browser verification succeeded; flake table: 83 distinct, 0 flaky, 0 always failing, 83 always passing. The measured T-49 viewport annotations are the source of `desk-parity-measurements.json`. |
+| `49797086749` @ `c8adb33` | **success** | Main Node.js suite, Windows native-adapter check and all five flake hunts passed; flake table: 83 distinct, 0 flaky, 0 always failing, 83 always passing. The `/desk` browser checks also passed. Windows-host Notepad input and toast delivery remained explicitly **UNVERIFIED** because the runner had no interactive desktop. |
 
 The Dec 16 GitHub run timestamps remain unreconciled with the authoritative record date **2026-12-11 UTC**.
 
