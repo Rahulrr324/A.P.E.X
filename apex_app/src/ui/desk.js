@@ -493,7 +493,7 @@ html, body {
   .rail-label, .rail-value { display: block; text-align: left; }
   .rail-value { overflow-wrap: anywhere; }
   .stage { place-items: center; padding: 0; }
-  .core-holder { height: 26vh; width: 26vh; max-width: 78vw; max-height: 78vw; transform: translateY(8vh); }
+  .core-holder { height: 26vh; width: 26vh; max-width: 78vw; max-height: 78vw; transform: translateY(12vh); }
   .core-state-word { font-size: 11px; }
   .core-state-sub { font-size: 8px; }
   .task-progress-note { font-size: 8px; max-width: calc(100vw - 24px); }

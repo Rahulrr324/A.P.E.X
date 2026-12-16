@@ -328,7 +328,7 @@ test('D1-PARITY-LIVE: real host/workspace rails, explicit unavailable states, an
       expect(layout.document.horizontalOverflow, viewport.name + ' horizontal overflow').toBe(0);
       expect(layout.document.verticalOverflow, viewport.name + ' vertical overflow').toBe(0);
       for (const [pair, overlap] of Object.entries(layout.overlaps)) {
-        expect(overlap, viewport.name + ' overlap: ' + pair).toBe(false);
+        expect(overlap, viewport.name + ' overlap: ' + pair + ' boxes=' + JSON.stringify(layout.boxes)).toBe(false);
       }
       expect(layout.centerTextGlyphClearance.wordInsideCore, viewport.name + ' center text bounds').toBe(true);
       expect(layout.centerTextGlyphClearance.opaqueKnockoutPlate, viewport.name + ' center text/glyph knockout').toBe(true);

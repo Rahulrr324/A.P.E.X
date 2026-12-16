@@ -916,10 +916,14 @@ background plate to visually separate its glyph from the canvas art.
 **This is a source-level correction, not a measured pass.** The revised T-49 browser test targets 1600×900,
 1280×720, 768×1024 and 390×844 and records `scrollHeight`, bounding boxes, overlap predicates, and the center
 text plate property. No Chromium-family executable or required runtime libraries are available in this sandbox;
-therefore none of those new measurements/assertions has run here. The existing CI run `49760255420` predates
-this working change; its browser success and seven passing T-49 cases do not validate the responsive correction.
-The prior artifact download failure remains an EOF after redirect to blob storage; that path was not retried.
-The 1600×900 text/glyph appearance is **UNVERIFIED** pending actual rendered screenshot/pixel inspection.
+therefore none of those new measurements/assertions has run here. The prior CI run `49760255420` predates this working change; its browser success and seven passing T-49 cases do
+not validate the responsive correction. The fresh validation run `49780398403` executed the updated T-49 test
+and exposed a real tablet `railsCore` overlap at 768×1024 (T-49: 6 passed, 1 failed; overall browser verification:
+82 passed, 1 failed). The failure occurred before the test emitted its consolidated measurement JSON, so no exact
+box values are available from that run. A follow-up 4vh downward Core adjustment and richer failure diagnostics
+are now in the working tree for the next validation. The prior artifact download failure remains an EOF after
+redirect to blob storage; that path was not retried. The 1600×900 text/glyph appearance is **UNVERIFIED** pending
+actual rendered screenshot/pixel inspection.
 
 **`runtime.presentationMode` production writer audit:** searching all of `apex_app` outside dependencies and
 reports found only consumer reads in `src/ui/scene.js` and `src/ui/assets.js`, plus a test fixture in
