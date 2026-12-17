@@ -35,10 +35,24 @@ try {
   if (!child.pid) throw new Error('UNVERIFIED: failed to spawn isolated notepad.exe');
 
   const app = createApp({ dataDir: tmpDir });
-  // Observe once rather than sleeping: if this hosted runner has no foreground desktop, fail explicitly.
+  // Notepad startup is asynchronous. Discover only the window owned by this child PID, then explicitly
+  // show/focus it through the same UIA-backed helper used by the production approval path.
+  let windowId = null;
+  const deadline = Date.now() + 20_000;
+  while (!windowId && Date.now() < deadline) {
+    const findWindow = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+      `$p = Get-Process -Id ${child.pid} -ErrorAction SilentlyContinue; if ($p -and $p.MainWindowHandle -ne 0) { [string]$p.MainWindowHandle }`],
+    { encoding: 'utf8', timeout: 3_000, windowsHide: true });
+    const candidate = (findWindow.stdout || '').trim();
+    if (findWindow.status === 0 && /^\\d+$/.test(candidate) && candidate !== '0') windowId = candidate;
+    if (!windowId) await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  if (!windowId) throw new Error(`UNVERIFIED: Notepad PID ${child.pid} did not expose a native window handle within 20 seconds`);
+  const focus = app.guardedInput.focusTarget({ appName: 'notepad.exe', pid: child.pid, windowId });
+  if (focus?.ok !== true) throw new Error(`UNVERIFIED: the runner could not show/focus isolated Notepad (${focus?.reason ?? 'focus unavailable'})`);
   const initialSurface = app.guardedInput.probeSurface();
-  if (!initialSurface?.trusted || initialSurface.focusedPid !== child.pid || !initialSurface.windowId) {
-    throw new Error(`UNVERIFIED: no verifiable foreground Notepad window for isolated PID ${child.pid} (probe reason: ${initialSurface?.reason ?? 'unavailable'})`);
+  if (!initialSurface?.trusted || initialSurface.focusedPid !== child.pid || initialSurface.windowId !== windowId) {
+    throw new Error(`UNVERIFIED: no verifiable focused Notepad window for isolated PID ${child.pid} (probe reason: ${initialSurface?.reason ?? 'unavailable'})`);
   }
   const armAction = await app.controller.runAction('input.arm', {
     appName: 'notepad.exe', pid: child.pid, windowId: initialSurface.windowId, ttlMs: 30_000,
@@ -47,7 +61,7 @@ try {
     throw new Error(`UNVERIFIED: ECP owner arm was not verified (${armAction.status ?? armAction.outcome})`);
   }
 
-  const testString = 'APEX_P2_CHECK';
+  const testString = 'APEX reply: Hello from APEX';
   const typeReceipt = await app.commandRouter.dispatch(`Type this in Notepad: ${testString}`, { operationId: 'ci-p2-notepad-type' });
   const typeRes = { completed: typeReceipt.verified === true };
   if (!typeRes.completed) {

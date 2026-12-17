@@ -16,7 +16,8 @@ const SAMPLES = [
   'make me a sandwich',
 ];
 const EXPECTED_REPLY = new Map([
-  ['type this in notepad hello', "I can't do that yet, typing arrives in Step 3"],
+  ['type this in notepad hello', 'Guarded typing needs an active owner-confirmed Notepad approval'],
+  ['arm typing in Notepad', 'Owner confirmation not created'],
 ]);
 const VIEWPORTS = [{ name: '1600x900', width: 1600, height: 900 }, { name: '390x844', width: 390, height: 844 }];
 let fixture; let browser;

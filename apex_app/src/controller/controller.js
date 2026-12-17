@@ -259,6 +259,9 @@ function knowledgeResolveRequest(target, choose, reason) {
 }
 
 const AUDIT_TEXT_FIELDS = Object.freeze({
+  'input.type': Object.freeze({ allowed: ['appName', 'text', 'authoredBy', 'approval'], text: ['text'], arrays: [], omit: ['text', 'approval'] }),
+  'input.arm': Object.freeze({ allowed: ['appName', 'pid', 'windowId', 'ttlMs', 'windowTitle'], text: ['windowTitle'], arrays: [], omit: ['windowTitle'] }),
+  'input.kill': Object.freeze({ allowed: ['reason'], text: ['reason'], arrays: [] }),
   'knowledge.add': Object.freeze({
     allowed: ['subject', 'relationship', 'object', 'evidence', 'supersedes'],
     text: ['subject', 'relationship', 'object', 'evidence'],

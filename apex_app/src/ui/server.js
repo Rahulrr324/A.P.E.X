@@ -2741,6 +2741,10 @@ export function createUiServer({
       }
       return;
     }
+    if (method === 'GET' && url.pathname === '/api/input/status') {
+      sendJson(res, 200, app.guardedInput?.status?.() ?? { armed: false, killed: true, allowlist: ['notepad.exe'] });
+      return;
+    }
     if (method === 'POST' && url.pathname === '/api/input/arm') {
       const body = await readJson(req, UI_LIMITS.maxBodyBytes);
       if (!body || typeof body !== 'object' || Array.isArray(body)) { sendJson(res, 400, { error: 'the body must be a JSON object' }); return; }
@@ -2791,7 +2795,14 @@ export function createUiServer({
           sendJson(res, 503, { unavailable: true, error: 'the command router is not configured' });
           return;
         }
-        const receipt = await router.dispatch(body.line, { operationId: `ui-dispatch-${randomUUID()}` });
+        const commandIntent = app.commandBar?.parse?.(body.line);
+        const inputTypeLine = commandIntent?.intent === 'unsupported.input.type'
+          && commandIntent.slots?.target?.toLowerCase().includes('notepad');
+        const hasInputApproval = inputTypeLine && app.guardedInput?.status?.().armed === true;
+        if (hasInputApproval) broadcast('input-status', { state: 'typing', target: 'Notepad' });
+        let receipt;
+        try { receipt = await router.dispatch(body.line, { operationId: `ui-dispatch-${randomUUID()}` }); }
+        finally { if (hasInputApproval) broadcast('input-status', { state: 'idle', target: 'Notepad' }); }
         sendJson(res, 200, receipt);
         broadcast('command', { at: receipt.at, routeKind: receipt.routeKind });
         scheduleOwnerRefresh();

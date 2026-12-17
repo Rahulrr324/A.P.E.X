@@ -1348,7 +1348,7 @@ export const SCENE_CLIENT = `'use strict';
   setProgress(null);
 
   // --- the state word -------------------------------------------------------------------------
-  var ORDER = ['INITIALIZING', 'LOCKDOWN', 'DEGRADED', 'EXECUTING', 'THINKING', 'AWAITING APPROVAL', 'IDLE'];
+  var ORDER = ['INITIALIZING', 'LOCKDOWN', 'DEGRADED', 'EXECUTING', 'TYPING -> Notepad', 'THINKING', 'AWAITING APPROVAL', 'IDLE'];
   var lastWord = 'INITIALIZING';
   var lastWordReason = '';
   function setState(word, reason) {
@@ -2698,6 +2698,14 @@ export const SCENE_CLIENT = `'use strict';
       if (envelope.category === 'tasks' || envelope.category === 'approval' || envelope.category === 'lockdown') {
         refreshExecutive();
       }
+    });
+
+    eventSource.addEventListener('input-status', function (event) {
+      noteFrame();
+      var status = null;
+      try { status = JSON.parse(event.data); } catch (error) { return; }
+      if (status && status.state === 'typing' && status.target === 'Notepad') setState('TYPING -> Notepad', 'Owner-approved text dispatch in progress');
+      else if (lastWord === 'TYPING -> Notepad') setState('IDLE', 'Typing complete or stopped');
     });
 
     eventSource.addEventListener('reconcile', function () { noteFrame(); refreshExecutive(); });

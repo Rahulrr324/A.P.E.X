@@ -298,12 +298,47 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
       && typeof app.commandBar.parse === 'function') {
       const parsed = app.commandBar.parse(rawLine);
       const operation = operationId ?? `command-bar-${Math.random().toString(36).slice(2, 10)}`;
+      const armMatch = /^arm typing in notepad(?: for (\d{1,3}) seconds?)?\.?$/i.exec(rawLine.trim());
+      if (armMatch) {
+        const surface = app.guardedInput?.probeSurface?.();
+        if (!surface || surface.trusted !== true || surface.focusedApp !== 'notepad.exe'
+          || !Number.isInteger(surface.focusedPid) || typeof surface.windowId !== 'string') {
+          return receipt({ routeKind: 'unsupported', actionInvoked: null, ecpDecision: 'not_applicable', verified: false,
+            summary: 'Owner confirmation not created: focus the intended Notepad window first, then repeat “arm typing in Notepad”.',
+            input: {}, result: { completed: false, status: 'target_not_focused' } });
+        }
+        const ttlMs = armMatch[1] ? Number(armMatch[1]) * 1000 : 60_000;
+        const outcome = await dispatchAction('input.arm', { appName: 'notepad.exe', pid: surface.focusedPid,
+          windowId: surface.windowId, windowTitle: surface.windowTitle ?? null, ttlMs }, operation);
+        const data = outcome.step?.result?.data ?? null;
+        const armed = outcome.verified && data?.ok === true;
+        return receipt({ routeKind: 'command_bar', actionInvoked: 'input.arm', ecpDecision: outcome.ecpDecision,
+          verified: armed, summary: armed ? `Local owner-confirmed typing approval active for Notepad until ${data.activeArm.expiresAt}. This is not owner MFA.`
+            : `Notepad approval was not created: ${data?.message ?? outcome.summary}`,
+          detail: outcome.step?.display ?? null, input: { appName: 'notepad.exe' },
+          result: { completed: armed, status: armed ? 'approved' : 'refused', target: 'Notepad', ownerMfa: false } });
+      }
       if (parsed.kind === 'ambiguous' && routeLine(rawLine).kind === ROUTE_KIND.MISSION) {
         return receipt({ routeKind: 'clarify', verified: false, summary: parsed.clarification, input: {} });
       }
       if (parsed.kind === 'unsupported' && parsed.intent === 'unsupported.input.type') {
+        const approval = app.guardedInput?.status?.().activeArm?.approval ?? null;
+        if (approval && approval.appName === 'notepad.exe' && parsed.slots?.target?.toLowerCase().includes('notepad')) {
+          const outcome = await dispatchAction('input.type', {
+            appName: 'notepad.exe', text: parsed.slots.text, approval, authoredBy: 'apex-command-router',
+          }, operation);
+          const data = outcome.step?.result?.data ?? null;
+          const typed = outcome.verified && data?.completed === true;
+          return receipt({ routeKind: 'command_bar', actionInvoked: 'input.type', ecpDecision: outcome.ecpDecision,
+            verified: typed, summary: typed ? `Typed ${data.textLength} secret-redacted character(s) into the approved Notepad window.`
+              : `Typing was not completed: ${data?.message ?? outcome.summary}`,
+            detail: outcome.step?.display ?? null, input: { appName: 'notepad.exe' },
+            result: { intent: 'input.type_into_app', status: typed ? 'completed' : 'refused', completed: typed,
+              approvalId: approval.approvalId ?? null, target: 'Notepad' } });
+        }
         return receipt({ routeKind: 'unsupported', actionInvoked: null, ecpDecision: 'not_applicable', verified: false,
-          summary: parsed.clarification ?? 'I can’t do that yet. No action was run.', input: {}, result: { completed: false } });
+          summary: 'Guarded typing needs an active owner-confirmed Notepad approval. Open the intended Notepad window and arm that exact window for a short timed window first. No text was sent.',
+          input: {}, result: { completed: false, status: 'approval_required' } });
       }
       if (parsed.kind === 'supported') {
         if (parsed.intent === 'input.arm' || parsed.intent === 'input.kill') {

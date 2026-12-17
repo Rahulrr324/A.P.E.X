@@ -157,14 +157,14 @@ test('T50 reminder write: Lockdown is the existing ECP authority and fails close
   } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
 });
 
-test('T50 app route: app typing is explicitly unsupported and never invokes an action', async () => {
+test('T50 app route: app typing requires exact local approval and sends no text before arm', async () => {
   const dataDir = tempDir();
   try {
     const app = createApp({ dataDir });
     const receipt = await app.commandRouter.dispatch('Type this in Notepad: hello');
     assert.equal(receipt.routeKind, 'unsupported');
     assert.equal(receipt.actionInvoked, null);
-    assert.match(receipt.summary, /^I can't do that yet, typing arrives in Step 3\./);
+    assert.match(receipt.summary, /active owner-confirmed Notepad approval/i);
     assert.match(receipt.summary, /No text was sent/);
     assert.equal(receipt.verified, false);
   } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
