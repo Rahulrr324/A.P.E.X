@@ -63,9 +63,9 @@ for (const viewport of VIEWPORTS) {
             // Some deterministic command-bar reads return their final reply before a pending receipt
             // can paint; only assert that the final visible answer is not left in the pending state.
             await expect(reply).not.toContainText('pending, not complete', { timeout: 15_000 });
+            if (EXPECTED_REPLY.has(phrase)) await expect(reply).toContainText(EXPECTED_REPLY.get(phrase), { timeout: 15_000 });
             const text = (await reply.innerText()).trim();
             expect(text.length).toBeGreaterThan(0);
-            if (EXPECTED_REPLY.has(phrase)) expect(text).toContain(EXPECTED_REPLY.get(phrase));
             const latencyMs = Date.now() - replyStartedAt;
             expect(latencyMs, `scene ${phrase} deterministic reply latency`).toBeLessThan(300);
             captures.scene.push({ phrase, reply: text, latencyMs });
@@ -74,12 +74,14 @@ for (const viewport of VIEWPORTS) {
             const apexTurn = page.locator('#turns .turn[data-who="apex"] .turn-text').last();
             await expect(ownerTurn).toHaveText(phrase);
             await expect(apexTurn).toContainText(String(apiReceipt.summary || '').slice(0, 80), { timeout: 15_000 });
-            const text = (await apexTurn.innerText()).trim();
-            expect(text.length).toBeGreaterThan(0);
             if (phrase === 'what changed since this morning?') {
               await expect(page.locator('#dispatch-receipt')).toContainText('input.kill');
             }
-            if (EXPECTED_REPLY.has(phrase) && phrase !== 'what changed since this morning?') expect(text).toContain(EXPECTED_REPLY.get(phrase));
+            if (EXPECTED_REPLY.has(phrase) && phrase !== 'what changed since this morning?') {
+              await expect(apexTurn).toContainText(EXPECTED_REPLY.get(phrase), { timeout: 15_000 });
+            }
+            const text = (await apexTurn.innerText()).trim();
+            expect(text.length).toBeGreaterThan(0);
             const latencyMs = Date.now() - replyStartedAt;
             expect(latencyMs, `desk ${phrase} deterministic reply latency`).toBeLessThan(300);
             captures.desk.push({ phrase, reply: text, latencyMs });
