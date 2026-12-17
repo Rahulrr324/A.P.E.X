@@ -154,6 +154,27 @@ test('T50 change delta: a valid preserved baseline with an empty real ledger say
   } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
 });
 
+test('T50 change delta: reads real task and alert events without exposing private payloads', async () => {
+  const dataDir = tempDir();
+  let nowMs = Date.UTC(2026, 10, 19, 8, 0, 0);
+  try {
+    const app = createApp({ dataDir, now: () => new Date(nowMs) });
+    await app.commandRouter.dispatch('Record morning baseline');
+    nowMs += 60_000;
+    await app.taskStore.withLock(() => app.taskStore.createTask({
+      taskId: 'task_delta_test', goal: 'private task title', origin: 'user', planner: 'deterministic',
+      steps: [{ id: 's1', description: 'private step text', action: 'calc.evaluate', permission: 'read',
+        input: { expression: '1+1' }, dependsOn: [] }],
+    }));
+    app.perception.push({ watch: 'delta-test', signature: 'private-signature', critical: false });
+    const delta = await app.commandRouter.dispatch('What changed since this morning?');
+    assert.equal(delta.verified, true);
+    assert.ok(delta.result.changes.some((change) => change.source === 'tasks.jsonl' && /task task_created/.test(change.summary)));
+    assert.ok(delta.result.changes.some((change) => change.source === 'perception/governor.json' && /alert push (?:admitted|suppressed)/.test(change.summary)));
+    assert.doesNotMatch(JSON.stringify(delta.result.changes), /private task title|private step text|private-signature|1\+1/);
+  } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
+});
+
 test('T50 session context: undo, repeat, pronoun reference, expiry, and session rotation stay bounded and scoped', async () => {
   const dataDir = tempDir();
   let nowMs = Date.UTC(2026, 10, 19, 12, 0, 0);

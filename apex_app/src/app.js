@@ -378,25 +378,43 @@ export function createApp({
       }
       return null;
     },
-    // Read only the real append-only operation ledger. We expose event timestamps and capability names,
-    // never operation input/output text. Missing/corrupt source is handled as unavailable by the handler.
+    // Read the append-only records that actually explain owner-visible change: authorized operations,
+    // task events, and Sentinel push decisions. Summaries use event kinds/capability names only, never
+    // task goals, operation inputs, alert signatures, or other private payload text.
     changeSource: (sinceMs) => {
-      const file = path.join(dataDir, 'operations.jsonl');
-      // A never-created append-only ledger is an empty history, not a failed source. Keep the recorded
-      // baseline and report an explicit no-change result; unreadable/corrupt files still fail closed below.
-      if (!existsSync(file)) return [];
-      const rows = readFileSync(file, 'utf8').split('\n').filter(Boolean);
-      const changes = [];
-      for (const row of rows) {
-        try {
+      const readJsonl = (file) => {
+        if (!existsSync(file)) return [];
+        const rows = readFileSync(file, 'utf8').split('\n').filter(Boolean);
+        return rows.map((row) => {
           const entry = JSON.parse(row);
-          const at = Date.parse(entry.finishedAt ?? entry.requestedAt ?? '');
-          if (Number.isFinite(at) && at >= sinceMs) changes.push({
-            at: new Date(at).toISOString(),
-            summary: `${entry.capability ?? 'operation'}: ${entry.status ?? 'unknown'}`,
-            source: 'operations.jsonl',
-          });
-        } catch { /* malformed rows are not treated as evidence */ }
+          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('event record is not an object');
+          return entry;
+        });
+      };
+      const changes = [];
+      const add = (entry, { timestamp, summary, source }) => {
+        const at = Date.parse(timestamp ?? '');
+        if (!Number.isFinite(at)) throw new Error(`invalid timestamp in ${source}`);
+        if (at >= sinceMs) changes.push({ at: new Date(at).toISOString(), summary, source });
+      };
+      for (const entry of readJsonl(path.join(dataDir, 'operations.jsonl'))) {
+        add(entry, { timestamp: entry.finishedAt ?? entry.requestedAt,
+          summary: `${entry.capability ?? 'operation'}: ${entry.status ?? 'unknown'}`, source: 'operations.jsonl' });
+      }
+      for (const entry of readJsonl(path.join(dataDir, 'tasks.jsonl'))) {
+        if (typeof entry.type !== 'string' || typeof entry.taskId !== 'string') throw new Error('invalid task event');
+        add(entry, { timestamp: entry.at, summary: `task ${entry.type}`, source: 'tasks.jsonl' });
+      }
+      const governorFile = path.join(dataDir, 'perception', 'governor.json');
+      if (existsSync(governorFile)) {
+        const governor = JSON.parse(readFileSync(governorFile, 'utf8'));
+        if (!Array.isArray(governor?.admissions)) throw new Error('invalid alert history');
+        for (const entry of governor.admissions) {
+          if (typeof entry.watch !== 'string' || typeof entry.admitted !== 'boolean') throw new Error('invalid alert event');
+          add(entry, { timestamp: entry.at,
+            summary: `alert push ${entry.admitted ? 'admitted' : 'suppressed'} (${entry.watch})`,
+            source: 'perception/governor.json' });
+        }
       }
       return changes.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     },
