@@ -1,0 +1,4 @@
+SHA-256  tests/corpus/t50-command-phrases.json
+6fb0c93ddbdbf6c3900e3567062a16d2e55d1abfe6b137d5091f0a6a422f57cb
+
+Committed before T-50 Step 2 matcher/router implementation. Dev rows: 40. Held-out rows: 60. Do not tune against held-out rows.
