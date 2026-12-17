@@ -12,10 +12,12 @@ const SAMPLES = [
   'remind me in 2 minutes to stretch',
   'undo that',
   'do that again',
+  'what changed since this morning?',
   'type this in notepad hello',
   'make me a sandwich',
 ];
 const EXPECTED_REPLY = new Map([
+  ['what changed since this morning?', 'input.kill'],
   ['type this in notepad hello', 'Guarded typing needs an active owner-confirmed Notepad approval'],
   ['arm typing in Notepad', 'Owner confirmation not created'],
 ]);
@@ -24,6 +26,10 @@ let fixture; let browser;
 
 test.beforeAll(async () => {
   fixture = await startT44Ui({ withRepo: true });
+  const baseline = await fixture.app.commandRouter.dispatch('Record morning baseline');
+  if (!baseline.verified) throw new Error(`could not create the fixture's morning baseline: ${baseline.summary}`);
+  const seededChange = await fixture.app.commandRouter.dispatch('stop guarded input');
+  if (!seededChange.verified) throw new Error(`could not record the fixture's timestamped delta: ${seededChange.summary}`);
   if (resolution.executable) browser = await chromium.launch({ executablePath: resolution.executable, headless: true });
 });
 test.afterAll(async () => {
@@ -70,7 +76,10 @@ for (const viewport of VIEWPORTS) {
             await expect(apexTurn).toContainText(String(apiReceipt.summary || '').slice(0, 80), { timeout: 15_000 });
             const text = (await apexTurn.innerText()).trim();
             expect(text.length).toBeGreaterThan(0);
-            if (EXPECTED_REPLY.has(phrase)) expect(text).toContain(EXPECTED_REPLY.get(phrase));
+            if (phrase === 'what changed since this morning?') {
+              await expect(page.locator('#dispatch-receipt')).toContainText('input.kill');
+            }
+            if (EXPECTED_REPLY.has(phrase) && phrase !== 'what changed since this morning?') expect(text).toContain(EXPECTED_REPLY.get(phrase));
             const latencyMs = Date.now() - replyStartedAt;
             expect(latencyMs, `desk ${phrase} deterministic reply latency`).toBeLessThan(300);
             captures.desk.push({ phrase, reply: text, latencyMs });

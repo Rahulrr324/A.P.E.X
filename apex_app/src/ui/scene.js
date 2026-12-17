@@ -1017,6 +1017,11 @@ body[data-core-state="lockdown"] .core-word { color: var(--ink); text-shadow: 0 
   flex: 0 0 auto; display: flex; gap: .5rem; align-items: center;
   padding: .5rem .75rem; border-top: 1px solid var(--line); background: rgba(5, 8, 15, .92);
 }
+.scene-command[data-delta="true"] { flex-wrap: wrap; }
+.scene-command[data-delta="true"] .scene-reply {
+  order: 3; flex: 1 0 100%; max-width: none; white-space: normal; overflow: visible;
+  text-overflow: clip; line-height: 1.3;
+}
 #scene-input {
   flex: 1 1 auto; min-width: 0; background: rgba(5, 8, 15, .9); color: var(--ink);
   border: 1px solid var(--line); border-radius: 2px; padding: .42rem .6rem; font: inherit;
@@ -2391,8 +2396,19 @@ export const SCENE_CLIENT = `'use strict';
     if (!receipt || typeof receipt !== 'object') return 'the router returned no receipt';
     var kind = receipt.routeKind ? String(receipt.routeKind) : 'unknown';
     var summary = receipt.summary ? String(receipt.summary) : '';
+    var result = receipt.result && typeof receipt.result === 'object' ? receipt.result : {};
+    var deltaIntent = ['changes.since_baseline', 'changes.since_morning', 'changes.since_last_visit'].indexOf(result.intent) >= 0;
+    if (form) form.dataset.delta = deltaIntent ? 'true' : 'false';
     if (!summary) return kind;
-    // The receipt's own words, with the route named. Nothing is added that the server did not say.
+    if (deltaIntent && Array.isArray(result.changes) && result.changes.length) {
+      var samples = result.changes.slice(0, 3).map(function (change) {
+        return String(change.summary || 'recorded change') + (change.source ? ' [' + String(change.source) + ']' : '');
+      });
+      if (result.changes.length > samples.length) samples.push('+' + (result.changes.length - samples.length) + ' more');
+      summary += ' — ' + samples.join(' · ');
+    }
+    // The receipt's own words, with the route named. A change delta adds only the server-provided
+    // summary fields, which are rendered on a wrapped second row rather than hidden by the header ellipsis.
     return summary + ' (' + kind + ')';
   }
 
