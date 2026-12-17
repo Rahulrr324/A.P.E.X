@@ -45,11 +45,15 @@ for (const viewport of VIEWPORTS) {
         for (const phrase of SAMPLES) {
           await input.fill(phrase);
           const replyStartedAt = Date.now();
+          const dispatchResponsePromise = page.waitForResponse((response) =>
+            response.url().includes('/api/command/dispatch') && response.request().method() === 'POST');
           await input.press('Enter');
+          const dispatchResponse = await dispatchResponsePromise;
+          const apiReceipt = await dispatchResponse.json();
           if (surface === 'scene') {
             const reply = page.locator('#scene-reply');
             await expect.poll(async () => page.locator('#scene-input').inputValue()).toBe('');
-            await expect(reply).not.toHaveText('', { timeout: 15_000 });
+            await expect(reply).toContainText(String(apiReceipt.summary || '').slice(0, 80), { timeout: 15_000 });
             // Some deterministic command-bar reads return their final reply before a pending receipt
             // can paint; only assert that the final visible answer is not left in the pending state.
             await expect(reply).not.toContainText('pending, not complete', { timeout: 15_000 });
@@ -63,7 +67,7 @@ for (const viewport of VIEWPORTS) {
             const ownerTurn = page.locator('#turns .turn[data-who="owner"] .turn-text').last();
             const apexTurn = page.locator('#turns .turn[data-who="apex"] .turn-text').last();
             await expect(ownerTurn).toHaveText(phrase);
-            await expect(apexTurn).not.toHaveText('');
+            await expect(apexTurn).toContainText(String(apiReceipt.summary || '').slice(0, 80), { timeout: 15_000 });
             const text = (await apexTurn.innerText()).trim();
             expect(text.length).toBeGreaterThan(0);
             if (EXPECTED_REPLY.has(phrase)) expect(text).toContain(EXPECTED_REPLY.get(phrase));
