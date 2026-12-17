@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/app.js';
 import { createCommandBarService, parseCommandBarIntent } from '../src/language/command-bar.js';
+import { extractSlots } from '../src/language/intent.js';
+import { CAPABILITIES } from '../src/language/registry.js';
 
 function tempDir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'apex-t50-command-')); }
 
@@ -26,6 +28,35 @@ test('T50 parser: a bounded typo resolves to the read intent; state-changing rem
     assert.equal(parsed.kind, 'ambiguous', `${incomplete} must clarify, never schedule`);
     assert.equal(parsed.capabilityId, null);
   }
+});
+
+test('T50 generalization: verb-object paraphrases, relative/absolute time slots, and case-preserving paths', () => {
+  const now = Date.UTC(2026, 10, 19, 10);
+  const paraphrases = [
+    ['which active programs consume the processor', 'cpu.top_process'],
+    ['free drive capacity', 'system.disk'],
+    ['what is different since the day began', 'changes.since_morning'],
+    ['which network connections are active', 'system.network'],
+    ['show me the memory consumption', 'system.memory'],
+  ];
+  for (const [phrase, expected] of paraphrases) {
+    const parsed = parseCommandBarIntent(phrase, { now: () => now });
+    assert.equal(parsed.kind, 'supported', phrase);
+    assert.equal(parsed.intent, expected, phrase);
+  }
+
+  const relative = parseCommandBarIntent('remind me to check the oven after 30 seconds', { now: () => now });
+  assert.equal(relative.kind, 'supported');
+  assert.equal(relative.slots.durationMs, 30_000);
+  assert.equal(relative.slots.message, 'check the oven');
+  const absolute = parseCommandBarIntent('schedule a reminder for tomorrow at 16:30 to leave', { now: () => now });
+  assert.equal(absolute.kind, 'supported');
+  assert.equal(absolute.slots.dueAtIso, '2026-11-20T16:30:00.000Z');
+  assert.equal(absolute.slots.message, 'leave');
+
+  const diff = CAPABILITIES.find((entry) => entry.capabilityId === 'git.diff_inspect');
+  const slots = extractSlots(diff, 'git diff src/ui/Scene.js', { now: new Date(now) });
+  assert.equal(slots.path, 'src/ui/Scene.js');
 });
 
 test('T50 clarification: numbered read choice is one-use and expires; selecting a write does not execute it', () => {
@@ -121,7 +152,7 @@ test('T50 app route: app typing is explicitly unsupported and never invokes an a
     const receipt = await app.commandRouter.dispatch('Type this in Notepad: hello');
     assert.equal(receipt.routeKind, 'unsupported');
     assert.equal(receipt.actionInvoked, null);
-    assert.match(receipt.summary, /I can't do that yet/);
+    assert.match(receipt.summary, /^I can't do that yet, typing arrives in Step 3\./);
     assert.match(receipt.summary, /No text was sent/);
     assert.equal(receipt.verified, false);
   } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }

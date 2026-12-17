@@ -48,12 +48,14 @@ test('P2-ECP-INTEGRATION: app service, controller actions, command router, and H
     assert.notEqual(directType.outcome, 'success_verified');
     assert.equal(directType.result.data.code, 'ECP_OWNER_APPROVAL_UNAVAILABLE');
 
-    // The command router and real UI HTTP routes use the same refusing action/service.
+    // T-50 Step 2 stops guarded typing before action dispatch. The explicit service/controller calls above
+    // still prove ECP denial; natural-language typing must now be an honest Step 3 refusal with no action.
     const receipt = await app.commandRouter.dispatch(`Type this in Notepad: ${secretPayload}`);
-    assert.equal(receipt.routeKind, 'command_bar');
+    assert.equal(receipt.routeKind, 'unsupported');
+    assert.equal(receipt.actionInvoked, null);
     assert.equal(receipt.verified, false);
     assert.equal(receipt.result.completed, false);
-    assert.equal(receipt.result.code, 'ECP_OWNER_APPROVAL_UNAVAILABLE');
+    assert.match(receipt.summary, /I can't do that yet.*Step 3/i);
 
     server = createUiServer({ app, host: '127.0.0.1', port: 0 });
     const listening = await server.start();
@@ -72,16 +74,19 @@ test('P2-ECP-INTEGRATION: app service, controller actions, command router, and H
     });
     assert.equal(dispatchResponse.status, 200);
     const dispatchReceipt = await dispatchResponse.json();
+    assert.equal(dispatchReceipt.routeKind, 'unsupported');
+    assert.equal(dispatchReceipt.actionInvoked, null);
     assert.equal(dispatchReceipt.verified, false);
     assert.equal(dispatchReceipt.result.completed, false);
-    assert.equal(dispatchReceipt.result.code, 'ECP_OWNER_APPROVAL_UNAVAILABLE');
+    assert.match(dispatchReceipt.summary, /I can't do that yet.*Step 3/i);
 
     assert.equal(probeCalls, 0, 'no supported arm/type entry point may probe the desktop');
     assert.equal(sendCalls, 0, 'no supported arm/type entry point may reach an injected transport');
     const guardedAudit = fs.readFileSync(path.join(dataDir, 'guarded-input-audit.jsonl'), 'utf8');
     assert.doesNotMatch(guardedAudit, /P2_SECRET_TEXT_MUST_NOT_BE_AUDITED/);
-    const operationAudit = fs.readFileSync(path.join(dataDir, 'operations.jsonl'), 'utf8');
-    assert.doesNotMatch(operationAudit, /P2_SECRET_TEXT_MUST_NOT_BE_AUDITED/);
+    const operationAuditPath = path.join(dataDir, 'operations.jsonl');
+    assert.equal(fs.existsSync(operationAuditPath), false,
+      'refused command-bar typing must not create an operation record');
 
     const lockdown = await app.controller.runAction('safety.lockdown', { reason: 'P2 integration kill-switch test' }, 'user', 'p2-test-lockdown');
     assert.equal(lockdown.outcome, 'success_verified');

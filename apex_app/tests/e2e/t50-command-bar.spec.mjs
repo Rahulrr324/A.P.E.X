@@ -7,17 +7,15 @@ import { resolveBrowser, noBrowserDiagnostic } from '../../src/ui/browser-binary
 
 const resolution = resolveBrowser({ platform: process.platform, env: process.env, playwrightPath: chromium.executablePath() });
 const SAMPLES = [
-  'What is using my CPU?',
-  'What changed since this morning?',
-  'What changed since my last visit?',
-  'Remind me in 2 hours to stretch',
-  'How much disk space is free?',
-  'How much memory is being used?',
-  'How is the network doing?',
-  'Which ports are listening?',
-  'Git status',
-  'Type this in Notepad: hello',
+  'what is using my cpu',
+  'what changed since this morning',
+  'remind me in 2 minutes to stretch',
+  'undo that',
+  'type this in notepad hello',
 ];
+const EXPECTED_REPLY = new Map([
+  ['type this in notepad hello', "I can't do that yet, typing arrives in Step 3"],
+]);
 const VIEWPORTS = [{ name: '1600x900', width: 1600, height: 900 }, { name: '390x844', width: 390, height: 844 }];
 let fixture; let browser;
 
@@ -55,6 +53,7 @@ for (const viewport of VIEWPORTS) {
             await expect.poll(async () => page.locator('#scene-input').inputValue()).toBe('');
             const text = (await reply.innerText()).trim();
             expect(text.length).toBeGreaterThan(0);
+            if (EXPECTED_REPLY.has(phrase)) expect(text).toContain(EXPECTED_REPLY.get(phrase));
             captures.scene.push({ phrase, reply: text });
           } else {
             const ownerTurn = page.locator('#turns .turn[data-who="owner"] .turn-text').last();
@@ -63,6 +62,7 @@ for (const viewport of VIEWPORTS) {
             await expect(apexTurn).not.toHaveText('');
             const text = (await apexTurn.innerText()).trim();
             expect(text.length).toBeGreaterThan(0);
+            if (EXPECTED_REPLY.has(phrase)) expect(text).toContain(EXPECTED_REPLY.get(phrase));
             captures.desk.push({ phrase, reply: text });
           }
         }

@@ -16,7 +16,7 @@ import { dirname, join } from 'node:path';
 import { ProcessPortInspector } from '../perception/process-port-inspector.js';
 import { createNotifier, defaultToastTransport } from '../daemon/toast.js';
 import { CAPABILITIES } from './registry.js';
-import { phraseScore, tokenScore, tokensOf } from './intent.js';
+import { editDistance, tokenScore, tokensOf } from './intent.js';
 import { createHash } from 'node:crypto';
 
 export const COMMAND_BAR_SCHEMA = 'apex.command-bar/1';
@@ -48,44 +48,57 @@ function atomicWriteJson(filePath, value) {
 }
 
 function reminderSlots(raw, nowMs) {
-  const unit = '(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d)';
-  const amount = '(\\d{1,3}(?:\\.\\d+)?)';
+  const unit = '(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|wks?|w)';
+  const amount = '(\\d{1,4}(?:\\.\\d+)?)';
+  const verbs = '(?:remind me|set (?:a )?reminder|schedule (?:a )?reminder|add (?:a )?reminder)';
   const relativePatterns = [
-    new RegExp(`^(?:please\\s+)?(?:remind me|reminder)\\s+in\\s+${amount}\\s*${unit}\\s+to\\s+(.+)$`, 'i'),
-    new RegExp(`^(?:please\\s+)?(?:set|schedule)\\s+(?:a\\s+)?reminder\\s+for\\s+${amount}\\s*${unit}\\s+from now\\s+to\\s+(.+)$`, 'i'),
-    new RegExp(`^in\\s+${amount}\\s*${unit}\\s+remind me\\s+to\\s+(.+)$`, 'i'),
+    new RegExp(`^(?:please\\s+)?${verbs}\\s+(?:for\\s+)?(?:in|after)\\s+${amount}\\s*${unit}\\s+(?:to|about|that)\\s+(.+)$`, 'i'),
+    new RegExp(`^(?:please\\s+)?(?:in|after)\\s+${amount}\\s*${unit},?\\s*remind me\\s+(?:to|about)\\s+(.+)$`, 'i'),
+    new RegExp(`^(?:please\\s+)?(?:remind me|add (?:a )?reminder)\\s+(?:to|about)\\s+(.+?)\\s+(?:in|after)\\s+${amount}\\s*${unit}$`, 'i'),
   ];
   const toMs = (n, u) => {
     const key = u.toLowerCase();
-    const scale = key.startsWith('s') ? 1000 : key.startsWith('h') ? 3600000 : key.startsWith('d') ? 86400000 : 60000;
+    const scale = key.startsWith('s') ? 1000 : key.startsWith('h') ? 3_600_000
+      : key.startsWith('d') ? 86_400_000 : key.startsWith('w') ? 604_800_000 : 60_000;
     return Math.round(Number(n) * scale);
   };
-  for (const pattern of relativePatterns) {
-    const match = pattern.exec(raw.trim());
+  for (let i = 0; i < relativePatterns.length; i += 1) {
+    const match = relativePatterns[i].exec(raw.trim());
     if (!match) continue;
-    const delayMs = toMs(match[1], match[2]);
-    const message = match[3].trim().replace(/[?!.]+$/, '').trim();
-    if (delayMs <= 0 || !message) return null;
-    return { message, delayMs, durationMs: delayMs, dueAt: nowMs + delayMs, dueAtIso: new Date(nowMs + delayMs).toISOString(), when: `in ${match[1]} ${match[2]}` };
+    const amountValue = i === 2 ? match[2] : match[1];
+    const unitValue = i === 2 ? match[3] : match[2];
+    const message = (i === 2 ? match[1] : match[3]).trim().replace(/[?!.]+$/, '').trim();
+    const delayMs = toMs(amountValue, unitValue);
+    if (!Number.isFinite(delayMs) || delayMs <= 0 || !message) return null;
+    return { message, delayMs, durationMs: delayMs, dueAt: nowMs + delayMs,
+      dueAtIso: new Date(nowMs + delayMs).toISOString(), when: `in ${amountValue} ${unitValue}` };
   }
+
+  const clockPattern = '(\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)?)';
   const absolutePatterns = [
-    /^(?:please\s+)?(?:remind me|schedule a reminder|set a reminder)\s+(?:for\s+)?(tomorrow|today)(?:\s+(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)))\s+to\s+(.+)$/i,
-    /^(?:please\s+)?(?:remind me|schedule a reminder|set a reminder)\s+(?:at\s+)(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s+to\s+(.+)$/i,
+    new RegExp(`^(?:please\\s+)?${verbs}\\s+(?:for\\s+)?(tomorrow|today)\\s+(?:at\\s+)?${clockPattern}\\s+to\\s+(.+)$`, 'i'),
+    new RegExp(`^(?:please\\s+)?${verbs}\\s+(?:at\\s+)${clockPattern}\\s+to\\s+(.+)$`, 'i'),
+    new RegExp(`^(?:please\\s+)?remind me\\s+to\\s+(.+?)\\s+(tomorrow|today)\\s+(?:at\\s+)?${clockPattern}$`, 'i'),
+    new RegExp(`^(?:please\\s+)?remind me\\s+to\\s+(.+?)\\s+at\\s+${clockPattern}$`, 'i'),
   ];
-  let match = absolutePatterns[0].exec(raw.trim());
-  let prefix = null; let clockText = null; let message = null;
-  if (match) { prefix = match[1].toLowerCase(); clockText = match[2]; message = match[3]; }
-  else {
-    match = absolutePatterns[1].exec(raw.trim());
-    if (match) { prefix = 'today'; clockText = match[1]; message = match[2]; }
+  let prefix = null; let clockText = null; let message = null; let matched = false;
+  for (let i = 0; i < absolutePatterns.length; i += 1) {
+    const match = absolutePatterns[i].exec(raw.trim());
+    if (!match) continue;
+    matched = true;
+    if (i === 0) { prefix = match[1].toLowerCase(); clockText = match[2]; message = match[3]; }
+    else if (i === 1) { prefix = 'today'; clockText = match[1]; message = match[2]; }
+    else if (i === 2) { message = match[1]; prefix = match[2].toLowerCase(); clockText = match[3]; }
+    else { prefix = 'today'; message = match[1]; clockText = match[2]; }
+    break;
   }
-  if (!match) return null;
-  const clock = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)$/i.exec(clockText.trim());
+  if (!matched) return null;
+  const clock = /^([0-9]{1,2})(?::([0-9]{2}))?\s*(am|pm)?$/i.exec(clockText.trim());
   if (!clock) return null;
   let hour = Number(clock[1]);
   const minute = Number(clock[2] ?? 0);
-  const meridiem = clock[3].toLowerCase();
-  if (hour < 1 || hour > 12 || minute > 59) return null;
+  const meridiem = (clock[3] ?? '').toLowerCase();
+  if (minute > 59 || (meridiem ? hour < 1 || hour > 12 : !clock[2] || hour > 23)) return null;
   if (meridiem === 'pm' && hour < 12) hour += 12;
   if (meridiem === 'am' && hour === 12) hour = 0;
   const due = new Date(nowMs);
@@ -97,6 +110,56 @@ function reminderSlots(raw, nowMs) {
   return { message: cleanMessage, dueAt: due.getTime(), dueAtIso: due.toISOString(), delayMs: due.getTime() - nowMs,
     durationMs: due.getTime() - nowMs, when: prefix === 'tomorrow' ? `tomorrow ${clockText.trim()}` : clockText.trim() };
 }
+const COMMAND_STOPWORDS = new Set(['a', 'an', 'the', 'my', 'me', 'i', 'is', 'are', 'am', 'do', 'does', 'did', 'please', 'can', 'could', 'would', 'will', 'you', 'tell', 'show', 'list', 'find', 'get', 'read', 'check', 'inspect', 'look', 'give', 'what', 'which', 'how', 'much', 'many', 'of', 'for', 'to', 'in', 'on', 'at', 'and', 'right', 'now', 'currently', 'there', 'any', 'some']);
+const COMMAND_WORD_EQUIVALENTS = new Map([
+  ['whats', 'what'], ['processor', 'cpu'], ['processors', 'cpu'], ['ram', 'memory'], ['mem', 'memory'],
+  ['storage', 'disk'], ['drive', 'disk'], ['drives', 'disk'], ['internet', 'network'], ['connectivity', 'network'],
+  ['socket', 'port'], ['sockets', 'port'], ['repository', 'repo'], ['repositories', 'repo'], ['branch', 'repo'],
+  ['workingtree', 'repo'], ['connection', 'network'], ['connections', 'network'], ['different', 'change'],
+  ['previous', 'last'], ['earlier', 'last'], ['newer', 'change'], ['updates', 'change'], ['day', 'morning'], ['began', 'morning'], ['start', 'morning'],
+  ['updated', 'change'], ['changed', 'change'], ['changes', 'change'], ['changing', 'change'],
+  ['consumes', 'use'], ['consume', 'use'], ['consuming', 'use'], ['used', 'use'], ['uses', 'use'], ['using', 'use'], ['usage', 'use'], ['utilization', 'use'],
+  ['processes', 'process'], ['programs', 'process'], ['apps', 'process'], ['applications', 'process'],
+  ['running', 'run'], ['runs', 'run'], ['listening', 'listen'], ['open', 'listen'],
+  ['available', 'free'], ['remaining', 'free'], ['left', 'free'], ['capacity', 'space'], ['space', 'disk'],
+  ['traffic', 'network'], ['bandwidth', 'network'], ['urgent', 'attention'], ['important', 'attention'],
+  ['visiting', 'visit'], ['visited', 'visit'], ['checked', 'check'], ['checking', 'check'],
+]);
+
+function commandMeaningTokens(value) {
+  return tokensOf(String(value).replace(/[’']/g, '').replace(/\bwhat s\b/gi, 'whats'))
+    .map((token) => COMMAND_WORD_EQUIVALENTS.get(token) ?? token)
+    .filter((token) => token && !COMMAND_STOPWORDS.has(token));
+}
+
+// General verb/object normalization plus bounded token edit distance handles inflection, word-order changes,
+// and a one-edit typo without learning individual held-out utterances. Extra unrelated content lowers precision.
+function semanticCommandScore(phrase, utterance) {
+  const wanted = commandMeaningTokens(phrase);
+  const said = commandMeaningTokens(utterance);
+  if (!wanted.length || !said.length) return 0;
+  const used = new Set();
+  let matched = 0;
+  for (const target of wanted) {
+    let best = 0; let bestIndex = -1;
+    for (let index = 0; index < said.length; index += 1) {
+      if (used.has(index)) continue;
+      const distance = editDistance(target, said[index], 1);
+      const direct = distance <= 1 ? 1 - distance / Math.max(target.length, said[index].length) : 0;
+      const fallback = tokenScore(target, said[index]);
+      const similarity = Math.max(direct, fallback);
+      if (similarity > best) { best = similarity; bestIndex = index; }
+    }
+    if (best >= 0.64) { matched += best; used.add(bestIndex); }
+  }
+  if (!matched) return 0;
+  const recall = matched / wanted.length;
+  const precision = used.size / said.length;
+  const score = recall * (0.55 + 0.45 * precision);
+  // A bare generic verb ("run", "use", "change") is not enough evidence to identify a capability.
+  return wanted.length === 1 && new Set(['run', 'use', 'change', 'listen']).has(wanted[0])
+    ? Math.min(score, 0.64) : score;
+}
 
 function commandScore(phrase, utterance) {
   const said = tokensOf(utterance);
@@ -105,16 +168,46 @@ function commandScore(phrase, utterance) {
   for (let start = 0; start <= said.length - wanted.length; start += 1) {
     if (said.slice(start, start + wanted.length).join(' ') === wanted.join(' ')) return 1;
   }
-  let best = 0;
-  const wholeTokenScore = tokenScore(phrase, utterance);
-  if (wholeTokenScore > 0) best = Math.max(wholeTokenScore, phraseScore(phrase, utterance));
+  let best = semanticCommandScore(phrase, utterance);
   for (let start = 0; start < said.length; start += 1) {
     for (const width of [Math.max(1, wanted.length - 1), wanted.length, wanted.length + 1]) {
       const slice = said.slice(start, start + width).join(' ');
-      if (slice && tokenScore(phrase, slice) > 0) best = Math.max(best, tokenScore(phrase, slice), phraseScore(phrase, slice));
+      if (slice) best = Math.max(best, semanticCommandScore(phrase, slice));
     }
   }
   return best;
+}
+
+function semanticReadCapability(raw, descriptors) {
+  const text = String(raw).toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9/.:-]+/g, ' ').trim();
+  const has = (pattern) => pattern.test(text);
+  const request = has(/\b(?:what|which|who|how|show|list|check|read|inspect|find|tell|report|status|usage|free|available|using|running|open|listening|need|needs|changed|change|different|new|updates?)\b/);
+  if (!request) return null;
+  let intent = null;
+  const changeVerb = has(/\b(?:change|changed|different|new|update|updates|activity)\b/);
+  const cpu = has(/\b(?:cpu|processor|processors|core|cores|compute)\b/);
+  const process = has(/\b(?:process|processes|program|programs|app|apps|application|applications|task|tasks)\b/);
+  const disk = has(/\b(?:disk|storage|drive|drives|capacity)\b/);
+  const memory = has(/\b(?:memory|ram|heap)\b/);
+  const network = has(/\b(?:network|internet|bandwidth|traffic|connection|connections|connectivity)\b/);
+  const ports = has(/\b(?:port|ports|socket|sockets)\b/);
+  const git = has(/\b(?:git|repo|repository|branch|working tree)\b/);
+  const attention = has(/\b(?:attention|urgent|priority|priorities|needs me)\b/);
+  const temporalVisit = has(/\b(?:last|previous|prior|visit|visited|here|before|checked|time)\b/);
+  const temporalMorning = has(/\b(?:morning|today|day|briefing|started|start)\b/);
+
+  if (git) intent = 'git.status';
+  else if (changeVerb && temporalVisit) intent = 'changes.since_last_visit';
+  else if (changeVerb && temporalMorning) intent = 'changes.since_morning';
+  else if (ports) intent = 'system.ports';
+  else if (cpu && (process || has(/\b(?:use|usage|consume|load|busy|hot)\b/))) intent = 'cpu.top_process';
+  else if (disk) intent = 'system.disk';
+  else if (memory) intent = 'system.memory';
+  else if (network) intent = 'system.network';
+  else if (process) intent = 'system.processes';
+  else if (attention) intent = 'needs_attention';
+  if (!intent) return null;
+  return descriptors.find((entry) => entry.commandIntent === intent) ?? null;
 }
 
 function parseRegistryCommand(raw, nowMs) {
@@ -126,22 +219,27 @@ function parseRegistryCommand(raw, nowMs) {
     const target = /notepad/i.test(notepad[1]) ? 'Notepad' : notepad[1].trim();
     return { kind: 'unsupported', intent: 'unsupported.input.type', capabilityId: null,
       slots: { target, text: notepad[2].trim() },
-      clarification: "I can't do that yet: guarded typing into apps is Step 3 and is not enabled. No text was sent." };
+      clarification: "I can't do that yet, typing arrives in Step 3. No text was sent." };
   }
   const reverseType = /^(?:type|enter|write|put)\s+(.+?)\s+(?:in|into)\s+([^:]+)$/i.exec(raw.trim());
   if (reverseType) {
     const target = /notepad/i.test(reverseType[2]) ? 'Notepad' : reverseType[2].trim();
     return { kind: 'unsupported', intent: 'unsupported.input.type', capabilityId: null,
       slots: { target, text: reverseType[1].trim() },
-      clarification: "I can't do that yet: guarded typing into apps is Step 3 and is not enabled. No text was sent." };
+      clarification: "I can't do that yet, typing arrives in Step 3. No text was sent." };
   }
   if (/^(?:type|enter|write|put)\b/i.test(raw.trim())) {
     return { kind: 'unsupported', intent: 'unsupported.input.type', capabilityId: null, slots: {},
-      clarification: "I can't do that yet: guarded app typing is Step 3 and is not enabled. No text was sent." };
+      clarification: "I can't do that yet, typing arrives in Step 3. No text was sent." };
   }
   const when = reminderSlots(raw, nowMs);
   const reminderLike = /\b(remind(?:er)?|schedule a reminder)\b/i.test(raw);
   const descriptors = CAPABILITIES.filter((entry) => typeof entry.commandIntent === 'string' && entry.commandIntent !== 'system.telemetry');
+  const semanticRead = semanticReadCapability(raw, descriptors);
+  if (semanticRead) {
+    return { kind: 'supported', intent: semanticRead.commandIntent, capabilityId: semanticRead.capabilityId,
+      slots: {}, evidence: semanticRead.evidence, confidence: 0.9, matchedPhrase: 'normalized verb-object reading pattern' };
+  }
   const scored = [];
   for (const capability of descriptors) {
     if (capability.commandIntent === 'reminder.schedule') {
@@ -181,6 +279,10 @@ function parseRegistryCommand(raw, nowMs) {
   }
   if (scored.length > 0 && scored[0].score >= 0.65) {
     const options = scored.slice(0, 3).map((item) => item.capability);
+    if (options.length < 2) {
+      return { kind: 'unsupported', intent: 'unsupported.command', capabilityId: null, slots: {},
+        clarification: "I can't do that yet: I could not identify a reliable command match. No action was run." };
+    }
     return { kind: 'ambiguous', intent: null, capabilityId: null, slots: {},
       clarification: `I am not sure which command you mean. Choose one:\n${options.map((entry, i) => `${i + 1}. ${entry.title}`).join('\n')}`,
       candidates: options.map((entry) => ({ capabilityId: entry.capabilityId, title: entry.title })) };

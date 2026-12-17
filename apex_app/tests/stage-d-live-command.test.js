@@ -83,6 +83,17 @@ describe('Stage D closure - D5-live: a hedged lockdown does not execute through 
     });
   });
 
+  it('D5-live-reason: a safety route outranks fuzzy read words in the owner-supplied reason', async () => {
+    await withServer(async ({ dispatch, latched }) => {
+      const { status, body } = await dispatch('lockdown because needs attention during the release');
+      assert.equal(status, 200);
+      assert.equal(body.routeKind, 'safety');
+      assert.equal(body.actionInvoked, 'safety.lockdown');
+      assert.equal(body.verified, true);
+      assert.equal(latched(), true);
+    });
+  });
+
   it('D5-live-exact: bare "lockdown" still executes exactly as before', async () => {
     // The other half, and the reason the gate is not a blanket refusal. A layer that stops everything is safe
     // and useless. Asserted against the ECP, on its own fresh app so the latch it sets cannot leak.
@@ -130,7 +141,7 @@ describe('Stage D closure - D5-live: a read answers with its evidence', () => {
       const catalog = await response.json();
       assert.equal(catalog.schema, 'apex.command.catalog/1');
       assert.ok(Array.isArray(catalog.capabilities), 'the catalogue carries no registry capabilities');
-      assert.equal(catalog.capabilities.length, 19, 'the palette does not show the whole registry');
+      assert.equal(catalog.capabilities.length, 26, 'the palette does not show the whole registry');
 
       const lockdown = catalog.capabilities.find((c) => c.capabilityId === 'safety.lockdown');
       assert.ok(lockdown, 'safety.lockdown is missing from the palette');

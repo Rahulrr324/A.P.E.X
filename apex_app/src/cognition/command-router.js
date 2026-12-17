@@ -292,19 +292,16 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
   async function dispatch(rawLine, { operationId = null } = {}) {
     // APEX command bar intents are deterministic and handled before the cognition fallback. The text
     // command endpoint must not turn an unsupported/no-op phrase into a generic mission.
-    if (app?.commandBar && typeof app.commandBar.parse === 'function') {
+    // Exact safety grammar always outranks fuzzy command-bar read matches. Otherwise, a reason such as
+    // "lockdown because needs attention" could be mistaken for a read before the ECP latch is reached.
+    if (app?.commandBar && routeLine(rawLine).kind !== ROUTE_KIND.SAFETY
+      && typeof app.commandBar.parse === 'function') {
       const parsed = app.commandBar.parse(rawLine);
       const operation = operationId ?? `command-bar-${Math.random().toString(36).slice(2, 10)}`;
       if (parsed.kind === 'ambiguous' && routeLine(rawLine).kind === ROUTE_KIND.MISSION) {
         return receipt({ routeKind: 'clarify', verified: false, summary: parsed.clarification, input: {} });
       }
       if (parsed.kind === 'unsupported' && parsed.intent === 'unsupported.input.type') {
-        return receipt({ routeKind: 'unsupported', actionInvoked: null, ecpDecision: 'not_applicable', verified: false,
-          summary: parsed.clarification ?? 'I can’t do that yet. No action was run.', input: {}, result: { completed: false } });
-      }
-      const followsConversation = /^(?:it|that|this|again|repeat|undo(?:\s+(?:it|that|this|the last (?:one|thing|operation)))?|revert(?:\s+(?:it|that|this))?|roll ?back(?:\s+(?:it|that|this))?)$/i.test(String(rawLine ?? '').trim());
-      if (parsed.kind === 'unsupported' && !followsConversation
-        && [ROUTE_KIND.MISSION, ROUTE_KIND.UNMATCHED].includes(routeLine(rawLine).kind)) {
         return receipt({ routeKind: 'unsupported', actionInvoked: null, ecpDecision: 'not_applicable', verified: false,
           summary: parsed.clarification ?? 'I can’t do that yet. No action was run.', input: {}, result: { completed: false } });
       }
