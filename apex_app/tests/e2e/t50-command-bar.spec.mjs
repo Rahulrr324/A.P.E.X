@@ -14,6 +14,7 @@ const SAMPLES = [
   'do that again',
   'what changed since this morning?',
   'type this in notepad hello',
+  'arm typing in Notepad',
   'make me a sandwich',
 ];
 const EXPECTED_REPLY = new Map([
