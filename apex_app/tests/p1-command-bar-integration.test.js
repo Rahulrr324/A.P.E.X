@@ -107,7 +107,8 @@ test('P1-ROUTER-REMINDER-BASELINE [SIMULATED CLOCK]: router persists reminder/ba
 
     const beforeBaseline = await app.commandRouter.dispatch('What changed since this morning?');
     assert.equal(beforeBaseline.verified, false);
-    assert.match(beforeBaseline.summary, /No valid morning baseline/);
+    assert.match(beforeBaseline.summary, /Timestamped changes .* are unavailable/);
+    assert.match(beforeBaseline.summary, /Evidence: \/api\/operations/);
 
     const baseline = await app.commandRouter.dispatch('Record morning baseline');
     assert.equal(baseline.verified, true);

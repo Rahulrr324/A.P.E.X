@@ -80,6 +80,7 @@ import { neuralActions, createNeural } from './actions/neural-actions.js';
 // capability or hands the line to the T-29 pipeline.
 import { createCommandRouter } from './cognition/command-router.js';
 import { createCommandBarService } from './language/command-bar.js';
+import { buildAttentionRail } from './ui/attention-rail.js';
 import { GuardedInputService, guardedInputActions } from './capabilities/guarded-input.js';
 import { workshopActions } from './actions/workshop-actions.js';
 import { evolutionActions } from './actions/evolution-actions.js';
@@ -355,7 +356,28 @@ export function createApp({
     now: () => clock().getTime(),
     processInspector,
     guardedInput,
+    reminderPush: ({ signature }) => {
+      // A reminder toast is an owner-visible push, so it consults the existing Sentinel governor. Lockdown or
+      // an unreadable latch suppresses delivery; the reminder store then exposes the failure on Attention.
+      try {
+        const latch = registry.controlPlane?.killSwitchStatus?.();
+        if (!latch || latch.active !== false) return { admitted: false, reason: 'lockdown or latch unavailable' };
+        return perception.push({ watch: 'reminder', signature, critical: false, alertClass: 'reminder' });
+      } catch { return { admitted: false, reason: 'push policy unavailable' }; }
+    },
     timezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    lastAcknowledgedAt: () => {
+      const file = path.join(dataDir, 'briefing-checkpoints.jsonl');
+      if (!existsSync(file)) return null;
+      const rows = readFileSync(file, 'utf8').split('\n').filter(Boolean);
+      for (let index = rows.length - 1; index >= 0; index -= 1) {
+        try {
+          const entry = JSON.parse(rows[index]);
+          if (entry?.kind === 'briefing_checkpoint' && Number.isFinite(Date.parse(entry.at))) return entry.at;
+        } catch { /* malformed rows are not evidence */ }
+      }
+      return null;
+    },
     // Read only the real append-only operation ledger. We expose event timestamps and capability names,
     // never operation input/output text. Missing/corrupt source is handled as unavailable by the handler.
     changeSource: (sinceMs) => {
@@ -829,6 +851,18 @@ export function createApp({
       if (pathname === '/api/briefing') {
         const report = await briefing.latest();
         return { ok: true, status: 200, value: report };
+      }
+      if (pathname === '/api/attention') {
+        const situationState = typeof situation?.state === 'function' ? await situation.state({ limit: 20 }) : null;
+        const rail = buildAttentionRail({
+          watchpoints, standingOrders, situational: situationState, ecp: registry.controlPlane,
+          toastAvailable: false, reminders: commandBar.reminders.failed(),
+        });
+        return { ok: true, status: 200, value: rail };
+      }
+      if (pathname === '/api/system/telemetry') {
+        if (!resources || typeof resources.telemetry !== 'function') return { ok: false, status: 503, error: 'resource telemetry unavailable' };
+        return { ok: true, status: 200, value: await resources.telemetry({ storagePaths: [dataDir] }) };
       }
       return { ok: false, status: 404, error: `this build cannot read ${pathname} internally` };
     } catch (err) {

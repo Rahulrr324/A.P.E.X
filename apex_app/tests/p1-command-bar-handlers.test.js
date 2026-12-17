@@ -29,24 +29,26 @@ test('P1-PARSER: supported, ambiguous, and unsupported intents are classified de
 
   const changes = parseCommandBarIntent('What changed since this morning?', { now: fixedNow });
   assert.equal(changes.kind, 'supported');
-  assert.equal(changes.intent, 'changes.since_baseline');
+  assert.equal(changes.intent, 'changes.since_morning');
 
   const typeIntent = parseCommandBarIntent('Type this in Notepad: hello', { now: fixedNow });
-  assert.equal(typeIntent.kind, 'supported');
-  assert.equal(typeIntent.intent, 'input.type_into_app');
-  assert.equal(typeIntent.slots.appName, 'Notepad');
+  assert.equal(typeIntent.kind, 'unsupported');
+  assert.equal(typeIntent.intent, 'unsupported.input.type');
+  assert.equal(typeIntent.slots.target, 'Notepad');
   assert.equal(typeIntent.slots.text, 'hello');
+  assert.match(typeIntent.clarification, /I can't do that yet/);
 
   const ambigRem = parseCommandBarIntent('Remind me later', { now: fixedNow });
   assert.equal(ambigRem.kind, 'ambiguous');
-  assert.match(ambigRem.clarification, /Remind me in 2 minutes/);
+  assert.match(ambigRem.clarification, /When and what should I remind you about/);
 
   const ambigType = parseCommandBarIntent('Type this: hello', { now: fixedNow });
-  assert.equal(ambigType.kind, 'ambiguous');
+  assert.equal(ambigType.kind, 'unsupported');
+  assert.match(ambigType.clarification, /No text was sent/);
 
   const unsupported = parseCommandBarIntent('make me a sandwich', { now: fixedNow });
   assert.equal(unsupported.kind, 'unsupported');
-  assert.match(unsupported.clarification, /Unsupported command/);
+  assert.match(unsupported.clarification, /I can't do that yet/);
 });
 
 test('P1-CPU: real OS process adapter reports top process with source and window; unavailable never fabricates', () => {
@@ -92,7 +94,12 @@ test('P1-REMINDER [SIMULATED CLOCK]: schedules persistent reminder, delivers toa
       toastDeliver: (payload) => { toasts.push(payload); return { delivered: true }; },
     });
 
-    const sched = svc1.execute('Remind me in 2 minutes to stretch');
+    const bypass = svc1.execute('Remind me in 2 minutes to stretch');
+    assert.equal(bypass.ok, false, 'the service must not bypass controller/ECP for a write');
+    assert.equal(bypass.status, 'refused');
+    const sched = svc1.registerScheduledReminder({
+      message: 'stretch', delayMs: 120_000, dueAt: clockMs + 120_000,
+    });
     assert.equal(sched.ok, true);
     assert.equal(sched.status, 'scheduled');
     assert.equal(sched.reminder.message, 'stretch');
@@ -125,29 +132,35 @@ test('P1-REMINDER [SIMULATED CLOCK]: schedules persistent reminder, delivers toa
   }
 });
 
-test('P1-CHANGES: reports timestamped changes with baseline timestamp and timezone; missing baseline is unavailable', () => {
+test('P1-CHANGES: uses later of local midnight and last acknowledged briefing; unavailable sources never fabricate', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apex-p1-chg-'));
   try {
-    const svc = createCommandBarService({ dataDir: tmp, changeSource: (since) => svc.baselines.changesSince(new Date(since).toISOString()) });
+    let acknowledgedAt = null;
+    const queriedSince = [];
+    const svc = createCommandBarService({
+      dataDir: tmp,
+      now: () => Date.UTC(2026, 11, 11, 10, 0, 0),
+      lastAcknowledgedAt: () => acknowledgedAt,
+      changeSource: (since) => { queriedSince.push(since); return [{ at: new Date(since + 1).toISOString(), summary: 'observed operation', source: 'operations.jsonl' }]; },
+    });
+    const midnight = new Date(2026, 11, 11, 0, 0, 0).getTime();
+    const fromMidnight = svc.execute('What changed since this morning?');
+    assert.equal(fromMidnight.ok, true);
+    assert.equal(queriedSince[0], midnight);
+    assert.equal(fromMidnight.changes.length, 1);
 
-    // No baseline yet -> unavailable, never fabricated
-    const missing = svc.execute('What changed since this morning?');
-    assert.equal(missing.ok, false);
-    assert.equal(missing.status, 'unavailable');
-    assert.match(missing.message, /No valid morning baseline/);
+    acknowledgedAt = '2026-12-11T08:00:00.000Z';
+    const fromAcknowledgement = svc.execute('What changed since this morning?');
+    assert.equal(fromAcknowledgement.ok, true);
+    assert.equal(queriedSince[1], Date.parse(acknowledgedAt));
+    assert.match(fromAcknowledgement.message, /later of local midnight and the last acknowledged briefing/);
+    assert.match(fromAcknowledgement.message, /api\/operations/);
 
-    // Record baseline and actual changes
-    svc.baselines.recordBaseline({ recordedAt: '2026-12-11T08:00:00.000Z', timezone: 'UTC' });
-    svc.baselines.recordChange({ at: '2026-12-11T07:30:00.000Z', summary: 'before baseline' });
-    svc.baselines.recordChange({ at: '2026-12-11T09:15:00.000Z', summary: 'updated config' });
-
-    const res = svc.execute('What changed since this morning?');
-    assert.equal(res.ok, true);
-    assert.equal(res.completed, true);
-    assert.equal(res.baselineTimestamp, '2026-12-11T08:00:00.000Z');
-    assert.equal(res.timezone, 'UTC');
-    assert.equal(res.changes.length, 1);
-    assert.equal(res.changes[0].summary, 'updated config');
+    const noSource = createCommandBarService({ dataDir: path.join(tmp, 'none'), now: () => Date.UTC(2026, 11, 11, 10) });
+    const unavailable = noSource.execute('What changed since this morning?');
+    assert.equal(unavailable.completed, false);
+    assert.equal(unavailable.status, 'unavailable');
+    assert.match(unavailable.message, /unavailable/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -186,14 +199,16 @@ test('P1-NOOP-AND-ACK [SIMULATED CLOCK]: unsupported never creates mission or cl
     // Guarded typing refused before arming
     const refused = svc.execute('Type this in Notepad: hello');
     assert.equal(refused.completed, false);
-    assert.equal(refused.status, 'refused');
+    assert.equal(refused.status, 'unsupported');
+    assert.match(refused.message, /I can't do that yet/);
 
     // A standalone arm is not owner approval; type-into-app remains disabled at the ECP boundary.
     const armed = guarded.arm({ appName: 'notepad.exe', pid: 4242, windowId: 'test-window', ttlMs: 30_000 });
     assert.equal(armed.code, 'ECP_OWNER_APPROVAL_UNAVAILABLE');
     const typed = svc.execute('Type this in Notepad: hello');
     assert.equal(typed.completed, false);
-    assert.equal(typed.status, 'refused');
+    assert.equal(typed.status, 'unsupported');
+    assert.match(typed.message, /I can't do that yet/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

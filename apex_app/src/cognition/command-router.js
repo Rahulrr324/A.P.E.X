@@ -211,6 +211,14 @@ export function routeLine(rawLine) {
   return { kind: ROUTE_KIND.MISSION, argument: line, summary: 'unsupported: no deterministic command handler matched' };
 }
 
+function formatBytes(value) {
+  if (!Number.isFinite(value) || value < 0) return 'unavailable';
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let amount = value; let index = 0;
+  while (amount >= 1024 && index < units.length - 1) { amount /= 1024; index += 1; }
+  return `${amount >= 10 || index === 0 ? amount.toFixed(0) : amount.toFixed(1)} ${units[index]}`;
+}
+
 function outcomeOf(step) {
   return step?.outcome ?? step?.verification?.outcome ?? 'unknown';
 }
@@ -290,6 +298,16 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
       if (parsed.kind === 'ambiguous' && routeLine(rawLine).kind === ROUTE_KIND.MISSION) {
         return receipt({ routeKind: 'clarify', verified: false, summary: parsed.clarification, input: {} });
       }
+      if (parsed.kind === 'unsupported' && parsed.intent === 'unsupported.input.type') {
+        return receipt({ routeKind: 'unsupported', actionInvoked: null, ecpDecision: 'not_applicable', verified: false,
+          summary: parsed.clarification ?? 'I can’t do that yet. No action was run.', input: {}, result: { completed: false } });
+      }
+      const followsConversation = /^(?:it|that|this|again|repeat|undo(?:\s+(?:it|that|this|the last (?:one|thing|operation)))?|revert(?:\s+(?:it|that|this))?|roll ?back(?:\s+(?:it|that|this))?)$/i.test(String(rawLine ?? '').trim());
+      if (parsed.kind === 'unsupported' && !followsConversation
+        && [ROUTE_KIND.MISSION, ROUTE_KIND.UNMATCHED].includes(routeLine(rawLine).kind)) {
+        return receipt({ routeKind: 'unsupported', actionInvoked: null, ecpDecision: 'not_applicable', verified: false,
+          summary: parsed.clarification ?? 'I can’t do that yet. No action was run.', input: {}, result: { completed: false } });
+      }
       if (parsed.kind === 'supported') {
         if (parsed.intent === 'input.arm' || parsed.intent === 'input.kill') {
           const actionName = parsed.intent === 'input.arm' ? 'input.arm' : 'input.kill';
@@ -320,10 +338,98 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
             detail: outcome.step?.display ?? null, input: { appName: parsed.slots.appName }, result: { code: result?.code ?? null, completed: result?.completed === true },
           });
         }
+        if (parsed.intent === 'reminder.schedule') {
+          const dueAt = new Date(parsed.slots.dueAt).toISOString();
+          const scheduled = await dispatchAction('agenda.create', {
+            title: parsed.slots.message, category: 'commitment', priority: 'normal', dueAt,
+            notes: 'Scheduled by the deterministic command bar.',
+          }, operation);
+          const data = scheduled.step?.result?.data?.data ?? scheduled.step?.result?.data ?? null;
+          if (!scheduled.verified || !data?.itemId) {
+            return receipt({ routeKind: 'command_bar', actionInvoked: 'agenda.create', ecpDecision: scheduled.ecpDecision,
+              verified: false, summary: `Reminder was not scheduled: ${scheduled.summary}`, input: {},
+              result: { intent: parsed.intent, status: 'refused', completed: false } });
+          }
+          const local = app.commandBar.registerScheduledReminder({
+            message: parsed.slots.message, dueAt: Date.parse(dueAt), delayMs: parsed.slots.delayMs, agendaItemId: data.itemId,
+          });
+          return receipt({ routeKind: 'command_bar', actionInvoked: 'agenda.create', ecpDecision: scheduled.ecpDecision,
+            verified: true, summary: `Reminder scheduled for ${dueAt}: “${parsed.slots.message}”.`,
+            detail: scheduled.step?.display ?? null, input: {},
+            result: { intent: parsed.intent, status: 'scheduled', completed: true, capabilityId: 'agenda.create',
+              reminder: { id: local.reminder.id, agendaItemId: data.itemId, dueAtIso: dueAt }, evidence: '/api/agenda' } });
+        }
+        if (parsed.intent === 'needs_attention') {
+          const read = typeof app.dispatchRead === 'function' ? await app.dispatchRead('/api/attention') : null;
+          const rail = read?.ok === true ? read.value : null;
+          const items = Array.isArray(rail?.items) ? rail.items : null;
+          const available = items !== null;
+          const summary = !available ? `Attention reading unavailable: ${read?.error ?? 'source unavailable'}. Evidence: /api/attention.`
+            : items.length === 0 ? `Nothing currently needs your attention. Evidence: /api/attention.`
+              : `${items.length} item(s) need your attention: ${items.map((item) => item.title).join('; ')}. Evidence: /api/attention.`;
+          return receipt({ routeKind: 'command_bar', verified: available, summary,
+            detail: available ? items.map((item) => `${item.title} — ${item.reason ?? item.measured ?? 'See the Attention rail.'}`).join('\\n') : null,
+            input: {}, result: { intent: parsed.intent, status: available ? 'completed' : 'unavailable', completed: available,
+              evidence: '/api/attention', count: available ? items.length : null } });
+        }
+        if (['system.disk', 'system.memory', 'system.network'].includes(parsed.intent)) {
+          const startedAt = Date.now();
+          const read = typeof app.dispatchRead === 'function' ? await app.dispatchRead('/api/system/telemetry') : null;
+          const telemetry = read?.ok === true ? read.value : null;
+          const evidence = parsed.evidence ?? '/api/system/telemetry';
+          let summary = `This reading is unavailable. Evidence: ${evidence}.`;
+          let available = false;
+          if (parsed.intent === 'system.disk' && Array.isArray(telemetry?.storage)) {
+            const volume = telemetry.storage.find((item) => item.reported === true && Number.isFinite(item.availableBytes) && Number.isFinite(item.totalBytes));
+            if (volume) {
+              available = true;
+              summary = `Disk: ${formatBytes(volume.availableBytes)} available of ${formatBytes(volume.totalBytes)} on ${volume.path}. Evidence: ${evidence}.`;
+            }
+          } else if (parsed.intent === 'system.memory' && telemetry?.memory?.available === true) {
+            const { totalBytes, freeBytes } = telemetry.memory;
+            available = Number.isFinite(totalBytes) && Number.isFinite(freeBytes);
+            if (available) summary = `Memory: ${formatBytes(totalBytes - freeBytes)} used of ${formatBytes(totalBytes)} (${Math.round((totalBytes - freeBytes) / totalBytes * 100)}%); ${formatBytes(freeBytes)} free. Evidence: ${evidence}.`;
+          } else if (parsed.intent === 'system.network' && telemetry?.network?.available === true) {
+            available = telemetry.network.rateAvailable === true;
+            if (available) summary = `Network: ${formatBytes(telemetry.network.rxPerSecond)}/s received and ${formatBytes(telemetry.network.txPerSecond)}/s sent. Evidence: ${evidence}.`;
+            else summary = `Network counters are present, but a rate is unavailable until a second sample arrives. Evidence: ${evidence}.`;
+          }
+          return receipt({ routeKind: 'command_bar', verified: available, summary,
+            detail: telemetry ? JSON.stringify(telemetry) : null, input: {}, result: { intent: parsed.intent,
+              status: available ? 'completed' : 'unavailable', completed: available, evidence, windowMs: Math.max(0, Date.now() - startedAt) } });
+        }
+        const governedReadActions = {
+          'cpu.top_process': 'system.inspect_processes', 'system.processes': 'system.inspect_processes',
+          'system.ports': 'system.inspect_ports', 'git.status': 'git.status_detailed',
+        };
+        const readAction = governedReadActions[parsed.intent];
+        if (readAction) {
+          const readStartedAt = Date.now();
+          const actionInput = readAction === 'system.inspect_processes' ? { limit: 50 } : {};
+          const outcome = await dispatchAction(readAction, actionInput, operation);
+          const data = outcome.step?.result?.data?.data ?? outcome.step?.result?.data ?? null;
+          let summary = outcome.verified ? (outcome.step?.display ?? outcome.summary) : `Reading unavailable: ${outcome.summary}`;
+          if (parsed.evidence && !summary.includes(parsed.evidence)) summary += ` Evidence: ${parsed.evidence}.`;
+          let detail = outcome.step?.display ?? null;
+          let result = { intent: parsed.intent, status: outcome.verified ? 'completed' : 'unavailable', completed: outcome.verified,
+            evidence: parsed.evidence ?? null, windowMs: Math.max(0, Date.now() - readStartedAt) };
+          if (parsed.intent === 'cpu.top_process' && data && Array.isArray(data.topProcesses)) {
+            const top = data.cpuTopProcess;
+            if (data.processSetComplete === true && Number.isFinite(top?.cpuPct)) {
+              summary = `Top CPU process: ${top.name} (PID ${top.pid}) at ${top.cpuPct}% CPU; measurement window: ${data.cpuMeasurementWindow ?? 'unavailable'} (source: ProcessPortInspector.processTelemetry (${data.cpuSource ?? 'unavailable'})). Evidence: ${parsed.evidence ?? '/api/sentinel/processes'}.`;
+              result.topProcess = top; result.source = `ProcessPortInspector.processTelemetry (${data.cpuSource ?? 'unavailable'})`; result.measurementWindow = data.cpuMeasurementWindow ?? null;
+            } else {
+              summary = `CPU ranking unavailable: ${data.cpuMeasurementWindow ?? 'unavailable'}; no trustworthy complete CPU percentage set was returned.`;
+              result.status = 'unavailable'; result.completed = false;
+            }
+          }
+          return receipt({ routeKind: 'command_bar', actionInvoked: readAction, ecpDecision: outcome.ecpDecision,
+            verified: result.completed, summary, detail, input: {}, result });
+        }
         const result = app.commandBar.execute(rawLine);
         const resultDetail = { intent: result.intent ?? parsed.intent, status: result.status ?? 'unknown', completed: result.completed === true };
         let detail = null;
-        if (parsed.intent === 'changes.since_baseline' && Array.isArray(result.changes)) {
+        if (['changes.since_baseline', 'changes.since_morning', 'changes.since_last_visit'].includes(parsed.intent) && Array.isArray(result.changes)) {
           resultDetail.baselineTimestamp = result.baselineTimestamp ?? null;
           resultDetail.timezone = result.timezone ?? null;
           resultDetail.changes = result.changes.slice(0, 20).map((change) => ({
@@ -347,7 +453,7 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
         }
         return receipt({
           routeKind: 'command_bar', verified: result.completed === true,
-          summary: result.message ?? 'The command could not be completed.',
+          summary: `${result.message ?? 'The command could not be completed.'}${parsed.evidence && !(result.message ?? '').includes(parsed.evidence) ? ` Evidence: ${parsed.evidence}.` : ''}`,
           detail, input: {}, result: resultDetail,
         });
       }

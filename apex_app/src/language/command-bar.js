@@ -15,6 +15,9 @@ import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, ren
 import { dirname, join } from 'node:path';
 import { ProcessPortInspector } from '../perception/process-port-inspector.js';
 import { createNotifier, defaultToastTransport } from '../daemon/toast.js';
+import { CAPABILITIES } from './registry.js';
+import { phraseScore, tokenScore, tokensOf } from './intent.js';
+import { createHash } from 'node:crypto';
 
 export const COMMAND_BAR_SCHEMA = 'apex.command-bar/1';
 export const ACK_TARGET_MS = 150;
@@ -44,11 +47,157 @@ function atomicWriteJson(filePath, value) {
   renameSync(tmp, filePath);
 }
 
+function reminderSlots(raw, nowMs) {
+  const unit = '(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d)';
+  const amount = '(\\d{1,3}(?:\\.\\d+)?)';
+  const relativePatterns = [
+    new RegExp(`^(?:please\\s+)?(?:remind me|reminder)\\s+in\\s+${amount}\\s*${unit}\\s+to\\s+(.+)$`, 'i'),
+    new RegExp(`^(?:please\\s+)?(?:set|schedule)\\s+(?:a\\s+)?reminder\\s+for\\s+${amount}\\s*${unit}\\s+from now\\s+to\\s+(.+)$`, 'i'),
+    new RegExp(`^in\\s+${amount}\\s*${unit}\\s+remind me\\s+to\\s+(.+)$`, 'i'),
+  ];
+  const toMs = (n, u) => {
+    const key = u.toLowerCase();
+    const scale = key.startsWith('s') ? 1000 : key.startsWith('h') ? 3600000 : key.startsWith('d') ? 86400000 : 60000;
+    return Math.round(Number(n) * scale);
+  };
+  for (const pattern of relativePatterns) {
+    const match = pattern.exec(raw.trim());
+    if (!match) continue;
+    const delayMs = toMs(match[1], match[2]);
+    const message = match[3].trim().replace(/[?!.]+$/, '').trim();
+    if (delayMs <= 0 || !message) return null;
+    return { message, delayMs, durationMs: delayMs, dueAt: nowMs + delayMs, dueAtIso: new Date(nowMs + delayMs).toISOString(), when: `in ${match[1]} ${match[2]}` };
+  }
+  const absolutePatterns = [
+    /^(?:please\s+)?(?:remind me|schedule a reminder|set a reminder)\s+(?:for\s+)?(tomorrow|today)(?:\s+(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)))\s+to\s+(.+)$/i,
+    /^(?:please\s+)?(?:remind me|schedule a reminder|set a reminder)\s+(?:at\s+)(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s+to\s+(.+)$/i,
+  ];
+  let match = absolutePatterns[0].exec(raw.trim());
+  let prefix = null; let clockText = null; let message = null;
+  if (match) { prefix = match[1].toLowerCase(); clockText = match[2]; message = match[3]; }
+  else {
+    match = absolutePatterns[1].exec(raw.trim());
+    if (match) { prefix = 'today'; clockText = match[1]; message = match[2]; }
+  }
+  if (!match) return null;
+  const clock = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)$/i.exec(clockText.trim());
+  if (!clock) return null;
+  let hour = Number(clock[1]);
+  const minute = Number(clock[2] ?? 0);
+  const meridiem = clock[3].toLowerCase();
+  if (hour < 1 || hour > 12 || minute > 59) return null;
+  if (meridiem === 'pm' && hour < 12) hour += 12;
+  if (meridiem === 'am' && hour === 12) hour = 0;
+  const due = new Date(nowMs);
+  if (prefix === 'tomorrow') due.setDate(due.getDate() + 1);
+  due.setHours(hour, minute, 0, 0);
+  if (prefix === 'today' && due.getTime() <= nowMs) due.setDate(due.getDate() + 1);
+  const cleanMessage = String(message).trim().replace(/[?!.]+$/, '').trim();
+  if (!cleanMessage) return null;
+  return { message: cleanMessage, dueAt: due.getTime(), dueAtIso: due.toISOString(), delayMs: due.getTime() - nowMs,
+    durationMs: due.getTime() - nowMs, when: prefix === 'tomorrow' ? `tomorrow ${clockText.trim()}` : clockText.trim() };
+}
+
+function commandScore(phrase, utterance) {
+  const said = tokensOf(utterance);
+  const wanted = tokensOf(phrase);
+  if (said.length === 0 || wanted.length === 0) return 0;
+  for (let start = 0; start <= said.length - wanted.length; start += 1) {
+    if (said.slice(start, start + wanted.length).join(' ') === wanted.join(' ')) return 1;
+  }
+  let best = 0;
+  const wholeTokenScore = tokenScore(phrase, utterance);
+  if (wholeTokenScore > 0) best = Math.max(wholeTokenScore, phraseScore(phrase, utterance));
+  for (let start = 0; start < said.length; start += 1) {
+    for (const width of [Math.max(1, wanted.length - 1), wanted.length, wanted.length + 1]) {
+      const slice = said.slice(start, start + width).join(' ');
+      if (slice && tokenScore(phrase, slice) > 0) best = Math.max(best, tokenScore(phrase, slice), phraseScore(phrase, slice));
+    }
+  }
+  return best;
+}
+
+function parseRegistryCommand(raw, nowMs) {
+  if (/^(?:record|set) morning baseline\??$/i.test(raw.trim())) {
+    return { kind: 'supported', intent: 'baseline.record', capabilityId: null, slots: {}, evidence: '/api/briefing' };
+  }
+  const notepad = /^(?:type|enter|write|put)(?:\s+this)?\s+(?:in|into)\s+([^:]+?)(?::\s*|\s+)(.+)$/i.exec(raw.trim());
+  if (notepad) {
+    const target = /notepad/i.test(notepad[1]) ? 'Notepad' : notepad[1].trim();
+    return { kind: 'unsupported', intent: 'unsupported.input.type', capabilityId: null,
+      slots: { target, text: notepad[2].trim() },
+      clarification: "I can't do that yet: guarded typing into apps is Step 3 and is not enabled. No text was sent." };
+  }
+  const reverseType = /^(?:type|enter|write|put)\s+(.+?)\s+(?:in|into)\s+([^:]+)$/i.exec(raw.trim());
+  if (reverseType) {
+    const target = /notepad/i.test(reverseType[2]) ? 'Notepad' : reverseType[2].trim();
+    return { kind: 'unsupported', intent: 'unsupported.input.type', capabilityId: null,
+      slots: { target, text: reverseType[1].trim() },
+      clarification: "I can't do that yet: guarded typing into apps is Step 3 and is not enabled. No text was sent." };
+  }
+  if (/^(?:type|enter|write|put)\b/i.test(raw.trim())) {
+    return { kind: 'unsupported', intent: 'unsupported.input.type', capabilityId: null, slots: {},
+      clarification: "I can't do that yet: guarded app typing is Step 3 and is not enabled. No text was sent." };
+  }
+  const when = reminderSlots(raw, nowMs);
+  const reminderLike = /\b(remind(?:er)?|schedule a reminder)\b/i.test(raw);
+  const descriptors = CAPABILITIES.filter((entry) => typeof entry.commandIntent === 'string' && entry.commandIntent !== 'system.telemetry');
+  const scored = [];
+  for (const capability of descriptors) {
+    if (capability.commandIntent === 'reminder.schedule') {
+      if (!when) continue;
+      scored.push({ capability, score: 1, phrase: 'reminder schedule grammar' });
+      continue;
+    }
+    let score = 0;
+    let matched = null;
+    for (const phrase of [...capability.phrases, ...capability.synonyms]) {
+      const current = commandScore(phrase, raw);
+      if (current > score) { score = current; matched = phrase; }
+    }
+    if (score > 0) scored.push({ capability, score, phrase: matched });
+  }
+  scored.sort((a, b) => b.score - a.score || a.capability.capabilityId.localeCompare(b.capability.capabilityId));
+  const candidate = scored[0];
+  if (candidate && candidate.score >= 0.80) {
+    const stateChanging = candidate.capability.risk !== 'read';
+    const exactReminder = candidate.capability.commandIntent === 'reminder.schedule' && when !== null;
+    if (stateChanging && !exactReminder) {
+      const options = scored.slice(0, 3).map((item) => item.capability);
+      return { kind: 'ambiguous', intent: candidate.capability.commandIntent, capabilityId: null, slots: {},
+        clarification: `I won't guess about a state change. Choose the intended command:\n${options.map((entry, i) => `${i + 1}. ${entry.title}`).join('\n')}`,
+        candidates: options.map((entry) => ({ capabilityId: entry.capabilityId, title: entry.title })) };
+    }
+    return { kind: 'supported', intent: candidate.capability.commandIntent, capabilityId: candidate.capability.capabilityId,
+      slots: exactReminder ? { ...when } : {}, evidence: candidate.capability.evidence, confidence: candidate.score,
+      matchedPhrase: candidate.phrase };
+  }
+  if (reminderLike) {
+    const options = [CAPABILITIES.find((entry) => entry.commandIntent === 'reminder.schedule'),
+      CAPABILITIES.find((entry) => entry.commandIntent === 'changes.since_morning')].filter(Boolean);
+    return { kind: 'ambiguous', intent: 'reminder.schedule', capabilityId: null, slots: {},
+      clarification: `When and what should I remind you about?\n${options.map((entry, i) => `${i + 1}. ${entry.title}`).join('\n')}`,
+      candidates: options.map((entry) => ({ capabilityId: entry.capabilityId, title: entry.title })) };
+  }
+  if (scored.length > 0 && scored[0].score >= 0.65) {
+    const options = scored.slice(0, 3).map((item) => item.capability);
+    return { kind: 'ambiguous', intent: null, capabilityId: null, slots: {},
+      clarification: `I am not sure which command you mean. Choose one:\n${options.map((entry, i) => `${i + 1}. ${entry.title}`).join('\n')}`,
+      candidates: options.map((entry) => ({ capabilityId: entry.capabilityId, title: entry.title })) };
+  }
+  return null;
+}
+
 /**
  * Deterministic intent parser for the command bar.
  * Returns { kind: 'supported' | 'ambiguous' | 'unsupported', intent, slots, clarification? }.
  */
 export function parseCommandBarIntent(utterance, { now = () => Date.now() } = {}) {
+  const text = typeof utterance === 'string' ? utterance.trim() : '';
+  const nowValue = now();
+  const nowMs = nowValue instanceof Date ? nowValue.getTime() : Number(nowValue);
+  const registryMatch = parseRegistryCommand(text, nowMs);
+  if (registryMatch) return registryMatch;
   const raw = typeof utterance === 'string' ? utterance.trim() : '';
   if (!raw) {
     return {
@@ -158,10 +307,8 @@ export function parseCommandBarIntent(utterance, { now = () => Date.now() } = {}
 
   // 5. Unsupported / no-op
   return {
-    kind: 'unsupported',
-    intent: null,
-    slots: {},
-    clarification: `Unsupported command: "${raw}". Supported commands: "What is using my CPU?", "Remind me in <N> <unit> to <text>", "What changed since this morning?", and "Type this in <App>: <text>".`,
+    kind: 'unsupported', intent: null, capabilityId: null, slots: {},
+    clarification: `Unsupported command: “${raw}”. I can't do that yet; missing capability: no deterministic handler is registered. No action was run.`,
   };
 }
 
@@ -188,7 +335,7 @@ export class ReminderStore {
     atomicWriteJson(this.filePath, items);
   }
 
-  add({ message, delayMs, dueAt, scheduledAt }) {
+  add({ message, delayMs, dueAt, scheduledAt = this.now(), agendaItemId = null }) {
     const items = this.load();
     const id = `rem-${scheduledAt}-${items.length + 1}`;
     const entry = {
@@ -200,10 +347,15 @@ export class ReminderStore {
       dueAtIso: new Date(dueAt).toISOString(),
       status: 'pending',
       deliveredAt: null,
+      agendaItemId,
     };
     items.push(entry);
     this.save(items);
     return entry;
+  }
+
+  failed({ limit = 3 } = {}) {
+    return this.load().filter((item) => item.status === 'delivery_failed').slice(-limit).reverse();
   }
 
   async tick({ deliver }) {
@@ -298,11 +450,60 @@ export function createCommandBarService({
   guardedInput = null,
   baselineStore = null,
   changeSource = null,
+  lastAcknowledgedAt = () => null,
+  reminderPush = null,
   timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
 } = {}) {
   const reminders = new ReminderStore({ dataDir, now });
   const baselines = baselineStore ?? new BaselineStore({ dataDir });
+  const visitPath = join(dataDir, 'command-bar-last-visit.json');
+  let previousVisitAt = null;
+  try {
+    const previous = JSON.parse(readFileSync(visitPath, 'utf8'));
+    if (Number.isFinite(Date.parse(previous?.at))) previousVisitAt = new Date(previous.at).toISOString();
+  } catch { /* first visit has no earlier baseline */ }
   const inspector = processInspector ?? new ProcessPortInspector();
+
+  function markVisit() {
+    // The command-bar service is also used by read-only CLI/app probes. Do not write on construction; a visit is
+    // recorded only when a real owner-facing page is served by the UI server.
+    let prior = previousVisitAt;
+    try {
+      const stored = JSON.parse(readFileSync(visitPath, 'utf8'));
+      if (Number.isFinite(Date.parse(stored?.at))) prior = new Date(stored.at).toISOString();
+    } catch { /* first visit */ }
+    previousVisitAt = prior;
+    atomicWriteJson(visitPath, { at: new Date(now()).toISOString() });
+    return previousVisitAt;
+  }
+  let pendingClarification = null;
+  const clarificationTtlMs = 5 * 60_000;
+
+  function parseWithConversation(utterance) {
+    const text = typeof utterance === 'string' ? utterance.trim() : '';
+    const number = /^(\d{1,2})[.)]?$/.exec(text);
+    const nowValue = now();
+    const currentMs = nowValue instanceof Date ? nowValue.getTime() : Number(nowValue);
+    if (number && pendingClarification && currentMs <= pendingClarification.expiresAt) {
+      const selected = pendingClarification.candidates[Number(number[1]) - 1];
+      if (selected) {
+        const capability = CAPABILITIES.find((entry) => entry.capabilityId === selected.capabilityId);
+        if (capability && capability.risk === 'read') {
+          pendingClarification = null;
+          return { kind: 'supported', intent: capability.commandIntent, capabilityId: capability.capabilityId,
+            slots: {}, evidence: capability.evidence, confidence: 1, clarifiedByNumber: Number(number[1]) };
+        }
+        return { kind: 'ambiguous', intent: capability?.commandIntent ?? null, capabilityId: null, slots: {},
+          clarification: 'A reminder changes state. Please provide both a time and reminder text; nothing has been scheduled.' };
+      }
+    }
+    pendingClarification = null;
+    const parsed = parseCommandBarIntent(utterance, { now });
+    if (parsed.kind === 'ambiguous' && Array.isArray(parsed.candidates) && parsed.candidates.length >= 2) {
+      pendingClarification = { candidates: parsed.candidates.slice(0, 3), expiresAt: currentMs + clarificationTtlMs };
+    }
+    return parsed;
+  }
 
   function handleCpu() {
     const startedAt = now();
@@ -368,16 +569,30 @@ export function createCommandBarService({
     };
   }
 
-  function handleReminder(slots) {
-    const entry = reminders.add(slots);
+  function registerScheduledReminder({ message, delayMs, dueAt, agendaItemId = null }) {
+    const entry = reminders.add({ message, delayMs, dueAt, scheduledAt: now(), agendaItemId });
     return {
-      ok: true,
-      completed: true,
-      status: 'scheduled',
-      intent: 'reminder.schedule',
-      reminder: entry,
-      message: `Reminder scheduled for ${entry.dueAtIso}: "${entry.message}".`,
+      ok: true, completed: true, status: 'scheduled', intent: 'reminder.schedule', reminder: entry,
+      message: `Reminder scheduled for ${entry.dueAtIso}: "${entry.message}".`, evidence: '/api/agenda',
     };
+  }
+
+  function handleReminder() {
+    return { ok: false, completed: false, status: 'refused', intent: 'reminder.schedule',
+      message: 'I cannot schedule a reminder outside the controller and ECP path.' };
+  }
+
+  async function deliverReminder(payload) {
+    if (typeof reminderPush === 'function') {
+      const signature = createHash('sha256').update(String(payload.body ?? '')).digest('hex');
+      const admission = await reminderPush({ ...payload, signature });
+      if (admission?.admitted !== true) return { delivered: false, reason: admission?.reason ?? 'push policy refused delivery' };
+    }
+    try {
+      return await toastDeliver(payload);
+    } catch (error) {
+      return { delivered: false, reason: String(error?.message ?? error).slice(0, 160) };
+    }
   }
 
   function handleRecordBaseline() {
@@ -424,6 +639,38 @@ export function createCommandBarService({
     };
   }
 
+  function timestampedChanges(at, intent, label) {
+    if (!Number.isFinite(Date.parse(at))) return { ok: false, completed: false, status: 'unavailable', intent,
+      message: `${label} is unavailable because its timestamp could not be established.` };
+    if (typeof changeSource !== 'function') return { ok: false, completed: false, status: 'unavailable', intent,
+      message: `The timestamped change source is unavailable; no changes can be reported. Evidence: /api/operations.` };
+    try {
+      const changes = changeSource(Date.parse(at));
+      if (!Array.isArray(changes)) throw new Error('no records');
+      return { ok: true, completed: true, status: 'completed', intent, baselineTimestamp: at, changes,
+        message: changes.length ? `${changes.length} change(s) ${label} ${at}. Evidence: /api/operations.`
+          : `No changes recorded ${label} ${at}. Evidence: /api/operations.` };
+    } catch {
+      return { ok: false, completed: false, status: 'unavailable', intent,
+        message: `Timestamped changes ${label} ${at} are unavailable. Evidence: /api/operations.` };
+    }
+  }
+
+  function handleChangesSinceMorning() {
+    const moment = new Date(now());
+    const midnight = new Date(moment.getFullYear(), moment.getMonth(), moment.getDate()).getTime();
+    let acknowledged = null;
+    try { const value = lastAcknowledgedAt(); if (Number.isFinite(Date.parse(value))) acknowledged = Date.parse(value); } catch { /* unavailable checkpoint */ }
+    const baseline = Math.max(midnight, acknowledged ?? -Infinity);
+    return timestampedChanges(new Date(baseline).toISOString(), 'changes.since_morning', 'since the later of local midnight and the last acknowledged briefing');
+  }
+
+  function handleChangesSinceVisit() {
+    if (!previousVisitAt) return { ok: false, completed: false, status: 'unavailable', intent: 'changes.since_last_visit',
+      message: 'There is no earlier visit timestamp yet, so changes since last visit are unavailable. Evidence: /api/operations.' };
+    return timestampedChanges(previousVisitAt, 'changes.since_last_visit', 'since your last visit');
+  }
+
   function handleTypeIntoApp(slots) {
     if (!guardedInput) {
       return {
@@ -446,7 +693,7 @@ export function createCommandBarService({
   }
 
   function execute(utterance) {
-    const parsed = parseCommandBarIntent(utterance, { now });
+    const parsed = parseWithConversation(utterance);
     if (parsed.kind !== 'supported') {
       return {
         ok: false,
@@ -461,6 +708,8 @@ export function createCommandBarService({
       case 'cpu.top_process': return handleCpu();
       case 'reminder.schedule': return handleReminder(parsed.slots);
       case 'changes.since_baseline': return handleChangesSinceBaseline();
+      case 'changes.since_morning': return handleChangesSinceMorning();
+      case 'changes.since_last_visit': return handleChangesSinceVisit();
       case 'baseline.record': return handleRecordBaseline();
       case 'input.type_into_app': return handleTypeIntoApp(parsed.slots);
       default:
@@ -490,15 +739,22 @@ export function createCommandBarService({
   }
 
   function tickReminders() {
-    return reminders.tick({ deliver: toastDeliver });
+    return reminders.tick({ deliver: deliverReminder });
   }
 
   return {
-    parse: (utterance) => parseCommandBarIntent(utterance, { now }),
+    parse: parseWithConversation,
     execute,
     executeWithAck,
-    tickReminders: () => reminders.tick({ deliver: toastDeliver }),
+    tickReminders,
     reminders,
     baselines,
+    registerScheduledReminder,
+    previousVisitAt: () => previousVisitAt,
+    markVisit,
+    changesSince: (at) => {
+      if (typeof changeSource !== 'function') throw new Error('timestamped operation source unavailable');
+      return changeSource(Date.parse(at));
+    },
   };
 }

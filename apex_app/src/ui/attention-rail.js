@@ -81,6 +81,7 @@ function whyFor(item) {
     case 'approval': return 'A decision is waiting on you and will not proceed without it.';
     case 'standing_order': return 'A standing order you wrote has met its condition.';
     case 'degraded': return `This surface could not be read: ${item.measured ?? 'unavailable'}.`;
+    case 'reminder': return `toast unavailable — ${item.deliveryReason ?? 'delivery was refused by the notification policy'}.`;
     default: return 'This needs your attention.';
   }
 }
@@ -99,6 +100,7 @@ export function buildAttentionRail({
   ecp = null,
   toastAvailable = true,
   dismissals = null,
+  reminders = [],
 } = {}) {
   const items = [];
   const degraded = [];
@@ -183,6 +185,17 @@ export function buildAttentionRail({
     }
   } catch { degraded.push({ surface: 'standing orders', evidence: '/api/standing-orders' }); }
 
+  // ---- REMINDER DELIVERY FAILURES ARE EXPLICIT OWNER-FACING ATTENTION ----
+  for (const reminder of Array.isArray(reminders) ? reminders.slice(0, 3) : []) {
+    items.push({
+      kind: 'reminder', severity: SEVERITY.MEDIUM,
+      title: `Reminder delivery failed: ${String(reminder.message ?? 'reminder').slice(0, 80)}`,
+      measured: String(reminder.deliveryReason ?? 'delivery unavailable').slice(0, 160),
+      threshold: null, evidence: '/api/agenda', capabilityId: 'agenda.create',
+      dismissible: false, toast: TOAST_UNAVAILABLE,
+    });
+  }
+
   // ---- 5. DEGRADED SURFACES ARE THEMSELVES AN ITEM ----
   for (const surface of degraded) {
     items.push({
@@ -242,7 +255,7 @@ export function buildAttentionRail({
     // ITEM 4: A TOAST THAT COULD NOT BE DISPLAYED IS STATED ON THE ITEM.
     // The SAME string the toast adapter's own failure constant uses, imported rather than retyped: a rail that
     // says one thing while the adapter says another is two truths about one event.
-    toast: toastAvailable === true ? 'delivered' : TOAST_UNAVAILABLE,
+    toast: item.toast ?? (toastAvailable === true ? 'delivered' : TOAST_UNAVAILABLE),
     // A fact the test asserts: a breached watchpoint produces an item with NO CLICK.
     requiresClick: false,
   }));

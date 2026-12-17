@@ -2457,6 +2457,7 @@ export function createUiServer({
         sendText(res, 401, 'Open the URL printed by the server; it contains the access token.\n', { 'www-authenticate': 'Bearer' });
         return;
       }
+      app.commandBar?.markVisit?.();
       res.writeHead(200, baseHeaders({
         'content-type': 'text/html; charset=utf-8',
         'content-security-policy': previewProxy
@@ -2487,6 +2488,7 @@ export function createUiServer({
         sendText(res, 401, 'Open the URL printed by the server; it contains the access token.\n', { 'www-authenticate': 'Bearer' });
         return;
       }
+      app.commandBar?.markVisit?.();
       res.writeHead(200, baseHeaders({
         'content-type': 'text/html; charset=utf-8',
         'content-security-policy': previewProxy
@@ -3354,6 +3356,7 @@ export function createUiServer({
           ecp: app.ecp ?? null,
           toastAvailable: app.toast?.available === true,
           dismissals: Array.isArray(perception?.governor?.rules) ? perception.governor.rules : [],
+          reminders: app.commandBar?.reminders?.failed?.() ?? [],
         });
         attention = {
           items: Array.isArray(rail?.items) ? rail.items.slice(0, 3) : [],
@@ -4542,6 +4545,7 @@ export function createUiServer({
           // The toast transport reports its own availability; a build without the daemon has none.
           toastAvailable: app.toast?.available === true,
           dismissals: Array.isArray(perception?.governor?.rules) ? perception.governor.rules : [],
+          reminders: app.commandBar?.reminders?.failed?.() ?? [],
         });
         sendJson(res, 200, view);
       } catch (err) {

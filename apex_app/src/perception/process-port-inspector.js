@@ -441,6 +441,9 @@ export class ProcessPortInspector {
     // about the platform rather than about the machine, so it is reported only where it is real.
     const loadAverage = this.#platform === 'win32' ? null : os.loadavg().map((value) => Math.round(value * 100) / 100);
 
+    const topCpuProcess = processSetComplete && rows.length > 0 && rows.every((entry) => Number.isFinite(entry.cpuPct))
+      ? rows.slice().sort((a, b) => (b.cpuPct - a.cpuPct) || (a.pid - b.pid))[0]
+      : null;
     const topProcesses = rows
       .slice()
       .sort((a, b) => (b.rssBytes - a.rssBytes) || (a.pid - b.pid))
@@ -475,6 +478,7 @@ export class ProcessPortInspector {
         : 'OS-reported process lifetime average; not an instantaneous sample',
       processSetComplete,
       processCount: rows.length,
+      cpuTopProcess: topCpuProcess ? { pid: topCpuProcess.pid, name: topCpuProcess.name, cpuPct: topCpuProcess.cpuPct } : null,
       topProcesses,
       // Stated rather than left to a reader: this reading is deliberately narrower than the machine.
       excluded: ['environment variables', 'process command lines', 'open file paths other than sockets'],
