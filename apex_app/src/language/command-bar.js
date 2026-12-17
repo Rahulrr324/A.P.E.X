@@ -112,7 +112,7 @@ function reminderSlots(raw, nowMs) {
 }
 const COMMAND_STOPWORDS = new Set(['a', 'an', 'the', 'my', 'me', 'i', 'is', 'are', 'am', 'do', 'does', 'did', 'please', 'can', 'could', 'would', 'will', 'you', 'tell', 'show', 'list', 'find', 'get', 'read', 'check', 'inspect', 'look', 'give', 'what', 'which', 'how', 'much', 'many', 'of', 'for', 'to', 'in', 'on', 'at', 'and', 'right', 'now', 'currently', 'there', 'any', 'some']);
 const COMMAND_WORD_EQUIVALENTS = new Map([
-  ['whats', 'what'], ['processor', 'cpu'], ['processors', 'cpu'], ['ram', 'memory'], ['mem', 'memory'],
+  ['whats', 'what'], ['doing', 'use'], ['does', 'use'], ['work', 'use'], ['works', 'use'], ['working', 'use'], ['occupy', 'use'], ['occupies', 'use'], ['occupied', 'use'], ['hog', 'use'], ['hogging', 'use'], ['consumption', 'use'], ['workload', 'use'], ['processor', 'cpu'], ['processors', 'cpu'], ['ram', 'memory'], ['mem', 'memory'],
   ['storage', 'disk'], ['drive', 'disk'], ['drives', 'disk'], ['internet', 'network'], ['connectivity', 'network'],
   ['socket', 'port'], ['sockets', 'port'], ['repository', 'repo'], ['repositories', 'repo'], ['branch', 'repo'],
   ['workingtree', 'repo'], ['connection', 'network'], ['connections', 'network'], ['different', 'change'],
@@ -181,11 +181,13 @@ function commandScore(phrase, utterance) {
 function semanticReadCapability(raw, descriptors) {
   const text = String(raw).toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9/.:-]+/g, ' ').trim();
   const has = (pattern) => pattern.test(text);
-  const request = has(/\b(?:what|which|who|how|show|list|check|read|inspect|find|tell|report|status|usage|free|available|using|running|open|listening|need|needs|changed|change|different|new|updates?)\b/);
+  const words = text.split(/\s+/).filter(Boolean);
+  const approx = (terms) => words.some((word) => terms.some((term) => word.length >= 4 && editDistance(word, term, 1) <= 1));
+  const request = has(/\b(?:what|whats|which|who|how|show|list|check|read|inspect|find|tell|report|status|usage|free|available|using|doing|working|consume|consuming|occupy|occupying|hogging|loaded|running|open|listening|need|needs|changed|change|different|new|updates?|happening)\b/);
   if (!request) return null;
   let intent = null;
   const changeVerb = has(/\b(?:change|changed|different|new|update|updates|activity)\b/);
-  const cpu = has(/\b(?:cpu|processor|processors|core|cores|compute)\b/);
+  const cpu = has(/\b(?:cpu|processor|processors|core|cores|compute)\b/) || approx(['processor', 'processors', 'compute']);
   const process = has(/\b(?:process|processes|program|programs|app|apps|application|applications|task|tasks)\b/);
   const disk = has(/\b(?:disk|storage|drive|drives|capacity)\b/);
   const memory = has(/\b(?:memory|ram|heap)\b/);
@@ -200,7 +202,7 @@ function semanticReadCapability(raw, descriptors) {
   else if (changeVerb && temporalVisit) intent = 'changes.since_last_visit';
   else if (changeVerb && temporalMorning) intent = 'changes.since_morning';
   else if (ports) intent = 'system.ports';
-  else if (cpu && (process || has(/\b(?:use|usage|consume|load|busy|hot)\b/))) intent = 'cpu.top_process';
+  else if (cpu && (process || has(/\b(?:use|usage|consume|consuming|load|loaded|busy|hot|doing|working|occupy|occupying|occupied|hog|hogging)\b/))) intent = 'cpu.top_process';
   else if (disk) intent = 'system.disk';
   else if (memory) intent = 'system.memory';
   else if (network) intent = 'system.network';
@@ -456,6 +458,16 @@ export class ReminderStore {
     return entry;
   }
 
+  cancel(id) {
+    const items = this.load();
+    const item = items.find((entry) => entry.id === id);
+    if (!item || item.status !== 'pending') return null;
+    item.status = 'cancelled';
+    item.cancelledAt = new Date(this.now()).toISOString();
+    this.save(items);
+    return item;
+  }
+
   failed({ limit = 3 } = {}) {
     return this.load().filter((item) => item.status === 'delivery_failed').slice(-limit).reverse();
   }
@@ -559,6 +571,7 @@ export function createCommandBarService({
   const reminders = new ReminderStore({ dataDir, now });
   const baselines = baselineStore ?? new BaselineStore({ dataDir });
   const visitPath = join(dataDir, 'command-bar-last-visit.json');
+  let reminderLifecycle = { running: false, since: null };
   let previousVisitAt = null;
   try {
     const previous = JSON.parse(readFileSync(visitPath, 'utf8'));
@@ -675,7 +688,7 @@ export function createCommandBarService({
     const entry = reminders.add({ message, delayMs, dueAt, scheduledAt: now(), agendaItemId });
     return {
       ok: true, completed: true, status: 'scheduled', intent: 'reminder.schedule', reminder: entry,
-      message: `Reminder scheduled for ${entry.dueAtIso}: "${entry.message}".`, evidence: '/api/agenda',
+      message: `Reminder saved for ${entry.dueAtIso}: "${entry.message}". ${reminderLifecycle.running ? 'Delivery attempts are active while this APEX UI server stays running.' : 'It will not fire until the APEX UI reminder scheduler is running; pending reminders are retained.'}`, evidence: '/api/agenda',
     };
   }
 
@@ -850,6 +863,9 @@ export function createCommandBarService({
     executeWithAck,
     tickReminders,
     reminders,
+    cancelScheduledReminder: (id) => reminders.cancel(id),
+    setReminderLifecycle(running) { reminderLifecycle = { running: running === true, since: running ? new Date(now()).toISOString() : null }; },
+    reminderLifecycle: () => ({ ...reminderLifecycle }),
     baselines,
     registerScheduledReminder,
     previousVisitAt: () => previousVisitAt,

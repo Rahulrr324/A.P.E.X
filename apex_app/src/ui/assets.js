@@ -4579,7 +4579,10 @@ function renderDispatchReceipt(receipt) {
 // The one place the deck submits a line. The router decides; this only reports what it decided and
 // moves the owner to the screen the route named.
 async function dispatchCommand(line) {
+  const started = performance.now();
   const receipt = await api('/api/command/dispatch', { method: 'POST', body: { line } });
+  receipt.browserDispatchMs = Math.max(0, performance.now() - started);
+  if (els.dispatchReceipt) els.dispatchReceipt.dataset.replyMs = receipt.browserDispatchMs.toFixed(1);
   renderDispatchReceipt(receipt);
   // A receipt that clarified carries a pending question; the rail may have changed too (an approval refused, a
   // latch engaged), so it is re-read rather than assumed.
@@ -10469,7 +10472,7 @@ if (els.form) {
           ? String(receipt.routeKind) + ' · verified'
           : String(receipt.routeKind) + ' · ' + String(receipt.summary || '').slice(0, 80);
       }
-      await refresh();
+      if (receipt.routeKind !== 'command_bar') await refresh();
     } catch (error) {
       showBanner(error.message);
     } finally {

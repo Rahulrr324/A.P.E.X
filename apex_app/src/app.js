@@ -382,7 +382,9 @@ export function createApp({
     // never operation input/output text. Missing/corrupt source is handled as unavailable by the handler.
     changeSource: (sinceMs) => {
       const file = path.join(dataDir, 'operations.jsonl');
-      if (!existsSync(file)) throw new Error('operation ledger is absent');
+      // A never-created append-only ledger is an empty history, not a failed source. Keep the recorded
+      // baseline and report an explicit no-change result; unreadable/corrupt files still fail closed below.
+      if (!existsSync(file)) return [];
       const rows = readFileSync(file, 'utf8').split('\n').filter(Boolean);
       const changes = [];
       for (const row of rows) {

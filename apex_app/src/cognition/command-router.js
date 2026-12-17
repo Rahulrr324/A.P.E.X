@@ -289,7 +289,7 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
     };
   }
 
-  async function dispatch(rawLine, { operationId = null } = {}) {
+  async function dispatchCore(rawLine, { operationId = null } = {}) {
     // APEX command bar intents are deterministic and handled before the cognition fallback. The text
     // command endpoint must not turn an unsupported/no-op phrase into a generic mission.
     // Exact safety grammar always outranks fuzzy command-bar read matches. Otherwise, a reason such as
@@ -351,7 +351,7 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
             message: parsed.slots.message, dueAt: Date.parse(dueAt), delayMs: parsed.slots.delayMs, agendaItemId: data.itemId,
           });
           return receipt({ routeKind: 'command_bar', actionInvoked: 'agenda.create', ecpDecision: scheduled.ecpDecision,
-            verified: true, summary: `Reminder scheduled for ${dueAt}: “${parsed.slots.message}”.`,
+            verified: true, summary: local.message,
             detail: scheduled.step?.display ?? null, input: {},
             result: { intent: parsed.intent, status: 'scheduled', completed: true, capabilityId: 'agenda.create',
               reminder: { id: local.reminder.id, agendaItemId: data.itemId, dueAtIso: dueAt }, evidence: '/api/agenda' } });
@@ -806,6 +806,84 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
   // command removed from the router cannot linger in the help as a lie. The ECP governance column is
   // read from the registry, not asserted: `not_applicable` means the line focuses a workspace or reads a
   // route and never invokes a capability, which is a different answer from `allow`.
+  // Short-lived, bounded conversational references are scoped to the persisted APEX session.
+  // No line transcript is retained: only a reminder handle and the last deterministic read phrase.
+  const conversationState = new Map();
+  const CONTEXT_TTL_MS = 30 * 60 * 1000;
+  const MAX_CONTEXT_SESSIONS = 100;
+  async function contextForCurrentSession() {
+    try {
+      const session = await app?.session?.current?.();
+      if (typeof session?.sessionId !== 'string' || !session.sessionId) return null;
+      const key = session.sessionId;
+      const nowMs = new Date(now()).getTime();
+      for (const [id, state] of conversationState) {
+        if (nowMs - state.updatedAt > CONTEXT_TTL_MS) conversationState.delete(id);
+      }
+      let state = conversationState.get(key);
+      if (!state || nowMs - state.updatedAt > CONTEXT_TTL_MS) state = { updatedAt: nowMs, lastReminder: null, lastReadLine: null };
+      conversationState.delete(key);
+      conversationState.set(key, state);
+      while (conversationState.size > MAX_CONTEXT_SESSIONS) conversationState.delete(conversationState.keys().next().value);
+      return { key, state, nowMs };
+    } catch { return null; }
+  }
+
+  async function dispatch(rawLine, options = {}) {
+    const context = await contextForCurrentSession();
+    const line = String(rawLine ?? '').trim();
+    const lower = line.toLowerCase().replace(/[’]/g, "'");
+    if (context && /^(?:undo (?:that|it)|cancel (?:that|it))\.?$/.test(lower)) {
+      const reminder = context.state.lastReminder;
+      if (!reminder || context.nowMs - reminder.createdAt > CONTEXT_TTL_MS) {
+        return receipt({ routeKind: 'clarify', verified: false, summary: 'There is nothing to undo in this session; no recent reminder is available.', input: {}, result: { completed: false } });
+      }
+      const stored = app?.commandBar?.reminders?.load?.().find((item) => item.id === reminder.id);
+      if (!stored || stored.status !== 'pending') {
+        return receipt({ routeKind: 'command_bar', verified: false, summary: 'That reminder is no longer pending, so it could not be cancelled.', input: {}, result: { status: stored?.status ?? 'missing', completed: false } });
+      }
+      if (reminder.agendaItemId) {
+        const outcome = await dispatchAction('agenda.dismiss', { itemId: reminder.agendaItemId }, options.operationId);
+        if (!outcome.verified) return receipt({ routeKind: 'command_bar', actionInvoked: 'agenda.dismiss', ecpDecision: outcome.ecpDecision,
+          verified: false, summary: `Reminder cancellation was refused: ${outcome.summary}`, input: {}, result: { completed: false } });
+      }
+      const cancelled = app.commandBar.cancelScheduledReminder?.(reminder.id);
+      return receipt({ routeKind: 'command_bar', actionInvoked: reminder.agendaItemId ? 'agenda.dismiss' : null,
+        verified: Boolean(cancelled), summary: cancelled ? `Cancelled the reminder “${reminder.message}”.` : 'The reminder could not be cancelled because it was no longer pending.',
+        input: {}, result: { status: cancelled ? 'cancelled' : 'not_pending', completed: Boolean(cancelled), reminderId: reminder.id } });
+    }
+    if (context && /^(?:do (?:that|it) again|repeat (?:that|it))\.?$/.test(lower)) {
+      const reminder = context.state.lastReminder;
+      if (!reminder || context.nowMs - reminder.createdAt > CONTEXT_TTL_MS) {
+        return receipt({ routeKind: 'clarify', verified: false, summary: 'There is no recent reminder in this session to repeat.', input: {}, result: { completed: false } });
+      }
+      const repeated = await dispatchCore(reminder.originalLine, options);
+      if (repeated.result?.reminder?.id) context.state.lastReminder = { ...reminder, id: repeated.result.reminder.id,
+        agendaItemId: repeated.result.reminder.agendaItemId, createdAt: context.nowMs };
+      context.state.updatedAt = context.nowMs;
+      return repeated;
+    }
+    if (context && /^(?:what(?:'s| is) (?:it|that) (?:doing|using|running|showing)|what about (?:it|that)|and (?:it|that))\??$/.test(lower)) {
+      if (!context.state.lastReadLine || context.nowMs - context.state.updatedAt > CONTEXT_TTL_MS) {
+        return receipt({ routeKind: 'clarify', verified: false, summary: 'I do not have a recent reading in this session that “it” or “that” can refer to.', input: {}, result: { completed: false } });
+      }
+      rawLine = context.state.lastReadLine;
+    }
+    const result = await dispatchCore(rawLine, options);
+    if (context) {
+      context.state.updatedAt = context.nowMs;
+      if (result.result?.intent === 'reminder.schedule' && result.result?.reminder?.id) {
+        const saved = app?.commandBar?.reminders?.load?.().find((item) => item.id === result.result.reminder.id);
+        context.state.lastReminder = { id: result.result.reminder.id,
+          agendaItemId: result.result.reminder.agendaItemId ?? saved?.agendaItemId ?? null,
+          message: saved?.message ?? '', originalLine: line, createdAt: context.nowMs };
+      }
+      if (result.routeKind === 'command_bar' && /\b(cpu|disk|memory|network|process|port|repo|change|attention)\b/i.test(line)
+          && !/\b(remind|type|lockdown|kill|arm)\b/i.test(line)) context.state.lastReadLine = line;
+    }
+    return result;
+  }
+
   function catalog() {
     // The registry's decision is asked once per capability rather than once per row, so a catalogue of
     // twenty rows costs at most a handful of ECP evaluations and every row that names the same

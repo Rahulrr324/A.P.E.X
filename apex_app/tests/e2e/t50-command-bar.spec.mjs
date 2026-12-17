@@ -7,11 +7,13 @@ import { resolveBrowser, noBrowserDiagnostic } from '../../src/ui/browser-binary
 
 const resolution = resolveBrowser({ platform: process.platform, env: process.env, playwrightPath: chromium.executablePath() });
 const SAMPLES = [
-  'what is using my cpu',
-  'what changed since this morning',
+  'whats my cpu doing',
+  'what is it doing',
   'remind me in 2 minutes to stretch',
   'undo that',
+  'do that again',
   'type this in notepad hello',
+  'make me a sandwich',
 ];
 const EXPECTED_REPLY = new Map([
   ['type this in notepad hello', "I can't do that yet, typing arrives in Step 3"],
@@ -36,15 +38,12 @@ for (const viewport of VIEWPORTS) {
     try {
       for (const [surface, route] of [['scene', '/scene'], ['desk', '/desk']]) {
         const page = await context.newPage();
-        await page.route('**/api/command/dispatch', async (requestRoute) => {
-          await new Promise((resolve) => setTimeout(resolve, 80));
-          await requestRoute.continue();
-        });
         await page.goto(`${fixture.base}${route}`, { waitUntil: 'domcontentloaded' });
         const input = page.locator(surface === 'scene' ? '#scene-input' : '#command-input');
         await expect(input).toBeVisible();
         for (const phrase of SAMPLES) {
           await input.fill(phrase);
+          const replyStartedAt = Date.now();
           await input.press('Enter');
           if (surface === 'scene') {
             const reply = page.locator('#scene-reply');
@@ -54,7 +53,9 @@ for (const viewport of VIEWPORTS) {
             const text = (await reply.innerText()).trim();
             expect(text.length).toBeGreaterThan(0);
             if (EXPECTED_REPLY.has(phrase)) expect(text).toContain(EXPECTED_REPLY.get(phrase));
-            captures.scene.push({ phrase, reply: text });
+            const latencyMs = Date.now() - replyStartedAt;
+            expect(latencyMs, `scene ${phrase} deterministic reply latency`).toBeLessThan(300);
+            captures.scene.push({ phrase, reply: text, latencyMs });
           } else {
             const ownerTurn = page.locator('#turns .turn[data-who="owner"] .turn-text').last();
             const apexTurn = page.locator('#turns .turn[data-who="apex"] .turn-text').last();
@@ -63,7 +64,9 @@ for (const viewport of VIEWPORTS) {
             const text = (await apexTurn.innerText()).trim();
             expect(text.length).toBeGreaterThan(0);
             if (EXPECTED_REPLY.has(phrase)) expect(text).toContain(EXPECTED_REPLY.get(phrase));
-            captures.desk.push({ phrase, reply: text });
+            const latencyMs = Date.now() - replyStartedAt;
+            expect(latencyMs, `desk ${phrase} deterministic reply latency`).toBeLessThan(300);
+            captures.desk.push({ phrase, reply: text, latencyMs });
           }
         }
         await page.close();

@@ -30,6 +30,18 @@ test('T50 parser: a bounded typo resolves to the read intent; state-changing rem
   }
 });
 
+test('T50 open-vocabulary reads: natural CPU paraphrases and a bounded typo remain read-only', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't50-general-read-'));
+  try {
+    const app = createApp({ dataDir: dir });
+    for (const phrase of ['whats my cpu doing', 'who is using the processor', 'how loaded is the CPU', 'what is the procesor doing']) {
+      const parsed = app.commandBar.parse(phrase);
+      assert.equal(parsed.kind, 'supported', phrase);
+      assert.equal(parsed.intent, 'cpu.top_process', phrase);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('T50 generalization: verb-object paraphrases, relative/absolute time slots, and case-preserving paths', () => {
   const now = Date.UTC(2026, 10, 19, 10);
   const paraphrases = [

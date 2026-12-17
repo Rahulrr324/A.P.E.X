@@ -971,6 +971,7 @@ export function createUiServer({
 
   function startReminderLifecycle() {
     if (reminderTimer || typeof app.commandBar?.tickReminders !== 'function') return;
+    app.commandBar.setReminderLifecycle?.(true);
     void tickReminders();
     reminderTimer = setInterval(() => { void tickReminders(); }, 1_000);
     reminderTimer.unref?.();
@@ -979,6 +980,7 @@ export function createUiServer({
   function stopReminderLifecycle() {
     if (reminderTimer) clearInterval(reminderTimer);
     reminderTimer = null;
+    app.commandBar?.setReminderLifecycle?.(false);
   }
 
   function presented(req, url) {
@@ -3681,6 +3683,12 @@ export function createUiServer({
         // facts and only one of them is known.
         sendJson(res, 503, { error: `the daemon state is unavailable: ${err.message}` });
       }
+      return;
+    }
+    if (method === 'GET' && url.pathname === '/api/reminders/status') {
+      const lifecycle = app.commandBar?.reminderLifecycle?.() ?? { running: false, since: null };
+      sendJson(res, 200, { ...lifecycle, delivery: lifecycle.running ? 'scheduler-active' : 'scheduler-stopped',
+        pending: app.commandBar?.reminders?.load?.().filter((item) => item.status === 'pending').length ?? null });
       return;
     }
     if (method === 'GET' && url.pathname === '/api/health') {

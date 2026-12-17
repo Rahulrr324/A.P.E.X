@@ -106,9 +106,9 @@ test('P1-ROUTER-REMINDER-BASELINE [SIMULATED CLOCK]: router persists reminder/ba
     const app = createApp({ dataDir, now: () => new Date(nowMs) });
 
     const beforeBaseline = await app.commandRouter.dispatch('What changed since this morning?');
-    assert.equal(beforeBaseline.verified, false);
-    assert.match(beforeBaseline.summary, /Timestamped changes .* are unavailable/);
-    assert.match(beforeBaseline.summary, /Evidence: \/api\/operations/);
+    assert.equal(beforeBaseline.verified, true);
+    assert.match(beforeBaseline.summary, /no changes recorded/i);
+    assert.equal(beforeBaseline.result.baselineTimestamp, '2026-12-11T00:00:00.000Z');
 
     const baseline = await app.commandRouter.dispatch('Record morning baseline');
     assert.equal(baseline.verified, true);
@@ -137,6 +137,57 @@ test('P1-ROUTER-REMINDER-BASELINE [SIMULATED CLOCK]: router persists reminder/ba
   } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
 });
 
+test('T50 change delta: a valid preserved baseline with an empty real ledger says no changes', async () => {
+  const dataDir = tempDir();
+  const nowMs = Date.UTC(2026, 10, 19, 8, 0, 0);
+  try {
+    const app = createApp({ dataDir, now: () => new Date(nowMs) });
+    const baseline = await app.commandRouter.dispatch('Record morning baseline');
+    assert.equal(baseline.verified, true);
+    const recordedAt = baseline.result.baseline.recordedAt;
+    const delta = await app.commandRouter.dispatch('What changed since this morning?');
+    assert.equal(delta.verified, true);
+    assert.match(delta.summary, /no changes recorded/i);
+    assert.equal(delta.result.baselineTimestamp, '2026-11-19T00:00:00.000Z', 'the delta preserves the established local-midnight boundary');
+    assert.equal(app.commandBar.baselines.readBaseline().recordedAt, recordedAt, 'reading the delta must not replace the separately recorded baseline');
+    assert.equal(delta.result.changes.length, 0);
+  } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
+});
+
+test('T50 session context: undo, repeat, pronoun reference, expiry, and session rotation stay bounded and scoped', async () => {
+  const dataDir = tempDir();
+  let nowMs = Date.UTC(2026, 10, 19, 12, 0, 0);
+  try {
+    const app = createApp({ dataDir, now: () => new Date(nowMs) });
+    const first = await app.commandRouter.dispatch('Remind me in 2 minutes to stretch');
+    assert.match(first.summary, /will not fire until.*scheduler is running/i);
+    const undo = await app.commandRouter.dispatch('undo that');
+    assert.equal(undo.verified, true);
+    assert.match(undo.summary, /cancelled the reminder/i);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'reminders.json'), 'utf8'))[0].status, 'cancelled');
+
+    const repeated = await app.commandRouter.dispatch('do that again');
+    assert.equal(repeated.verified, true);
+    const reminders = JSON.parse(fs.readFileSync(path.join(dataDir, 'reminders.json'), 'utf8'));
+    assert.equal(reminders.length, 2);
+    assert.equal(reminders[1].status, 'pending');
+    assert.equal(reminders[1].message, 'stretch');
+
+    const reading = await app.commandRouter.dispatch('whats my cpu doing');
+    assert.equal(reading.routeKind, 'command_bar');
+    const reference = await app.commandRouter.dispatch('what is it doing');
+    assert.equal(reference.routeKind, 'command_bar');
+    assert.equal(reference.result.intent, 'cpu.top_process');
+
+    await app.session.rotate();
+    const isolated = await app.commandRouter.dispatch('undo that');
+    assert.equal(isolated.routeKind, 'clarify', 'new session cannot inherit old reminder context');
+    nowMs += 31 * 60_000;
+    const expired = await app.commandRouter.dispatch('do that again');
+    assert.equal(expired.routeKind, 'clarify', 'context expires after its short TTL');
+  } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
+});
+
 test('P1-REMINDER-LIFECYCLE [SIMULATED CLOCK]: command dispatch persists due reminder; real UI tick calls toast adapter once across restart', async () => {
   const dataDir = tempDir();
   let nowMs = Date.UTC(2026, 10, 19, 12, 0, 0);
@@ -144,6 +195,8 @@ test('P1-REMINDER-LIFECYCLE [SIMULATED CLOCK]: command dispatch persists due rem
   let server;
   try {
     const scheduled = await app.commandRouter.dispatch('Remind me in 1 second to lifecycle delivery');
+    assert.equal(app.commandBar.reminderLifecycle().running, false, 'a direct router call has no running scheduler');
+    assert.match(scheduled.summary, /will not fire until.*scheduler is running/i);
     assert.equal(scheduled.verified, true);
     assert.equal(scheduled.result.status, 'scheduled');
     nowMs += 2_000; // SIMULATED: advance past due time without sleeping.
@@ -157,6 +210,7 @@ test('P1-REMINDER-LIFECYCLE [SIMULATED CLOCK]: command dispatch persists due rem
     };
     server = createUiServer({ app, host: '127.0.0.1', port: 0 });
     await server.start();
+    assert.equal(app.commandBar.reminderLifecycle().running, true, 'the UI server exposes its active reminder scheduler');
     await tickObserved;
 
     const stored = JSON.parse(fs.readFileSync(path.join(dataDir, 'reminders.json'), 'utf8'));
@@ -176,7 +230,7 @@ test('P1-REMINDER-LIFECYCLE [SIMULATED CLOCK]: command dispatch persists due rem
     assert.notEqual(afterRestartStore[0].status, 'pending');
     assert.equal(afterRestartStore[0].deliveredAt ?? afterRestartStore[0].deliveryReason, outcomeStamp);
   } finally {
-    if (server) await server.stop();
+    if (server) { await server.stop(); assert.equal(app.commandBar.reminderLifecycle().running, false); }
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

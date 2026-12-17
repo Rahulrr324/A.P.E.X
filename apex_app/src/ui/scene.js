@@ -2361,6 +2361,11 @@ export const SCENE_CLIENT = `'use strict';
       if (index >= text.length) { window.clearInterval(typing); typing = null; }
     }, 18);
   }
+  function typeReplyFast(text) {
+    if (typing) { window.clearInterval(typing); typing = null; }
+    pendingText = String(text);
+    reply.textContent = pendingText;
+  }
   function finishReply() {
     if (typing) { window.clearInterval(typing); typing = null; reply.textContent = pendingText; }
   }
@@ -2436,11 +2441,14 @@ export const SCENE_CLIENT = `'use strict';
           reply.removeAttribute('data-pending');
           reply.setAttribute('data-status', String(result.status));
           if (result.status === 200) {
-            typeReply(receiptLine(result.body));
+            // Deterministic command-bar, refusal, and clarification receipts are answers, not decoration.
+            // Skip the character-by-character animation so it cannot dominate measured reply latency.
+            if (['command_bar', 'unsupported', 'clarify'].indexOf(result.body && result.body.routeKind) >= 0) typeReplyFast(receiptLine(result.body));
+            else typeReply(receiptLine(result.body));
           } else {
             // The router's REAL error, not a rewrite of it. A 400 says what the server said was wrong.
             var message = result.body && result.body.error ? String(result.body.error) : 'the router rejected the line';
-            typeReply(message);
+            typeReplyFast(message);
           }
         })
         .catch(function (error) {
