@@ -435,6 +435,32 @@ describe('DESK-1 - a typed line reaches the live command path over real HTTP', (
     });
   });
 
+  it('the morning delta names the post-baseline kill, and the desk client renders those names', async () => {
+    await withServer(async ({ dispatch }) => {
+      // A real baseline, then one real audited operation (input.kill), then the same question the owner asks.
+      const baseline = await dispatch('Record morning baseline');
+      assert.equal(baseline.status, 200, `baseline dispatch failed: ${JSON.stringify(baseline.body)}`);
+      const kill = await dispatch('stop guarded input');
+      assert.equal(kill.status, 200, `kill dispatch failed: ${JSON.stringify(kill.body)}`);
+      assert.equal(kill.body.actionInvoked, 'input.kill');
+
+      const delta = await dispatch('What changed since this morning?');
+      assert.equal(delta.status, 200, `delta dispatch failed: ${JSON.stringify(delta.body)}`);
+      const result = delta.body.result || {};
+      assert.equal(result.intent, 'changes.since_morning');
+      assert.ok(Array.isArray(result.changes) && result.changes.length > 0, 'the delta must list real changes');
+      assert.ok(result.changes.some((change) => /input\.kill/.test(String(change.summary))),
+        `input.kill missing from ${JSON.stringify(result.changes)}`);
+
+      // The desk transcript must show those summaries, not just a count. The browser spec asserts the
+      // rendered line (tests/e2e/t50-command-bar.spec.mjs); here the client source is held to the same rule.
+      assert.ok(DESK_CLIENT.includes("result.changes.slice(0, 3)"),
+        'the desk client must take visible change samples from the receipt');
+      assert.ok(DESK_CLIENT.includes("displaySummary += ' — '"),
+        'the desk client must append the change samples to the visible reply');
+    });
+  });
+
   it('a lockdown written through the live path moves the desk to LOCKDOWN, checked against ECP', async () => {
     await withServer(async ({ dispatch, get, app }) => {
       const before = await get('/api/desk/state');

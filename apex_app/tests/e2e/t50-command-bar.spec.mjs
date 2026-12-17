@@ -74,10 +74,7 @@ for (const viewport of VIEWPORTS) {
             const apexTurn = page.locator('#turns .turn[data-who="apex"] .turn-text').last();
             await expect(ownerTurn).toHaveText(phrase);
             await expect(apexTurn).toContainText(String(apiReceipt.summary || '').slice(0, 80), { timeout: 15_000 });
-            if (phrase === 'what changed since this morning?') {
-              await expect(page.locator('#dispatch-receipt')).toContainText('input.kill');
-            }
-            if (EXPECTED_REPLY.has(phrase) && phrase !== 'what changed since this morning?') {
+            if (EXPECTED_REPLY.has(phrase)) {
               await expect(apexTurn).toContainText(EXPECTED_REPLY.get(phrase), { timeout: 15_000 });
             }
             const text = (await apexTurn.innerText()).trim();

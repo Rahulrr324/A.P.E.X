@@ -105,7 +105,7 @@ test('T50 app routes: disk, memory, network, ports, processes, git and attention
       ['how is the network doing', '/api/system/telemetry'],
       ['which ports are listening', '/api/sentinel/ports'],
       ['what processes are running', '/api/sentinel/processes'],
-      ['git status', '/api/git'],
+      ['show git status', '/api/git'],
       ['what needs me', '/api/attention'],
     ];
     for (const [phrase, evidence] of cases) {
@@ -114,6 +114,19 @@ test('T50 app routes: disk, memory, network, ports, processes, git and attention
       assert.ok(receipt.summary.includes(evidence), `${phrase} evidence link`);
       assert.equal(receipt.result.completed, receipt.verified, phrase);
       assert.doesNotMatch(receipt.summary, /Run completed/i);
+    }
+    // Exact catalogue phrases belong to their routes, not the fuzzy intent layer: `git status` and the
+    // two inspect phrases are T-43's contract (the receipt names the route, the capability, and the view),
+    // so a governed-read intent may answer `show git status` but must never swallow the exact phrase.
+    for (const [line, kind, action, view] of [
+      ['git status', 'git', 'git.status_detailed', 'workshop'],
+      ['inspect ports', 'inspect', 'system.inspect_ports', 'sentinel'],
+      ['inspect processes', 'inspect', 'system.inspect_processes', 'sentinel'],
+    ]) {
+      const routed = await app.commandRouter.dispatch(line);
+      assert.equal(routed.routeKind, kind, `${line} routes to ${kind}: ${routed.summary}`);
+      assert.equal(routed.actionInvoked, action, line);
+      assert.equal(routed.targetView, view, line);
     }
     const disk = await app.commandRouter.dispatch('how much disk space is free');
     assert.match(disk.summary, /Disk: .* available of .* Evidence:/);

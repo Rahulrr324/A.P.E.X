@@ -915,7 +915,17 @@ export const DESK_CLIENT = `'use strict';
 
       var options = receipt.understanding && Array.isArray(receipt.understanding.options)
         ? receipt.understanding.options : null;
-      addTurn('apex', String(receipt.summary || '(no summary)'), tag, options);
+      var displaySummary = String(receipt.summary || '(no summary)');
+      var result = receipt.result && typeof receipt.result === 'object' ? receipt.result : {};
+      var deltaIntent = ['changes.since_baseline', 'changes.since_morning', 'changes.since_last_visit'].indexOf(result.intent) >= 0;
+      if (deltaIntent && Array.isArray(result.changes) && result.changes.length) {
+        var samples = result.changes.slice(0, 3).map(function (change) {
+          return String(change.summary || 'recorded change') + (change.source ? ' [' + String(change.source) + ']' : '');
+        });
+        if (result.changes.length > samples.length) samples.push('+' + (result.changes.length - samples.length) + ' more');
+        displaySummary += ' — ' + samples.join(' · ');
+      }
+      addTurn('apex', displaySummary, tag, options);
 
       // A numbered clarification stays answerable: the options are posted back as the owner's next line.
       pendingAnswer = receipt.routeKind === 'clarify' && options && options.length ? options : null;

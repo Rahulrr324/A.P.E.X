@@ -248,6 +248,15 @@ test('A2: the progress arc is bound to a value or is absent - never invented', (
   assert.doesNotMatch(SCENE_CLIENT, /setProgress\(0\.\d+\)/, 'no hard-coded progress value may be painted at start-up');
 });
 
+test('T-50: a delta reply shows the named changes, not just their count', () => {
+  // "What changed since this morning?" answered with "3 changes" and nothing else is a number, not an
+  // answer. The reply must carry the server-provided summaries (with sources) for up to three changes.
+  assert.match(SCENE_CLIENT, /result\.changes\.slice\(0, 3\)/,
+    'the scene must take visible change samples from the receipt');
+  assert.match(SCENE_CLIENT, /change\.summary[^]*change\.source/,
+    'the scene must name each sampled change and its source');
+});
+
 test('A2: exactly one animation loop drives the rings, and it is rAF', () => {
   // Exactly one call site may arm the callback. Two armed sites is two loops that drift apart, and the
   // reason they do not visibly collide at 60fps is that they are nearly in step - not that they are safe.

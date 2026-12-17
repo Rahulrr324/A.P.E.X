@@ -292,9 +292,14 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
   async function dispatchCore(rawLine, { operationId = null } = {}) {
     // APEX command bar intents are deterministic and handled before the cognition fallback. The text
     // command endpoint must not turn an unsupported/no-op phrase into a generic mission.
-    // Exact safety grammar always outranks fuzzy command-bar read matches. Otherwise, a reason such as
-    // "lockdown because needs attention" could be mistaken for a read before the ECP latch is reached.
-    if (app?.commandBar && routeLine(rawLine).kind !== ROUTE_KIND.SAFETY
+    // Exact route grammar always outranks fuzzy command-bar intent matches. Otherwise, a reason such as
+    // "lockdown because needs attention" could be mistaken for a read before the ECP latch is reached, and
+    // the catalogue phrases `git status`, `inspect ports` and `inspect processes` would be swallowed by
+    // governed-read intents instead of their routes (T-43 contract: the receipt names `git`/`inspect`,
+    // the capability, and the view; `git status is fine` routes to git because a phrase followed by a
+    // separator is the command with a remark). The command bar owns only the lines no route claims.
+    const claimedRoute = routeLine(rawLine).kind;
+    if (app?.commandBar && (claimedRoute === ROUTE_KIND.MISSION || claimedRoute === ROUTE_KIND.UNMATCHED)
       && typeof app.commandBar.parse === 'function') {
       const parsed = app.commandBar.parse(rawLine);
       const operation = operationId ?? `command-bar-${Math.random().toString(36).slice(2, 10)}`;
