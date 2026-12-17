@@ -48,9 +48,11 @@ for (const viewport of VIEWPORTS) {
           await input.press('Enter');
           if (surface === 'scene') {
             const reply = page.locator('#scene-reply');
-            await expect(reply).toContainText(`pending, not complete: ${phrase}`);
-            await expect(reply).not.toContainText('pending, not complete', { timeout: 15_000 });
             await expect.poll(async () => page.locator('#scene-input').inputValue()).toBe('');
+            await expect(reply).not.toHaveText('', { timeout: 15_000 });
+            // Some deterministic command-bar reads return their final reply before a pending receipt
+            // can paint; only assert that the final visible answer is not left in the pending state.
+            await expect(reply).not.toContainText('pending, not complete', { timeout: 15_000 });
             const text = (await reply.innerText()).trim();
             expect(text.length).toBeGreaterThan(0);
             if (EXPECTED_REPLY.has(phrase)) expect(text).toContain(EXPECTED_REPLY.get(phrase));
