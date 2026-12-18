@@ -54,6 +54,18 @@ async function chipState(page, surface) {
   return (await chip.innerText()).trim();
 }
 
+// The desk's Conversation dock slides in OVER the composition by design (the Core must not move), and
+// an open dock covers the top-right switches. An owner closes it first - so the walk does too, through
+// the product's own Close control, before reaching for the one-click switch.
+async function ensureDeskDockClosed(page, surface) {
+  if (surface !== 'desk') return;
+  const desk = page.locator('#desk');
+  if (await desk.getAttribute('data-dock') === 'open') {
+    await page.locator('#dock-close').click();
+    await expect(desk).toHaveAttribute('data-dock', 'closed', { timeout: 15_000 });
+  }
+}
+
 async function dispatchLine(page, surface, phrase) {
   const input = page.locator(surface === 'scene' ? '#scene-input' : '#command-input');
   await input.fill(phrase);
@@ -99,6 +111,7 @@ for (const viewport of VIEWPORTS) {
         expect(offReply, `${surface} model-off reply must not claim inference`).not.toContain('inferred');
         captures[surface].modelOff = offReply;
         // ---- model ON with a mock: one click, the reply is labelled inferred ----
+        await ensureDeskDockClosed(page, surface);
         await chip.click();
         await expect.poll(async () => (await chipState(page, surface)), { timeout: 15_000 }).toContain('CLOUD THINKING: ON');
         mock.behavior = 'ok';
@@ -112,6 +125,7 @@ for (const viewport of VIEWPORTS) {
         expect(failReply, `${surface} model-failing reply must not claim completion`).toContain('Nothing was run');
         captures[surface].modelFailing = failReply;
         // ---- one-click off when on ----
+        await ensureDeskDockClosed(page, surface);
         await chip.click();
         await expect.poll(async () => (await chipState(page, surface)), { timeout: 15_000 }).toContain('CLOUD THINKING: OFF');
         captures[surface].oneClickOff = await chipState(page, surface);
