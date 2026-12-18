@@ -1684,6 +1684,10 @@ body { display: flex; flex-direction: column; min-height: 0; }
 .strip-value[data-core="degraded"], .strip-value[data-core="uncertain"] { color: var(--gold); }
 .strip-value[data-latch="active"] { color: var(--armor-red-text); }
 .strip-value[data-count="some"] { color: var(--gold); }
+/* T-51: the CLOUD switch is a real button (the generic button style gives it the cyan fill and the
+   dark text). The strip-value rule above re-colors spans; for the button it must not, or the label
+   reads light-on-cyan at 1.27:1 - the live contrast audit (T-32) measured exactly that. */
+#cloud-compact { color: #04131a; }
 
 /* ---------------------------------------------------------------- the measures popover --------- */
 .measures-panel {
@@ -8023,7 +8027,7 @@ async function refresh() {
     if (snapshot.system && snapshot.system.bootstrap && snapshot.system.bootstrap.bootstrapped === false
       && state.bootSequence.triggered !== true) {
       state.bootSequence.triggered = true;
-      runBootSequence({ trigger: 'unseeded data directory' });
+      if (!fastPathRequested()) runBootSequence({ trigger: 'unseeded data directory' });
     } else if (state.bootSequence.sessionReveal === true && state.bootSequence.triggered !== true) {
       // T-46 STEP 2: a seeded directory's once-per-session reveal. Passive (maskCore false) - the deck
       // already has the owners' answer, and this reveal may not hide it.
@@ -11024,6 +11028,13 @@ function bootSkipReason() {
   if (state.reducedMotion) return 'reduced-motion';
   if (bootSessionShown()) return 'already-shown';
   return null;
+}
+// T-51 follow-up (found by the T-32 Tab sweep on CI): an explicit fast path (?quick=1 or ?boot=0) is
+// an owner request for no transient overlay, and it suppresses the unseeded wake too - otherwise the
+// wake's Skip button races any Tab sweep that asked for determinism on a slow load. Reduced motion is
+// deliberately NOT a skip: it removes the pacing and the sequence still reports (T-36 pins that).
+function fastPathRequested() {
+  return state.bootSequence.skipReason === 'quick' || state.bootSequence.skipReason === 'off';
 }
 if (typeof window !== 'undefined' && bootQuery().get('boot') === '1') {
   state.bootSequence.triggered = true;

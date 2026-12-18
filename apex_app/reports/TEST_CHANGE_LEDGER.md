@@ -2216,3 +2216,18 @@ declines, so every existing assertion stands as written; the new tests are addit
 
 No test behaviour was weakened: each change names the new capabilities in the same pinning
 convention every prior milestone used.
+
+---
+
+### L-155 · T-51 browser follow-up: the spec reads a finished reply; two product fixes the CI browser found
+
+**Date:** 2026-12-18 · **Component:** `tests/e2e/t51-cloud-hud.spec.mjs`, `src/ui/assets.js`
+
+The first CI browser run (run 50225979972) failed four tests. Three were real defects and one was
+a test bug; none of the assertions were weakened.
+
+| # | File | Change | Run before | Run after | Fate |
+|---|------|--------|-----------|-----------|------|
+| 1 | `tests/e2e/t51-cloud-hud.spec.mjs` | `dispatchLine` completes the scene's typewriter (`window.__apexScene.finishReply()`, the product's own second-Enter path) before reading `#scene-reply`; the scene TYPES inferred receipts at 18 ms/char while deterministic refusals are instant, and the snapshot read caught the tail label mid-animation. All content assertions unchanged | 2 failed (`reply must be labelled inferred`) | see CI run after this commit | fixed in place |
+| 2 | `src/ui/assets.js` (product fix) | `#cloud-compact` keeps the generic button's dark text on its cyan fill (`color: #04131a`); the `.strip-value` rule had re-colored the label to light-on-cyan at 1.27:1, caught by the T-32 live contrast audit | 1 failed (`contrast audit`) | covered by the T-32 audit on CI | narrowed |
+| 3 | `src/ui/assets.js` (product fix) | The unseeded wake honors an explicit fast path (`?quick=1` / `?boot=0`, via `fastPathRequested()`); reduced motion stays a pace change, not a skip, exactly as `t36-boot-sequence` pins. Without this the wake's Skip button races the T-32 Tab sweep on any load still revealing steps | 1 failed (`every stop before the input…`) | 172/172 local (t36 + t46 gates) | narrowed |

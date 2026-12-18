@@ -65,6 +65,13 @@ async function dispatchLine(page, surface, phrase) {
   if (surface === 'scene') {
     const reply = page.locator('#scene-reply');
     await expect.poll(async () => page.locator('#scene-input').inputValue()).toBe('');
+    // The scene TYPES its reply character by character (inferred receipts are typed; deterministic
+    // refusals are instant). The input clears only after typing starts, so completing the typewriter
+    // here is deterministic - and it is the product's own rule that the animation may never be the
+    // reason the owner cannot read the answer (the second-Enter path does the same).
+    await page.evaluate(() => {
+      if (window.__apexScene && typeof window.__apexScene.finishReply === 'function') window.__apexScene.finishReply();
+    });
     return (await reply.innerText()).trim();
   }
   const apexTurn = page.locator('#turns .turn[data-who="apex"] .turn-text').last();
