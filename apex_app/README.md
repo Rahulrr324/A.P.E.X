@@ -4206,6 +4206,7 @@ the action ran to `success_verified` in an isolated data directory and no store 
 | `plan.add`, `plan.revise`, `plan.approve`, `plan.cancel`, `plan.supersede` | user | write | never in a plan | `plans.jsonl` (linking also updates `goals.jsonl`) | no (executive) | yes |
 | `plan.pause`, `plan.resume` | user | write | never in a plan | `plans.jsonl` (a durable hold; resume does not replay work) | no (executive) | yes |
 | `safety.lockdown`, `safety.release` | user | write | never in a plan | the durable ECP kill-switch latch under the data directory | no (executive) | yes |
+| `cloud.enable`, `cloud.disable` | user | write | never in a plan | ECP: `reversible` / `local_state`, L2 Confirm per use (max autonomy 2); each flip rewrites `cloud-thinking.json` under the data directory; model origin is denied by the ECP as `ORIGIN_NOT_PERMITTED` | no (settings) | yes |
 | `plan.list`, `plan.show`, `plan.validate` | user | read | - | nothing (measured) | no (read) | no |
 | `plan.candidates`, `plan.replan` | user + model | read | offered to both | nothing (measured) | no (read) | no |
 | `plan.outline` | user + model | read | offered to both | nothing (measured) | no (read) | no |
@@ -10067,3 +10068,49 @@ with an isolated temporary data directory and no inference backend; objective pl
 `needs_approval` tasks and one proposed milestone, and a deterministic memory action appeared in the
 conversation. This is local validation, not real-user or external-service validation. Full-suite
 results and repository state are reported for the exact final tree separately.
+
+## T-51 Phase 1 — the Model Brain (CLOUD THINKING)
+
+The owner authorized model inference for this phase. The provider is **OFF by default**, and what
+follows is the whole trust boundary, stated once:
+
+- **One OpenAI-compatible HTTP client.** `src/model/gateway.js` speaks to any OpenAI-compatible chat
+  endpoint (base URL and model name configurable). The API key is read at call time from the
+  `APEX_MODEL_API_KEY` env var (or the var named by `APEX_MODEL_KEY_ENV`) or from Windows Credential
+  Manager (target `apex/model-api-key`), and travels **only** as the request's Authorization header —
+  never in the repo, never in a log, never in an audit record. Status reports the key's source kind
+  (`env` / `windows-credential-manager`), never the key. Real-model use is **UNVERIFIED** in this
+  phase; the mock transport is what CI exercises.
+- **Model output is proposal-only.** The only accepted shape is an `apex.intent/1` proposal
+  (`capabilityId`, `slots`, `rationale`, `confidence`), validated strictly against the existing
+  registry; anything else is discarded whole. A validated proposal is dispatched through the ECP with
+  origin `model` — the same authorization every proposal gets — and the control plane already denies
+  every write for model origin, so `input.*` and irreversible actions are never run: the reply offers
+  them as labelled proposals the owner runs themselves. Every model-derived receipt carries
+  route kind `inferred`, the reply says "(inferred)", and the desk tag reads "inferred — verified" /
+  "inferred — not verified".
+- **The context firewall.** What is sent is a minimal redacted packet: the owner's phrase, a short
+  recent-turn summary (6 turns, truncated), and the available capability names. Secrets are redacted
+  (the existing `redactSecrets` patterns) and filesystem paths are stripped unless the owner allows
+  paths for that call. `cloudBrain.preview(phrase)` shows exactly what would be sent, and every call
+  logs only a SHA-256 hash of the packet (`cloud-call-hash.jsonl`) — hashes, never content.
+- **Safety rails.** Per-day call, token and cost caps (cost binds when a price is configured; the
+  value reads "unavailable" when it is not), a timeout, a circuit breaker (three failures pause the
+  link), and Lockdown — the latch blocks all model calls before anything is sent. The transport only
+  retries when nothing was received (UNREACHABLE / INTERRUPTED); an answer is never re-requested.
+  With the model off or down, the deterministic tiers answer exactly as before and the reply says
+  the model is unavailable, honestly.
+- **The switch is an owner action through the ECP.** `cloud.enable` / `cloud.disable` are user-origin
+  writes (`cloud thinking on` / `cloud thinking off` on any command line). Every HUD — /scene, /desk
+  and the deck — shows `CLOUD THINKING: ON/OFF` with one-click off when on. An unreadable switch
+  reads "unavailable", never a guess.
+- **JARVIS behaviour and VISION.** Free-form requests the deterministic tiers decline are turned into
+  capability calls via the existing registry; when the model is unsure it asks a numbered
+  clarification; a bounded session memory feeds the packet. `second opinion: <question>` is the VISION
+  first cut: recorded facts labelled **observed** beside 2–3 model viewpoints labelled **inferred**,
+  advisory only.
+
+Tests: `tests/t51-cloud-brain.test.js` (mock transport, no real keys; schema rejection, redaction,
+caps, breaker, Lockdown, input.* refusal, held-out corpus on top of the frozen `tests/corpus/`) and
+`tests/e2e/t51-cloud-hud.spec.mjs` (the real-browser off/on-mock/failing check at 1600x900 and
+390x844 on /scene and /desk). The frozen corpus is read, never edited.

@@ -256,9 +256,9 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
   // Tier 0 remains the floor: no line that worked before stops working, and no receipt changes shape.
   const understanding = gate ?? createUnderstandingGate({ now: () => (now() instanceof Date ? now() : new Date(now())) });
 
-  async function dispatchAction(name, input, operationId) {
+  async function dispatchAction(name, input, operationId, origin = 'user') {
     const requestedAt = now();
-    const step = await controller.runAction(name, input, 'user', operationId ?? null);
+    const step = await controller.runAction(name, input, origin, operationId ?? null);
     let auditRecorded = null;
     if (name.startsWith('input.') && app?.operations && typeof app.operations.append === 'function' && operationId) {
       try {
@@ -307,7 +307,157 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
     };
   }
 
+  /**
+   * T-51 Phase 1 — the model fallback. The ONLY place a cloud model may be consulted, and only where
+   * the deterministic tiers have already said "I can't" (a confident needs-model line, or unmatched
+   * free text). Returns null when CLOUD THINKING is off or the brain is absent, so the deterministic
+   * replies stay byte-identical. A validated proposal runs ONLY as an ECP read with origin 'model';
+   * anything else is a labelled proposal the owner runs themselves. Every model-derived receipt is
+   * labelled `inferred`.
+   */
+  async function modelFallback(rawLine, operationId, deterministicSummary = '') {
+    const brain = app?.cloudBrain ?? null;
+    if (!brain || typeof brain.propose !== 'function' || !brain.enabled()) return null;
+    const out = await brain.propose(rawLine);
+    if (out.kind === 'intent') {
+      const def = app?.controller?.registry?.get?.(out.proposal.capabilityId) ?? null;
+      const executable = def !== null && def.permission === 'read'
+        && Array.isArray(def.origins) && def.origins.includes('model');
+      const rationale = String(out.proposal.rationale ?? '').slice(0, 500);
+      const conf = Number.isFinite(out.proposal.confidence) ? out.proposal.confidence.toFixed(2) : 'unavailable';
+      if (executable) {
+        const ran = await dispatchAction(out.proposal.capabilityId, out.proposal.slots, operationId, 'model');
+        return receipt({
+          routeKind: 'inferred', actionInvoked: out.proposal.capabilityId, ecpDecision: ran.ecpDecision,
+          verified: ran.verified,
+          summary: `${ran.summary} (inferred)`,
+          detail: `Model-derived intent, labelled inferred. Rationale: ${rationale} (confidence ${conf}).`,
+          input: out.proposal.slots,
+          result: ran.result,
+        });
+      }
+      // Proposal-only. The model can never grant permission, raise autonomy, or run a write,
+      // input.*, or an irreversible action: the ECP would deny it, so it is not even attempted.
+      return receipt({
+        routeKind: 'inferred', actionInvoked: null, ecpDecision: 'not_applicable', verified: false,
+        summary: `Inferred proposal (not run): ${out.proposal.capabilityId} — ${rationale}. This would change something only you can authorize; say it as a command and I will run it.`,
+        detail: `Model-derived intent, labelled inferred. Confidence ${conf}. Nothing was executed.`,
+        input: out.proposal.slots,
+        result: { completed: false, status: 'proposal_only' },
+      });
+    }
+    if (out.kind === 'clarify') {
+      const options = out.options.map((o, i) => {
+        const def = app?.controller?.registry?.get?.(o.capabilityId) ?? null;
+        return {
+          number: i + 1,
+          label: def?.description ? String(def.description).slice(0, 60) : o.capabilityId,
+          capabilityId: o.capabilityId,
+          line: o.capabilityId,
+        };
+      });
+      return receipt({
+        routeKind: 'clarify', verified: false,
+        summary: String(out.question ?? 'Which of these did you mean?').slice(0, 300),
+        input: {},
+        result: { options },
+        // The same options shape the deterministic gate produces, so every client that answers a
+        // numbered clarification can answer a model one.
+        understanding: {
+          schema: 'apex.command.understanding/1',
+          intent: 'needs-clarification',
+          capabilityId: null,
+          proposed: null,
+          confidence: 0,
+          tier: 'model',
+          needsClarification: true,
+          reason: 'the model was not sure which capability the phrase names',
+          options,
+          pending: true,
+          tone: null,
+        },
+      });
+    }
+    if (out.kind === 'discarded') {
+      return receipt({
+        routeKind: 'inferred', verified: false,
+        summary: `${out.text}${deterministicSummary ? ` ${deterministicSummary}` : ''}`,
+        input: {},
+        result: { completed: false, status: 'model_discarded' },
+      });
+    }
+    // Unavailable (off is handled above by the null return): enabled but down, paused, or out of
+    // budget. Shown honestly, with the deterministic fallback beneath it. The brain's own text ends
+    // with "Nothing was run."; it is quoted as-is so the sentence appears exactly once.
+    return receipt({
+      routeKind: 'inferred', verified: false,
+      summary: `CLOUD THINKING is on, but the model is unavailable right now (${out.reason ?? 'unavailable'}). ${String(out.text ?? '').trim()}${deterministicSummary ? ` ${deterministicSummary}` : ''}`,
+      input: {},
+      result: { completed: false, status: `model_${out.reason ?? 'unavailable'}` },
+    });
+  }
+
+  /**
+   * T-51 Phase 1 — the VISION first cut. "second opinion: <question>" is a complete, literal owner
+   * command: it is matched before any parsing and never routed through the model itself. The reply
+   * shows the recorded facts labelled observed and the model viewpoints labelled inferred.
+   */
+  async function secondOpinionReceipt(question, operationId) {
+    const brain = app?.cloudBrain ?? null;
+    const ecpState = app?.ecp?.killSwitchStatus?.() ?? null;
+    const guarded = app?.guardedInput?.status?.() ?? null;
+    const goals = Array.isArray(app?.activeGoals) ? app.activeGoals.length : null;
+    const facts = {
+      lockdown: ecpState === null ? 'unavailable' : (ecpState.active === true ? 'active' : 'off'),
+      guardedTypingApproval: guarded === null ? 'unavailable' : (guarded.hasApproval === true ? 'active' : 'none'),
+      activeGoals: goals === null ? 'unavailable' : String(goals),
+      cloudCallsToday: brain ? String(brain.describe()?.budget?.calls ?? 0) : 'unavailable',
+    };
+    const factsLine = `Lockdown: ${facts.lockdown}; guarded typing approval: ${facts.guardedTypingApproval}; active goals: ${facts.activeGoals}; cloud calls today: ${facts.cloudCallsToday}.`;
+    if (!brain || typeof brain.askOpinions !== 'function' || !brain.enabled()) {
+      return receipt({
+        routeKind: 'vision', verified: false,
+        summary: `Second opinions need CLOUD THINKING, and it is off. Turn it on from the HUD, then ask again. Recorded facts (observed): ${factsLine}`,
+        input: { question }, result: { completed: false, status: 'cloud_thinking_off' },
+      });
+    }
+    const out = await brain.askOpinions(question, facts);
+    if (out.kind === 'opinions') {
+      const lines = out.viewpoints.map((v, i) => `${i + 1}) ${v.viewpoint}${v.rationale ? ` — ${v.rationale}` : ''}${v.confidence === null ? '' : ` (confidence ${v.confidence.toFixed(2)})`}`);
+      return receipt({
+        routeKind: 'vision', verified: false,
+        summary: `Recorded facts (observed): ${factsLine} Viewpoints (inferred, model — advisory only): ${lines.join(' ')}`,
+        input: { question },
+        result: { viewpoints: out.viewpoints.map((v) => ({ ...v, label: 'inferred' })), completed: true },
+      });
+    }
+    return receipt({
+      routeKind: 'vision', verified: false,
+      summary: `${out.text ?? 'The model is unavailable right now.'} Recorded facts (observed): ${factsLine}`,
+      input: { question }, result: { completed: false, status: `model_${out.reason ?? 'discarded'}` },
+    });
+  }
+
   async function dispatchCore(rawLine, { operationId = null } = {}) {
+    // ---- T-51: deterministic cloud controls and the second-opinion command ----
+    // These are complete, literal owner commands. They are matched before any parsing so no fuzzy
+    // tier or gate can reinterpret them, and none of them is ever routed through the model.
+    const trimmedLine = String(rawLine ?? '').trim();
+    const cloudControl = /^cloud thinking\s+(on|off)\s*$/i.exec(trimmedLine);
+    if (cloudControl) {
+      const name = cloudControl[1].toLowerCase() === 'on' ? 'cloud.enable' : 'cloud.disable';
+      const outcome = await dispatchAction(name, {}, operationId);
+      return receipt({
+        routeKind: 'cloud', actionInvoked: name, ecpDecision: outcome.ecpDecision, verified: outcome.verified,
+        summary: outcome.verified ? outcome.summary : `The cloud thinking switch did not change: ${outcome.summary}`,
+        input: {}, result: outcome.result,
+      });
+    }
+    const opinionMatch = /^second opinion:?\s+(.{1,400})$/is.exec(trimmedLine);
+    if (opinionMatch) {
+      return await secondOpinionReceipt(opinionMatch[1].trim(), operationId);
+    }
+
     // APEX command bar intents are deterministic and handled before the cognition fallback. The text
     // command endpoint must not turn an unsupported/no-op phrase into a generic mission.
     // Exact route grammar always outranks fuzzy command-bar intent matches. Otherwise, a reason such as
@@ -519,6 +669,13 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
       // NOTHING IS EXECUTED. The receipt reports a clarification, with the numbered options the owner answers by
       // number. `routeKind: 'clarify'` is a new kind so a client cannot mistake it for a routed command.
       const reply = inspected.reply ?? {};
+      // T-51: a confident needs-model line is the one place the deterministic tiers say "I can't".
+      // When CLOUD THINKING is on, that is exactly where the model may propose; with it off (or down)
+      // the deterministic reply stands unchanged.
+      if (inspected.understanding?.intent === 'needs-model') {
+        const fallback = await modelFallback(rawLine, operationId ?? null, String(reply.text ?? ''));
+        if (fallback) return fallback;
+      }
       return receipt({
         routeKind: 'clarify',
         actionInvoked: null,
@@ -550,10 +707,18 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
     const route = routeLine(rawLine);
     if (route.kind === ROUTE_KIND.MISSION || route.kind === ROUTE_KIND.UNMATCHED) {
       const parsed = app?.commandBar?.parse?.(rawLine);
+      const deterministicSummary = parsed?.clarification ?? 'Unsupported command: no deterministic handler matches this request; generic mission fallback is disabled.';
+      // T-51: the free-form fallback. Only genuinely unmatched text reaches the model, and only when
+      // the command bar is not already asking a deterministic numbered clarification. With CLOUD
+      // THINKING off the deterministic refusal below stands, byte-identical to before.
+      if (parsed?.kind !== 'ambiguous') {
+        const fallback = await modelFallback(rawLine, operationId ?? null, deterministicSummary);
+        if (fallback) return fallback;
+      }
       return receipt({
         routeKind: parsed?.kind === 'ambiguous' ? 'clarify' : 'unsupported',
         verified: false,
-        summary: parsed?.clarification ?? 'Unsupported command: no deterministic handler matches this request; generic mission fallback is disabled.',
+        summary: deterministicSummary,
         input: {},
       });
     }
@@ -890,6 +1055,9 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
   async function dispatch(rawLine, options = {}) {
     const context = await contextForCurrentSession();
     const line = String(rawLine ?? '').trim();
+    // T-51: bounded session memory for the context firewall's recent-turn summary. Redacted and
+    // truncated at entry; only the packet ever sees it.
+    app?.cloudBrain?.remember?.('owner', line);
     const lower = line.toLowerCase().replace(/[’]/g, "'");
     if (context && /^(?:undo (?:that|it)|cancel (?:that|it))\.?$/.test(lower)) {
       const reminder = context.state.lastReminder;
@@ -928,6 +1096,7 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
       rawLine = context.state.lastReadLine;
     }
     const result = await dispatchCore(rawLine, options);
+    app?.cloudBrain?.remember?.('apex', String(result.summary ?? ''));
     if (context) {
       context.state.updatedAt = context.nowMs;
       if (result.result?.intent === 'reminder.schedule' && result.result?.reminder?.id) {

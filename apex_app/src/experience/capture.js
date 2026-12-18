@@ -127,6 +127,10 @@ export const CAPTURE_EXCLUSION_CATEGORIES = Object.freeze({
   // APEX chose. Every value it records is re-derivable by reading the machine again, and an
   // experience of it would teach the pattern reads that "install and boot" is behavioural evidence.
   system: 'it reads the machine and the repository for the first time and records what it found; every value it holds is re-derivable by reading them again, so an experience of it would say less than a fresh reading',
+  // T-51 Phase 1 (2026-12-18): a persistent APEX setting flip (the CLOUD THINKING switch). The
+  // setting's own state file and the full operation record both already hold the change, so an
+  // experience of one would be a thinner copy of a configuration change rather than an event.
+  settings: 'it flips a persistent APEX setting whose state file and full operation record already hold the change, so an experience of one would be a thinner copy of a configuration change rather than an event',
   // T-37 Step 1 (2026-11-21): Track 2. The substrate is a deterministic simulation: its whole state is
   // a function of its seed and its step count, and the ledger it writes already records every step.
   // An experience of a step would copy a number that a replay reproduces exactly, and an experience
@@ -293,6 +297,11 @@ export const CAPTURE_EXCLUDED_CAPABILITIES = Object.freeze({
   'plan.resume': 'executive',
   'safety.lockdown': 'executive',
   'safety.release': 'executive',
+  // T-51 Phase 1 (2026-12-18): the CLOUD THINKING switch. Each flip rewrites the owner-local
+  // cloud-thinking.json state and is recorded as a full operation; an experience of one would be a
+  // thinner copy of a configuration change, and the model path itself never writes these.
+  'cloud.enable': 'settings',
+  'cloud.disable': 'settings',
   // T-29 (2026-11-19): one cognitive run ends one operation whose real outcomes are the task
   // records it created and ran, so it is classified with the executive commands that write those.
   'cognition.run': 'executive',

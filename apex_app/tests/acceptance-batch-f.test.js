@@ -436,6 +436,16 @@ describe('074: Batch F integrated acceptance', () => {
       // turned into an unreadable field rather than an exception. It downloads nothing and starts nothing.
       // That last property is pinned in tests/bench-env.test.js (BE-7: the module contains no network call).
       path.join(APP_ROOT, 'src', 'system', 'bench-env.js'),
+      // [T-51 Phase 1, 2026-12-18] An eighth reviewed exception, and only for one file: the Model Brain
+      // reads the owner's own `apex/model-api-key` entry from Windows Credential Manager, and there is
+      // no zero-dependency way to read a credential-manager value without shelling out. The PowerShell
+      // script is FIXED (the target is a literal in the file), the executable and argument vector are
+      // literal, there is a hard 5-second timeout, no shell, and every failure returns null - the key
+      // resolution then reports no key rather than guessing. The key it may return goes only into the
+      // Authorization header of the model request; it is never stored, logged or placed in state.
+      // Resolution order (env var first, credential manager only on win32) and the no-logging property
+      // are pinned in tests/t51-cloud-brain.test.js.
+      path.join(APP_ROOT, 'src', 'model', 'cloud-brain.js'),
     ]);
     for (const file of appSources) {
       const text = fs.readFileSync(file, 'utf8');

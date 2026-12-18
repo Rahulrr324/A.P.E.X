@@ -128,6 +128,9 @@ test('T-38 metadata: every write declares a blast radius that is not none', () =
     // writes. P2 registers three owner-only refusal actions (`input.arm`, `input.type`, `input.kill`),
     // making 103. They are pinned by exact name and by the ECP classification below, not waved through
     // by a count alone.
+    // T-51 Phase 1 (2026-12-18) adds two: `cloud.enable` and `cloud.disable`, the CLOUD THINKING owner
+    // switch, both declaring `local_state` (each flips the owner-local cloud-thinking.json state), so
+    // the pinned total is 105.
     const expectedWriteNames = [
       'adaptation.decide',
       'adaptation.derive',
@@ -141,6 +144,8 @@ test('T-38 metadata: every write declares a blast radius that is not none', () =
       'backup.export',
       'backup.restore',
       'briefing.acknowledge',
+      'cloud.disable',
+      'cloud.enable',
       'cognition.run',
       'evolution.decide',
       'evolution.promote',
@@ -233,7 +238,7 @@ test('T-38 metadata: every write declares a blast radius that is not none', () =
       'world.statement.retract',
       'world.statement.supersede',
   ];
-  assert.equal(writes.length, 103, `expected 103 writes after guarded-input registration, got ${writes.length}`);
+  assert.equal(writes.length, 105, `expected 105 writes after guarded-input and cloud-thinking registration, got ${writes.length}`);
   assert.deepEqual(writes.map((definition) => definition.name).sort(), expectedWriteNames,
     'the exact registered write set is pinned, so a new or missing action cannot hide behind the count');
   const guardedInputNames = ['input.arm', 'input.kill', 'input.type'];

@@ -74,6 +74,11 @@ export const UI_PAGE = `<!doctype html>
       <span id="core-state-compact" class="strip-value" role="status" aria-live="polite">—</span></span>
     <span class="strip-item"><span class="strip-key">LATCH</span>
       <span id="latch-compact" class="strip-value">—</span></span>
+    <!-- T-51: the CLOUD THINKING switch on the workstation HUD. A button because it is a real owner
+         action (the ECP's cloud.enable / cloud.disable through the deterministic command line); one
+         click turns the provider off when it is on. OFF is the default. -->
+    <span class="strip-item"><span class="strip-key">CLOUD</span>
+      <button id="cloud-compact" class="strip-value" type="button" aria-pressed="false" data-cloud="off">OFF</button></span>
     <span class="strip-item"><span class="strip-key">PENDING</span>
       <span id="approvals-compact" class="strip-value">—</span></span>
     <span class="strip-item"><span class="strip-key">BREACHED</span>
@@ -2674,6 +2679,7 @@ ${CLIENT_CONTRACT_SOURCE}\nconst els = {
   // T-46 STEP 1: the header's compact strip, the measures popover, and the Core's own sizing box.
   coreStateCompact: document.getElementById('core-state-compact'),
   latchCompact: document.getElementById('latch-compact'),
+  cloudCompact: document.getElementById('cloud-compact'),
   approvalsCompact: document.getElementById('approvals-compact'),
   watchpointsCompact: document.getElementById('watchpoints-compact'),
   measuresTrigger: document.getElementById('measures-trigger'),
@@ -9274,6 +9280,21 @@ function syncHeaderStrip() {
     els.latchCompact.textContent = latched ? 'ENGAGED' : 'OPEN';
     els.latchCompact.dataset.latch = latched ? 'active' : 'open';
   }
+  if (els.cloudCompact) {
+    // T-51: CLOUD THINKING mirrors the /api/state cloud block the scene and the desk read. An
+    // unreadable switch is 'unavailable', never a guess: the strip must not claim OFF when the read
+    // behind it is failing.
+    const cloud = state.last && state.last.cloud ? state.last.cloud : null;
+    if (!cloud || typeof cloud.enabled !== 'boolean') {
+      els.cloudCompact.textContent = 'unavailable';
+      els.cloudCompact.dataset.cloud = 'unknown';
+      els.cloudCompact.setAttribute('aria-pressed', 'false');
+    } else {
+      els.cloudCompact.textContent = cloud.enabled ? 'ON' : 'OFF';
+      els.cloudCompact.dataset.cloud = cloud.enabled ? 'on' : 'off';
+      els.cloudCompact.setAttribute('aria-pressed', cloud.enabled ? 'true' : 'false');
+    }
+  }
   if (els.approvalsCompact) {
     const pending = state.pendingApprovalCount;
     // A dash, never a zero: an unreadable Approval Centre is not an all-clear, and the strip must not
@@ -9797,6 +9818,27 @@ function dismissCommandDispatch() {
 }
 
 if (els.commandTrigger) els.commandTrigger.addEventListener('click', () => { focusCommandDispatch(); });
+
+// T-51: one-click CLOUD THINKING off (and on) on the workstation HUD. The button dispatches the same
+// deterministic owner command the command bar takes - "cloud thinking off" - which the ECP authorizes
+// as cloud.disable; nothing about the switch bypasses the control plane.
+if (els.cloudCompact) {
+  els.cloudCompact.addEventListener('click', async () => {
+    const turningOff = els.cloudCompact.getAttribute('aria-pressed') === 'true';
+    els.cloudCompact.disabled = true;
+    try {
+      await dispatchCommand(turningOff ? 'cloud thinking off' : 'cloud thinking on');
+      const fresh = await readApi('/api/state');
+      if (fresh.ok === true && fresh.value && typeof fresh.value === 'object') state.last = fresh.value;
+    } catch {
+      // A failed switch read paints 'unavailable' below rather than guessing.
+      state.last = state.last ? { ...state.last, cloud: null } : null;
+    } finally {
+      els.cloudCompact.disabled = false;
+      syncHeaderStripSafely();
+    }
+  });
+}
 
 // T-32 Step 3: sensing is the governed capability, not a client-side read. The button posts to the
 // route the controller owns, so the ECP decides, the operation is audited, and a lockdown refusal

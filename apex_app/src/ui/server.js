@@ -2231,6 +2231,16 @@ export function createUiServer({
     body.coreReading = serverCoreReading({
       killSwitch, tasks, situation, unavailable,
     });
+    // T-51 Phase 1: the CLOUD THINKING switch state, read by the chip on every HUD. The switch is
+    // the brain's own reading; an unreadable one is 'unavailable' and the chips say so rather than
+    // guessing OFF.
+    try {
+      body.cloud = app.cloudBrain && typeof app.cloudBrain.describe === 'function'
+        ? app.cloudBrain.describe()
+        : { enabled: null, configured: false, keySource: null, unavailable: 'the model brain is not composed in this build' };
+    } catch (err) {
+      body.cloud = { enabled: null, configured: false, keySource: null, unavailable: `cloud thinking state is unavailable: ${singleLine(err.message, 160)}` };
+    }
     // T-36 Step 1: whether this data directory has been bootstrapped. The deck reads it to decide
     // whether the opening screen is the boot sequence or the working Command Deck; an unconfigured
     // bootstrap says "unavailable" rather than pretending the directory is unseeded.

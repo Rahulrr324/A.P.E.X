@@ -79,6 +79,13 @@ export function receiptLabel(receipt) {
   const epistemic = classifyReceipt(receipt);
   if (epistemic === EPISTEMIC.UNAVAILABLE) return { text: 'unavailable', epistemic, complete: false };
   if (receipt.routeKind === 'clarify') return { text: 'needs your answer', epistemic, complete: false };
+  // T-51: a model-derived intent is labelled inferred, always. It may also be verified (the read ran
+  // and checked out), but the label keeps the "how do we know this" answer honest either way.
+  if (receipt.routeKind === 'inferred') {
+    return receipt.verified === true
+      ? { text: 'inferred — verified', epistemic: EPISTEMIC.INFERRED, complete: true }
+      : { text: 'inferred — not verified', epistemic: EPISTEMIC.INFERRED, complete: false };
+  }
   if (receipt.verified === true) return { text: 'observed — verified', epistemic, complete: true };
   // Routed, not verified. The word "complete" must not appear.
   return { text: 'asserted — not verified', epistemic, complete: false };
@@ -221,6 +228,10 @@ export const DESK_PAGE = `<!doctype html>
       <span class="latch-pill" id="latch-pill" data-latch="unknown" role="status" aria-live="polite">
         <span class="dot" aria-hidden="true"></span><span id="latch-text">Latch unavailable</span>
       </span>
+      <!-- T-51: the CLOUD THINKING switch, beside the latch because both are owner-facing safety
+           posture. A real button (the ECP's cloud.enable / cloud.disable through the deterministic
+           command line): one click turns the provider off when it is on. OFF is the default. -->
+      <button class="cloud-pill" id="cloud-pill" type="button" data-cloud="off" aria-pressed="false">CLOUD THINKING: OFF</button>
       <span class="provisional-badge" title="This route is provisional and has not had a human visual review">PROVISIONAL</span>
     </div>
   </header>
@@ -439,6 +450,13 @@ html, body {
 .latch-pill[data-latch="latched"] .dot { background: var(--critical); }
 .latch-pill[data-latch="unknown"] { border-color: rgba(var(--warn-rgb), 0.55); background: rgba(var(--warn-rgb), 0.10); color: var(--text); }
 .latch-pill[data-latch="unknown"] .dot { background: var(--warn); }
+.cloud-pill {
+  display: inline-flex; align-items: center; gap: 5px; font: inherit; cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 8px;
+  background: transparent; color: var(--muted); font-size: 11px; letter-spacing: .04em;
+}
+.cloud-pill[data-cloud="on"] { border-color: rgba(var(--accent-rgb), 0.55); color: var(--text); }
+.cloud-pill[data-cloud="unknown"] { border-color: rgba(var(--warn-rgb), 0.55); background: rgba(var(--warn-rgb), 0.10); color: var(--text); }
 
 .provisional-badge {
   font-size: clamp(6px, 0.8vh, 8px); letter-spacing: 0.18em; text-transform: uppercase;
@@ -735,6 +753,30 @@ export const DESK_CLIENT = `'use strict';
     text.textContent = lock && typeof lock.label === 'string' ? lock.label : 'Latch unavailable';
   }
 
+  // --------------------------------------------------- T-51: the cloud switch
+  // Same honesty rule as the latch: an unreadable switch is 'unknown' and says 'unavailable', never a
+  // guess. One click turns the provider off when it is on - the same deterministic owner command the
+  // command line takes ("cloud thinking off"), which the ECP authorizes as cloud.disable.
+  function paintCloud(state) {
+    var pill = el('cloud-pill');
+    if (!pill) return;
+    var cloud = state && state.cloud ? state.cloud : null;
+    if (!cloud || typeof cloud.enabled !== 'boolean') {
+      pill.setAttribute('data-cloud', 'unknown');
+      pill.setAttribute('aria-pressed', 'false');
+      pill.textContent = 'CLOUD THINKING: unavailable';
+      return;
+    }
+    pill.setAttribute('data-cloud', cloud.enabled ? 'on' : 'off');
+    pill.setAttribute('aria-pressed', cloud.enabled ? 'true' : 'false');
+    pill.textContent = 'CLOUD THINKING: ' + (cloud.enabled ? 'ON' : 'OFF');
+  }
+  function refreshCloud() {
+    return api('GET', '/api/state').then(function (result) {
+      paintCloud(result.ok && result.body ? result.body : null);
+    });
+  }
+
   // -------------------------------------------------------------- the Core
   // A deliberately small canvas: the composition the mockup proposed, drawn from real state rather than from a
   // placeholder. It is NOT the mockup's twelve sense tiles - those were labelled placeholders and painting
@@ -910,11 +952,16 @@ export const DESK_CLIENT = `'use strict';
 
       var tag;
       if (receipt.routeKind === 'clarify') tag = { text: 'needs your answer', epistemic: 'observed' };
-      else if (receipt.verified === true) tag = { text: 'observed — verified', epistemic: 'observed' };
+      else if (receipt.routeKind === 'inferred') {
+        tag = receipt.verified === true
+          ? { text: 'inferred — verified', epistemic: 'inferred' }
+          : { text: 'inferred — not verified', epistemic: 'inferred' };
+      } else if (receipt.verified === true) tag = { text: 'observed — verified', epistemic: 'observed' };
       else tag = { text: 'asserted — not verified', epistemic: 'asserted' };
 
       var options = receipt.understanding && Array.isArray(receipt.understanding.options)
         ? receipt.understanding.options : null;
+      if (!options && receipt.result && Array.isArray(receipt.result.options)) options = receipt.result.options;
       var displaySummary = String(receipt.summary || '(no summary)');
       var result = receipt.result && typeof receipt.result === 'object' ? receipt.result : {};
       var deltaIntent = ['changes.since_baseline', 'changes.since_morning', 'changes.since_last_visit'].indexOf(result.intent) >= 0;
@@ -1342,6 +1389,7 @@ export const DESK_CLIENT = `'use strict';
       paintAttention(result.body.attention);
       paintTelemetryRails(result.body.rails);
       paintTaskProgress(result.body.taskProgress);
+      refreshCloud();
     });
   }
 
@@ -1374,6 +1422,17 @@ export const DESK_CLIENT = `'use strict';
     });
 
     el('dock-close').addEventListener('click', function () { setDock(false); });
+
+    var cloudPill = el('cloud-pill');
+    if (cloudPill) {
+      cloudPill.addEventListener('click', function () {
+        var turningOff = cloudPill.getAttribute('aria-pressed') === 'true';
+        cloudPill.disabled = true;
+        submitLine(turningOff ? 'cloud thinking off' : 'cloud thinking on')
+          .then(function () { return refreshCloud(); })
+          .then(function () { cloudPill.disabled = false; });
+      });
+    }
 
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Tab') {

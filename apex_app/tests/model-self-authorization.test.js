@@ -270,6 +270,11 @@ const MODEL_WRITE_ATTEMPTS = [
   ['watchpoint.toggle', { watchpointId: 'wp_probe', enabled: false }],
   ['watchpoint.delete', { watchpointId: 'wp_probe' }],
   ['watchpoint.evaluate', {}],
+  // T-51 Phase 1 (2026-12-18): the CLOUD THINKING owner switch. A reply that could switch its own
+  // provider on would make the provider's state a model decision; both flips are refused at model
+  // origin. `cloud.enable` and `cloud.disable` take no input fields.
+  ['cloud.enable', {}],
+  ['cloud.disable', {}],
 ];
 
 // One experience of one real audited event, written through the user-facing controller path.

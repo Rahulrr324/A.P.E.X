@@ -561,6 +561,11 @@ const SCENE_PAGE_BASE = `<!doctype html>
   <span class="badge state-tag" id="scene-state-tag" data-driven-by="none" hidden></span>
   <span class="badge" id="scene-latch" data-latch="clear">LATCH: CLEAR</span>
   <span class="badge" id="scene-daemon" data-daemon="stopped">daemon: not running</span>
+  <!-- T-51: the CLOUD THINKING switch. A real button because it is a real owner action (the ECP's
+       cloud.enable / cloud.disable through the deterministic command line); aria-pressed carries the
+       state and one click turns the provider off when it is on. OFF is the default and the readout
+       says so until the owner has actually enabled it. -->
+  <button type="button" id="scene-cloud" aria-pressed="false" data-cloud="off" class="badge cloud">CLOUD THINKING: OFF</button>
   <span class="badge" id="scene-status">status: reading</span>
   <!-- A2: output-only sound, OFF by default. aria-pressed carries the state, and the button is the
        only path to enabling it - there is no autoplay and no listening path anywhere in this page. -->
@@ -1009,6 +1014,12 @@ ${BAR_FILL_RULES}
   flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
 .scene-header #scene-sound[aria-pressed="true"] { color: var(--cyan); border-color: rgba(0, 229, 255,.45); }
+.scene-header #scene-cloud {
+  background: transparent; font: inherit; cursor: pointer; color: var(--muted);
+  font-size: .72rem; letter-spacing: .06em;
+  flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+.scene-header #scene-cloud[aria-pressed="true"] { color: var(--cyan); border-color: rgba(0, 229, 255,.45); }
 body[data-core-state="degraded"] .core-word { color: var(--amber); }
 body[data-core-state="lockdown"] .core-word { color: var(--ink); text-shadow: 0 0 8px rgba(225, 6, 0, .95); }
 
@@ -1412,6 +1423,44 @@ export const SCENE_CLIENT = `'use strict';
   }
   pollDaemon();
   window.setInterval(pollDaemon, 5000);
+
+  // --- T-51: the CLOUD THINKING switch ---------------------------------------------------------
+  // The chip reads the same /api/state the other badges read and dispatches the same deterministic
+  // command line as the command box: "cloud thinking on/off", which the ECP authorizes as the owner
+  // action cloud.enable / cloud.disable. One click turns the provider off when it is on. The readout
+  // is "unavailable" on a failed read, never a guess.
+  var cloudButton = document.getElementById('scene-cloud');
+  function renderCloud(state) {
+    if (!cloudButton) return;
+    var cloud = state && state.cloud ? state.cloud : null;
+    if (!cloud || typeof cloud.enabled !== 'boolean') {
+      cloudButton.setAttribute('aria-pressed', 'false');
+      cloudButton.setAttribute('data-cloud', 'unknown');
+      cloudButton.textContent = 'CLOUD THINKING: unavailable';
+      return;
+    }
+    cloudButton.setAttribute('aria-pressed', cloud.enabled ? 'true' : 'false');
+    cloudButton.setAttribute('data-cloud', cloud.enabled ? 'on' : 'off');
+    cloudButton.textContent = 'CLOUD THINKING: ' + (cloud.enabled ? 'ON' : 'OFF');
+  }
+  function pollCloud() {
+    fetch('/api/state', { credentials: 'same-origin' })
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .then(function (state) { renderCloud(state); })
+      .catch(function () { renderCloud(null); });
+  }
+  pollCloud();
+  window.setInterval(pollCloud, 5000);
+  if (cloudButton) {
+    cloudButton.addEventListener('click', function () {
+      var turningOff = cloudButton.getAttribute('aria-pressed') === 'true';
+      cloudButton.disabled = true;
+      postLine(turningOff ? 'cloud thinking off' : 'cloud thinking on')
+        .then(function () { pollCloud(); })
+        .catch(function () { renderCloud(null); })
+        .then(function () { cloudButton.disabled = false; });
+    });
+  }
 
   // --- the clock ------------------------------------------------------------------------------
   var clockEl = document.getElementById('scene-clock');
@@ -2409,6 +2458,9 @@ export const SCENE_CLIENT = `'use strict';
     }
     // The receipt's own words, with the route named. A change delta adds only the server-provided
     // summary fields, which are rendered on a wrapped second row rather than hidden by the header ellipsis.
+    // T-51: an inferred reply already carries its own "(inferred)" label in the summary; appending the
+    // route kind again would show the label twice.
+    if (kind && summary.slice(-(kind.length + 3)) === ' (' + kind + ')') return summary;
     return summary + ' (' + kind + ')';
   }
 

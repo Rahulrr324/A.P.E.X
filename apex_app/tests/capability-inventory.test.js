@@ -163,9 +163,12 @@ describe('AF-19: the registry is the inventory', () => {
     // P2 adds three user-only guarded-input writes: reversible/local_state, L2 Confirm per use and max
     // autonomy 2. Each is explicitly excluded from Standing Orders and Playbooks; all remain outside
     // experience capture because typing must never copy the owner's text into behavioural records.
-    assert.equal(plain.registry.list().length, 194, 'the default registry has 194 actions, including the three guarded-input capabilities');
+    // T-51 Phase 1 (2026-12-18) adds two user-only writes: `cloud.enable` and `cloud.disable`, the
+    // CLOUD THINKING owner switch. Both need no workspace root, so both totals move by two and the
+    // write count with them. The model may never call either: origins are [user] only.
+    assert.equal(plain.registry.list().length, 196, 'the default registry has 196 actions, including the three guarded-input capabilities and the two cloud-thinking switches');
     const rooted = appWith(tempDir(), plain.dataDir);
-    assert.equal(rooted.registry.list().length, 213, 'a configured workspace root adds nineteen actions');
+    assert.equal(rooted.registry.list().length, 215, 'a configured workspace root adds nineteen actions');
     assert.deepEqual(
       [...rooted.registry.names()],
       [...plain.registry.names(), 'filesystem.list', 'filesystem.read', 'filesystem.find',
@@ -199,6 +202,9 @@ describe('AF-19: the registry is the inventory', () => {
   test('no write action is offered to the model origin anywhere in the registry', () => {
     const app = appWith(tempDir(), tempDir());
     const writes = app.registry.list().filter((d) => d.permission === 'write');
+    // T-51 Phase 1 (2026-12-18): `cloud.enable` and `cloud.disable` are the hundred and thirteenth and
+    // hundred and fourteenth writes. Both are owner-only: the model can never switch its own provider
+    // on or off, which is what keeps the provider's state an owner decision rather than a model one.
     // T-30 (2026-11-19) supersedes the prior 69-write count: Workshop adds one user-only compose
     // write, and T-29 adds `cognition.run`, which is owner-only and unplannable.
     // T-34 Step 3 (2026-11-19): `briefing.acknowledge` is the eighty-first write, and it is owner-only
@@ -236,7 +242,7 @@ describe('AF-19: the registry is the inventory', () => {
     // `.delete` (L2) and `.evaluate` (L1). All five are owner-only - a routine and a threshold are the
     // owner's own standing instructions, and a model may not write either.
     // P2 adds `input.arm`, `input.type` and `input.kill`; all are owner-only and explicitly unplannable.
-    assert.equal(writes.length, 112, 'the inventory counts one hundred and twelve write actions with a root configured');
+    assert.equal(writes.length, 114, 'the inventory counts one hundred and fourteen write actions with a root configured');
     for (const def of writes) {
       assert.deepEqual([...def.origins], ['user'], `${def.name} must be user-origin only`);
       assert.equal(app.registry.authorize(def.name, 'model').decision, 'deny', `${def.name} must deny a model origin`);

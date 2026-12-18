@@ -2181,3 +2181,38 @@ Run against the exact `tests/e2e/t44-fixtures.mjs` fixture and `/api/command/dis
 | 3 | `tests/p3-daemon-optin-pushes.test.js` | **Not modified.** The P3-DAEMON-REAL-LIFECYCLE race was a production bug (`stopDaemon` succeeded even when the shutdown handler had not yet cleared `daemon-state.json`); the fix is in `src/daemon/daemon.js`. 50 consecutive loop runs of this test gate the fix | — | see the report run tally | unchanged |
 
 **Why the lifecycle test is not rewritten:** the test's port-race logic is valid; the bug was the fix's success condition accepting a still-running daemon. Weakening the test to pass would have hidden the defect.
+
+---
+
+### L-153 · T-51 Phase 1: the Model Brain — new tests, one fixture extension, one label function extended
+
+**Date:** 2026-12-18 · **Component:** `tests/t51-cloud-brain.test.js` (new), `tests/e2e/t51-cloud-hud.spec.mjs` (new), `tests/e2e/t44-fixtures.mjs` (extended), `src/ui/desk.js` `receiptLabel` (extended)
+
+| # | File | Change | Run before | Run after | Fate |
+|---|------|--------|-----------|-----------|------|
+| 1 | `tests/t51-cloud-brain.test.js` | NEW: 13 tests over the mock transport — provider off by default (deterministic replies byte-identical), ECP enable/disable actions, proposal-only execution with origin `model`, strict `apex.intent/1` schema rejection, `input.*`/write refusal, context firewall (secret + path stripping, preview, hash-only call ledger), daily call/token/cost caps, circuit breaker, Lockdown, held-out corpus on top of the frozen `tests/corpus/` (read-only), second opinion labels, key-secrecy | — | 13/13 pass | new |
+| 2 | `tests/e2e/t51-cloud-hud.spec.mjs` | NEW: the real-browser check — /scene and /desk at 1600x900 and 390x844 in three model states (off = deterministic replies as now; on with mock = labelled inferred; failing = honest "model is unavailable" fallback), plus the one-click chip toggle; replies captured as `T51_BROWSER_CAPTURE` | — | discovers and skips locally (no browser binary); CI is the real run | new |
+| 3 | `tests/e2e/t44-fixtures.mjs` | `startT44Ui` accepts an optional `gateway` so a fixture can pin a mock-transport gateway; default unchanged (NoBackend) | all prior e2e suites | same suites pass | extended in place |
+| 4 | `src/ui/desk.js` `receiptLabel` | New branch for `routeKind: 'inferred'` ("inferred — verified"/"inferred — not verified", epistemic `inferred`). Every existing output is unchanged | existing desk label assertions | unchanged | extended in place |
+
+**Why no existing test was rewritten:** the T-51 model path only engages where the deterministic
+declines, so every existing assertion stands as written; the new tests are additions.
+
+---
+
+### L-154 · T-51 registrations: the two new writes named in every pinning test, and one reviewed process-spawn exception
+
+**Date:** 2026-12-18 · **Component:** four registration-gate test files, `playwright.config.mjs`
+
+| # | File | Change | Run before | Run after | Fate |
+|---|------|--------|-----------|-----------|------|
+| 1 | `tests/capability-inventory.test.js` | The pinned registry totals move 194→196 and 213→215, the pinned write count 112→114, and the T-51 changelog comment names the two new owner-only writes (`cloud.enable`, `cloud.disable`); the README inventory table gains their row (`no (settings)` capture, `yes` belief) | 4 leaves failing on the full suite | 11/11 pass | registered in place |
+| 2 | `tests/model-self-authorization.test.js` | `MODEL_WRITE_ATTEMPTS` gains `cloud.enable` / `cloud.disable` (empty input), so the model-origin denial sweep covers them on the day they are registered | 1 leaf failing | 35/35 pass (with t38) | registered in place |
+| 3 | `tests/t38-values-metadata.test.js` | The pinned exact write set and the pinned count 103→105 gain the two `local_state` cloud switches | 1 leaf failing | (same run) | registered in place |
+| 4 | `tests/acceptance-batch-f.test.js` | An eighth reviewed process-spawn exception, scoped to `src/model/cloud-brain.js` (fixed PowerShell script reading the owner's `apex/model-api-key` Credential Manager entry; literal executable/argument vector, 5s timeout, no shell, failure returns null) | 1 leaf failing | 1/1 pass (pattern run) | registered in place |
+| 5 | `playwright.config.mjs` | `testMatch` gains `**/t51-cloud-hud.spec.mjs`, so the new browser spec is actually collected | 1 leaf failing (the collected-specs gate in `stage-a-scene-collected`) | collected; harness pin updated in row (7) | registered in place |
+| 6 | `src/model/cloud-brain.js` (product fix) | `readWindowsCredential()` no longer accepts a caller-supplied target: the script and the target are fixed literals, closing the only caller-text path into the PowerShell argument | — | covered by (4) and `tests/t51-cloud-brain.test.js` | narrowed |
+| 7 | `tests/real-browser-harness.test.js` | The pinned `testMatch` contract gains `'**/t51-cloud-hud.spec.mjs'` (with a T-51 comment in the same style as the STAGE A1 entry), so the exact-match harness gate and the config agree; the dynamic `stage-a-scene-collected` gate passes unchanged | 1 leaf failing (`T-31 browser suite wiring`) | 24/24 pass (harness + collected) | registered in place |
+
+No test behaviour was weakened: each change names the new capabilities in the same pinning
+convention every prior milestone used.

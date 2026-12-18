@@ -233,7 +233,7 @@ class HttpBackend {
     return { signal: combined, clear: () => clearTimeout(timer), abortedByCaller: () => signal?.aborted === true };
   }
 
-  async #attempt(method, pathname, body, timeoutMs, signal = null) {
+  async #attempt(method, pathname, body, timeoutMs, signal = null, extraHeaders = null) {
     const deadline = this.#signalFor(timeoutMs, signal);
     const started = Date.now();
     const elapsed = () => Date.now() - started;
@@ -243,7 +243,7 @@ class HttpBackend {
         res = await this.fetchImpl(this.origin + this.basePath + pathname, {
           method,
           signal: deadline.signal,
-          headers: body ? { 'content-type': 'application/json' } : {},
+          headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(extraHeaders ?? {}) },
           body: body ? JSON.stringify(body) : undefined,
         });
       } catch (err) {
@@ -293,12 +293,14 @@ class HttpBackend {
     }
   }
 
-  // A timeout is never retried: the user would wait for the timeout twice.
-  async request(method, pathname, body, timeoutMs, signal = null) {
+  // A timeout is never retried: the user would wait for the timeout twice. Only UNREACHABLE and
+  // INTERRUPTED are retried (nothing was received), so an answer is never re-requested. Headers are
+  // per-request (the T-51 API key lives only in the Authorization header and nowhere else).
+  async request(method, pathname, body, timeoutMs, signal = null, extraHeaders = null) {
     let total = 0;
     let r;
     for (let attempt = 0; attempt <= this.retries; attempt += 1) {
-      r = await this.#attempt(method, pathname, body, timeoutMs, signal);
+      r = await this.#attempt(method, pathname, body, timeoutMs, signal, extraHeaders);
       total += r.latencyMs;
       if (!r.error || !RETRYABLE.has(r.error.code) || attempt === this.retries) break;
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
@@ -454,7 +456,7 @@ export class OpenAICompatibleBackend extends HttpBackend {
     };
   }
 
-  async complete({ system, prompt, timeoutMs, signal = null }) {
+  async complete({ system, prompt, timeoutMs, signal = null, headers = null }) {
     const body = {
       model: this.model,
       temperature: 0,
@@ -465,7 +467,7 @@ export class OpenAICompatibleBackend extends HttpBackend {
         { role: 'user', content: prompt },
       ],
     };
-    const r = await this.request('POST', '/v1/chat/completions', body, timeoutMs, signal);
+    const r = await this.request('POST', '/v1/chat/completions', body, timeoutMs, signal, headers);
     if (r.error) return this.httpFailure(r);
     const parsed = this.parseJson(r.text, r.latencyMs);
     if (parsed.failure) return parsed.failure;
@@ -524,7 +526,7 @@ export class OllamaBackend extends HttpBackend {
     return { available: true, modelListed: true, detail: `model "${safeModelName(this.model)}" installed at ${this.origin}` };
   }
 
-  async complete({ system, prompt, timeoutMs, signal = null }) {
+  async complete({ system, prompt, timeoutMs, signal = null, headers = null }) {
     const body = {
       model: this.model,
       stream: false,
@@ -541,7 +543,7 @@ export class OllamaBackend extends HttpBackend {
       ],
       options: { temperature: 0, num_predict: this.maxTokens },
     };
-    const r = await this.request('POST', '/api/chat', body, timeoutMs, signal);
+    const r = await this.request('POST', '/api/chat', body, timeoutMs, signal, headers);
     if (r.error) {
       if (r.error.code === 'HTTP_ERROR' && r.error.status === 404 && /not found/i.test(r.error.detail ?? '')) {
         return failure(this.name, this.provider, 'MODEL_NOT_FOUND', `model "${this.model}" is not installed on this Ollama server; configure APEX_MODEL_NAME to a model this server lists`, r.latencyMs);
@@ -644,7 +646,7 @@ export class ModelGateway {
   // provenance that says the text has not been verified. The class is derived here so all backends
   // agree, including a test backend: the caller never has to read a message to tell an outage from
   // an empty answer, a refusal, or a request that did not fit the context window.
-  async complete({ system = '', prompt, timeoutMs, requestId = null, signal = null } = {}) {
+  async complete({ system = '', prompt, timeoutMs, requestId = null, signal = null, headers = null } = {}) {
     const id = typeof requestId === 'string' ? requestId.slice(0, 100) : null;
     const wrap = (result) => ({
       ...result,
@@ -670,11 +672,14 @@ export class ModelGateway {
         `the assembled request is about ${budget.promptTokens} prompt tokens plus ${budget.outputTokens} reserved output tokens, which exceeds the declared ${budget.maxContextTokens}-token context window; the request was not sent (the count is an estimate of about 4 characters per token, not a tokenizer measurement)`,
       ));
     }
+    // T-51: `headers` (the bearer credential) is added to the request only when one exists; with no
+    // key the request object is byte-identical to the pre-T-51 shape the architecture tests pin.
     const result = await this.backend.complete({
       system: String(system),
       prompt,
       timeoutMs: timeoutMs ?? this.timeoutMs,
       signal,
+      ...(headers ? { headers } : {}),
     });
     return wrap(result);
   }

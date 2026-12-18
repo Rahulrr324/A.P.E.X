@@ -34,6 +34,7 @@ import { WorldModelStore } from './world/store.js';
 import { Verifier } from './verify/verifier.js';
 import { CognitiveController } from './controller/controller.js';
 import { createGateway, ModelGateway, NoBackend } from './model/gateway.js';
+import { CloudBrain } from './model/cloud-brain.js';
 import { SessionState } from './session.js';
 import { APP_EXPANSION, APP_NAME, APP_STAGE, APP_VERSION } from './identity.js';
 import {
@@ -82,6 +83,7 @@ import { createCommandRouter } from './cognition/command-router.js';
 import { createCommandBarService } from './language/command-bar.js';
 import { buildAttentionRail } from './ui/attention-rail.js';
 import { GuardedInputService, guardedInputActions } from './capabilities/guarded-input.js';
+import { cloudThinkingActions } from './capabilities/cloud-thinking.js';
 import { workshopActions } from './actions/workshop-actions.js';
 import { evolutionActions } from './actions/evolution-actions.js';
 import { briefingActions } from './actions/briefing-actions.js';
@@ -147,6 +149,10 @@ export function createApp({
   integrationProviders = null,
   autonomyByDomain = {},
   guardedInputService = null,
+  // T-51 Phase 1: the Model Brain (CLOUD THINKING). Injectable so tests pin a mock transport; the
+  // product builds the real one. OFF by default - the provider is only consulted after the owner
+  // enables it through the ECP (`cloud.enable`).
+  cloudBrain = null,
 } = {}) {
   if (typeof dataDir !== 'string' || dataDir.length === 0) throw new Error('dataDir is required');
   if (isolationRequested(process.env)) assertIsolatedDataDir(dataDir);
@@ -546,9 +552,21 @@ export function createApp({
   // grant capabilities; all action authorization remains with the existing ECP.
   const deviceTrust = new DeviceTrustService(path.join(dataDir, 'devices.jsonl'), { now: clock, idFactory });
 
+  // T-51 Phase 1: the Model Brain. Composed with the same gateway, registry and kill switch the
+  // rest of the application uses; model output stays proposal-only and is authorized by the ECP
+  // with origin 'model'. The brain is OFF until the owner enables it through `cloud.enable`.
+  const brain = cloudBrain ?? new CloudBrain({
+    dataDir,
+    gateway,
+    killSwitch: () => registry.controlPlane?.killSwitchStatus?.()?.active === true,
+    capabilities: () => registry.list().map((d) => ({ name: d.name, title: d.description ?? d.name, permission: d.permission })),
+    lookup: (name) => registry.get(name) ?? null,
+    now: () => new Date(clock()),
+  });
+
   for (const def of [...builtinActions(), ...safetyActions(registry.controlPlane, { onLockdown: ({ reason }) => guardedInput.kill({ reason: `ecp_lockdown:${reason}` }) }), ...knowledgeActions(knowledge), ...noteActions(notes), ...experienceActions(experience), ...learningActions(learning), ...situationActions(situation), ...predictionActions(predictions), ...historyActions({
       experience, predictions, world: worldModel, goals, plans, tasks: taskStore, memory, knowledge, operations,
-    }), ...goalActions(goals), ...planActions(plans), ...proposalActions(proposals), ...deadlineActions({ deadlines, roots: workspaces }), ...backupActions({ dataDir, appVersion: APP_VERSION }), ...workActions(), ...taskFeedbackActions(), ...worldActions(), ...worldModelActions(worldModel), ...councilActions(council), ...workshopActions(workshop), ...evolutionActions(evolution), ...perceptionActions(perception, { controlPlane: registry.controlPlane }), ...neuralActions(neural), ...guardedInputActions(guardedInput), ...extraActions, ...fsActions]) registry.register(def);
+    }), ...goalActions(goals), ...planActions(plans), ...proposalActions(proposals), ...deadlineActions({ deadlines, roots: workspaces }), ...backupActions({ dataDir, appVersion: APP_VERSION }), ...workActions(), ...taskFeedbackActions(), ...worldActions(), ...worldModelActions(worldModel), ...councilActions(council), ...workshopActions(workshop), ...evolutionActions(evolution), ...perceptionActions(perception, { controlPlane: registry.controlPlane }), ...neuralActions(neural), ...guardedInputActions(guardedInput), ...cloudThinkingActions(brain), ...extraActions, ...fsActions]) registry.register(def);
 
   // T-43 Package 1: the four git capabilities, registered through the same registry and gated by the
   // same ECP as everything else. They are conditional on a workspace root for the same reason the
@@ -633,6 +651,7 @@ export function createApp({
       worldModelDetail: wm.detail ?? null,
       sessionId: current.state?.sessionId ?? null,
       model: gateway.describe(),
+      cloud: brain.describe(),
       deviceTrust: deviceStatus,
       filesystemRoot: rootForContext,
       filesystemWorkspaces: workspaces === null ? [] : workspaces.list(),
@@ -781,6 +800,9 @@ export function createApp({
     ecp: registry.controlPlane,
     resources,
     gateway,
+    // T-51 Phase 1: the Model Brain (CLOUD THINKING), so the router and the UI routes share one
+    // instance and one switch.
+    cloudBrain: brain,
     getStatus,
     dataDir,
     taskStore,
