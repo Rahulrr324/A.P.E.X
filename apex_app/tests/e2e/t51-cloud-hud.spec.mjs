@@ -112,6 +112,9 @@ async function dispatchLine(page, surface, phrase, { expectThinking = false } = 
   }
   const apexTurn = page.locator('#turns .turn[data-who="apex"] .turn-text').last();
   await expect(apexTurn).not.toContainText('pending, not complete', { timeout: 15_000 });
+  // T-52 (ledger L-157): model-derived replies are revealed token by token; read the SETTLED text
+  // (every reply ends with its tier badge "]"), never the half-revealed interim text.
+  await expect.poll(async () => (await apexTurn.innerText()).trim(), { timeout: 10_000 }).toMatch(/\]$/);
   return (await apexTurn.innerText()).trim();
 }
 

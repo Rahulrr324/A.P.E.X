@@ -790,6 +790,7 @@ body {
   padding: 0 .75rem; border-bottom: 1px solid var(--line);
   font-size: .72rem; overflow: hidden;
 }
+#scene-local { max-width: 38vw; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
 .scene-header .badge {
   border: 1px solid var(--line); border-radius: 2px; padding: .1rem .45rem;
   white-space: nowrap; color: var(--muted); letter-spacing: .06em;

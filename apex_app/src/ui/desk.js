@@ -459,6 +459,7 @@ html, body {
 .cloud-pill[data-cloud="on"] { border-color: rgba(var(--accent-rgb), 0.55); color: var(--text); }
 .cloud-pill[data-cloud="unknown"] { border-color: rgba(var(--warn-rgb), 0.55); background: rgba(var(--warn-rgb), 0.10); color: var(--text); }
 
+.turn-stages { display: block; white-space: normal; word-break: break-word; margin-top: 2px; }
 .provisional-badge {
   font-size: clamp(6px, 0.8vh, 8px); letter-spacing: 0.18em; text-transform: uppercase;
   color: var(--text-faint); border: 1px solid rgba(127,163,199,0.22); border-radius: var(--radius); padding: 1px 5px;
