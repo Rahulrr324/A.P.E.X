@@ -84,7 +84,7 @@ export function criticalIncidentFabric({ now = () => new Date() } = {}) {
   });
 }
 
-export async function startT44Ui({ token = T44_TOKEN, port = 0, withRepo = true, withIncident = false, gateway = null } = {}) {
+export async function startT44Ui({ token = T44_TOKEN, port = 0, withRepo = true, withIncident = false, gateway = null, localGateway = null } = {}) {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'apex-t44-e2e-'));
   const dataDir = path.join(root, 'data');
   const workspace = path.join(root, 'workspace');
@@ -115,6 +115,8 @@ export async function startT44Ui({ token = T44_TOKEN, port = 0, withRepo = true,
     // model on / failing states without any real endpoint or key. The default is the no-backend
     // gateway every other walk uses.
     gateway: gateway ?? new ModelGateway({ backend: new NoBackend() }),
+    // T-51 amendment: the Tier 1 (local) provider may also be pinned by a browser walk.
+    localGateway,
     // Only when asked for. A fixture that always reported critical pressure would turn ENGAGED into the
     // default identity and make every other identity test meaningless.
     resources: withIncident ? criticalIncidentFabric() : null,

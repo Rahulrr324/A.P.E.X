@@ -41,8 +41,13 @@ function appWithTransport(answerOrFn, opts = {}) {
   const dataDir = tempDir();
   const transport = mockTransport(answerOrFn, opts);
   const gateway = createGateway({ url: 'http://127.0.0.1:9', name: 'mock-model', provider: 'openai', model: 'mock-1', allowRemote: false }, transport.fetchImpl);
-  const app = createApp({ dataDir, gateway, filesystemRoot: null, ...(opts.app ?? {}) });
-  return { app, dataDir, transport };
+  // T-51 amendment: a test may pin BOTH tiers — `opts.local` is the Tier 1 (local) mock answer.
+  const localTransport = opts.local ? mockTransport(opts.local, opts.localOpts ?? {}) : null;
+  const localGateway = localTransport
+    ? createGateway({ url: 'http://127.0.0.1:9', name: 'mock-local', provider: 'openai', model: 'mock-local-1', allowRemote: false }, localTransport.fetchImpl)
+    : null;
+  const app = createApp({ dataDir, gateway, localGateway, filesystemRoot: null, ...(opts.app ?? {}) });
+  return { app, dataDir, transport, localTransport };
 }
 
 const READ_PROPOSAL = {
@@ -167,8 +172,13 @@ test('T51 the model can never call input.* or any write: named writes are propos
 });
 
 test('T51 context firewall: secrets and paths are stripped from the packet; the owner can preview it; the ledger stores hashes only', async () => {
-  const { app, dataDir, transport } = appWithTransport(READ_PROPOSAL);
+  // T-51 amendment: this phrase is PRIVATE twice over (it names a password and carries
+  // secret-shaped content), so the router keeps it off the cloud tier entirely — Tier 1 then 0.
+  // The firewall assertions below therefore run through the LOCAL tier, and the cloud mock must
+  // see zero calls: private content must never be routed to Tier 2.
+  const { app, dataDir, transport, localTransport } = appWithTransport(READ_PROPOSAL, { local: READ_PROPOSAL });
   await app.commandRouter.dispatch('cloud thinking on');
+  await app.commandRouter.dispatch('local thinking on');
   const phrase = 'make me a sandwich at /home/user/secret-plan.txt with password=hunter2 and sk-abcd1234efghijklmnop';
   const brain = app.cloudBrain;
 
@@ -186,8 +196,10 @@ test('T51 context firewall: secrets and paths are stripped from the packet; the 
 
   // The propose path is where the packet is built and sent; drive it directly (the router's own
   // fuzzy tiers legitimately claim some long phrases before the model is ever consulted).
-  await brain.propose(phrase);
-  const sent = transport.calls.at(-1).body;
+  const outcome = await brain.propose(phrase);
+  assert.equal(outcome.tier, 'local', 'private content routes to the local tier');
+  assert.equal(transport.calls.length, 0, 'private content must never be routed to Tier 2');
+  const sent = localTransport.calls.at(-1).body;
   const sentText = JSON.stringify(sent);
   assert.equal(sentText.includes('hunter2'), false);
   assert.equal(sentText.includes('sk-abcd1234efghijklmnop'), false);
@@ -196,7 +208,7 @@ test('T51 context firewall: secrets and paths are stripped from the packet; the 
   const ledgerPath = path.join(dataDir, 'cloud-call-hash.jsonl');
   const rows = fs.readFileSync(ledgerPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.ok(rows.length >= 1);
-  assert.equal(rows.length, transport.calls.length, 'every sent call logs exactly one hash row');
+  assert.equal(rows.length, transport.calls.length + localTransport.calls.length, 'every sent call logs exactly one hash row');
   for (const row of rows) {
     assert.match(row.sha256, /^[0-9a-f]{64}$/);
     assert.ok(!('phrase' in row) && !('prompt' in row), 'the ledger must not carry content');

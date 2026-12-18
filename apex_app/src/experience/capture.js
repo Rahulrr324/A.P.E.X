@@ -302,6 +302,14 @@ export const CAPTURE_EXCLUDED_CAPABILITIES = Object.freeze({
   // thinner copy of a configuration change, and the model path itself never writes these.
   'cloud.enable': 'settings',
   'cloud.disable': 'settings',
+  // T-51 amendment (2026-12-18): the tiered router's owner switches. Each rewrites the owner-local
+  // cloud-thinking.json state exactly like the two above: a configuration change is not an
+  // experience, and the model path never writes any of them.
+  'local.enable': 'settings',
+  'local.disable': 'settings',
+  'model.disable': 'settings',
+  'privacy.enable': 'settings',
+  'privacy.disable': 'settings',
   // T-29 (2026-11-19): one cognitive run ends one operation whose real outcomes are the task
   // records it created and ran, so it is classified with the executive commands that write those.
   'cognition.run': 'executive',

@@ -1441,7 +1441,12 @@ export const SCENE_CLIENT = `'use strict';
     }
     cloudButton.setAttribute('aria-pressed', cloud.enabled ? 'true' : 'false');
     cloudButton.setAttribute('data-cloud', cloud.enabled ? 'on' : 'off');
-    cloudButton.textContent = 'CLOUD THINKING: ' + (cloud.enabled ? 'ON' : 'OFF');
+    // The switch names the tier(s) it actually has on: ON (local), ON (cloud) or ON (local+cloud).
+    var enabledTiers = cloud.tiers && typeof cloud.tiers === 'object'
+      ? [(cloud.tiers.local && cloud.tiers.local.enabled === true) ? 'local' : null,
+          (cloud.tiers.cloud && cloud.tiers.cloud.enabled === true) ? 'cloud' : null].filter(Boolean).join('+')
+      : '';
+    cloudButton.textContent = 'CLOUD THINKING: ' + (cloud.enabled ? (enabledTiers ? 'ON (' + enabledTiers + ')' : 'ON') : 'OFF');
   }
   function pollCloud() {
     fetch('/api/state', { credentials: 'same-origin' })
@@ -1455,7 +1460,9 @@ export const SCENE_CLIENT = `'use strict';
     cloudButton.addEventListener('click', function () {
       var turningOff = cloudButton.getAttribute('aria-pressed') === 'true';
       cloudButton.disabled = true;
-      postLine(turningOff ? 'cloud thinking off' : 'cloud thinking on')
+      // One click off stops EVERY model tier (the umbrella line); turning on from off enables the
+      // cloud tier — each enablement is its own owner action through the ECP either way.
+      postLine(turningOff ? 'model thinking off' : 'cloud thinking on')
         .then(function () { pollCloud(); })
         .catch(function () { renderCloud(null); })
         .then(function () { cloudButton.disabled = false; });
@@ -2441,7 +2448,15 @@ export const SCENE_CLIENT = `'use strict';
   var dispatching = false;
 
   /** Render the receipt. Only fields the server actually sent are used. */
+  // T-51 amendment: every reply shows the tier that answered it — [deterministic], [local] or
+  // [cloud] — so a tier switch is never silent. The suffix is appended after the summary, so no
+  // test or reader that matches summary text is affected.
   function receiptLine(receipt) {
+    var tier = receipt && (receipt.tier === 'local' || receipt.tier === 'cloud') ? receipt.tier : 'deterministic';
+    return receiptLineBody(receipt) + ' [' + tier + ']';
+  }
+
+  function receiptLineBody(receipt) {
     if (!receipt || typeof receipt !== 'object') return 'the router returned no receipt';
     var kind = receipt.routeKind ? String(receipt.routeKind) : 'unknown';
     var summary = receipt.summary ? String(receipt.summary) : '';
@@ -2504,6 +2519,14 @@ export const SCENE_CLIENT = `'use strict';
       // says both, separately: the receipt replaces this line when it arrives.
       reply.removeAttribute('data-status');
       reply.textContent = 'Working on it — pending, not complete: ' + value;
+      // T-51 amendment — the latency budget: the ack above is written with the key press. If the
+      // reply is still in flight after 150 ms, the owner is shown the thinking state (never a
+      // result claim). The settled reply replaces this line when it arrives.
+      window.setTimeout(function () {
+        if (reply.getAttribute('data-pending') === 'true') {
+          reply.textContent = 'Working on it — thinking… (pending, not complete)';
+        }
+      }, 150);
       postLine(value)
         .then(function (result) {
           reply.removeAttribute('data-pending');

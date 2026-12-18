@@ -528,7 +528,9 @@ test("A-REV 4: a known command renders the router's real receipt, not a paraphra
     await page.fill('#scene-input', line);
     await page.click('#scene-send');
     // The typewriter arrives over ~18ms per character; wait for the COMPLETE string so a prefix cannot pass.
-    const expected = `${api.body.summary} (${api.body.routeKind})`;
+    // The reply must carry the tier badge text the router used (T-51 amendment: the tier is shown on
+    // every reply), built from the API's own tier so the DOM-vs-API comparison stays exact.
+    const expected = `${api.body.summary} (${api.body.routeKind}) [${api.body.tier || 'deterministic'}]`;
     await expect(page.locator('#scene-reply')).toHaveText(expected, { timeout: 15000 });
     await expect(page.locator('#scene-reply')).not.toContainText('not dispatched');
     expect(await page.locator('#scene-reply').getAttribute('data-status')).toBe('200');
@@ -565,7 +567,7 @@ test("A-REV 4: an unmatched line shows the router's real answer for that line", 
     expect(receipt.routeKind, 'an unmatched line is refused instead of becoming a generic mission').toBe('unsupported');
     expect(receipt.verified).toBe(false);
     expect(receipt.summary).toMatch(/unsupported|handler|generic mission/i);
-    await expect(page.locator('#scene-reply')).toHaveText(`${receipt.summary} (${receipt.routeKind})`, { timeout: 25000 });
+    await expect(page.locator('#scene-reply')).toHaveText(`${receipt.summary} (${receipt.routeKind}) [${receipt.tier || 'deterministic'}]`, { timeout: 25000 });
   } finally {
     await close();
   }
@@ -616,7 +618,7 @@ test('A-REV 4: Enter during the typewriter completes the reply instantly', async
     const finished = await page.locator('#scene-reply').textContent();
     expect(finished.length, `partial was ${JSON.stringify(partial)}`).toBeGreaterThan(partial.length);
     const api = await apiDispatch('briefing');
-    expect(finished).toBe(`${api.body.summary} (${api.body.routeKind})`);
+    expect(finished).toBe(`${api.body.summary} (${api.body.routeKind}) [${api.body.tier || 'deterministic'}]`);
   } finally {
     await close();
   }
@@ -630,7 +632,7 @@ test('A-REV 4: under reduced motion the reply is written at once, with no animat
     await page.fill('#scene-input', 'briefing');
     await page.click('#scene-send');
     const api = await apiDispatch('briefing');
-    const expected = `${api.body.summary} (${api.body.routeKind})`;
+    const expected = `${api.body.summary} (${api.body.routeKind}) [${api.body.tier || 'deterministic'}]`;
     // No polling slack beyond the network round trip: if it animated, this catches a prefix.
     await expect(page.locator('#scene-reply')).toHaveText(expected, { timeout: 2000 });
   } finally {

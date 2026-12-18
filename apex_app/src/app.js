@@ -115,6 +115,8 @@ import { systemBootstrapActions } from './actions/system-bootstrap-actions.js';
 export function createApp({
   dataDir,
   gateway = new ModelGateway({ backend: new NoBackend() }),
+  localGateway = null,
+  modelPolicy = {},
   extraActions = [],
   contextTurns = 6,
   now,
@@ -557,11 +559,17 @@ export function createApp({
   // with origin 'model'. The brain is OFF until the owner enables it through `cloud.enable`.
   const brain = cloudBrain ?? new CloudBrain({
     dataDir,
+    // Tier 2 (cloud) and, when the owner configured one, Tier 1 (local small model). Both travel
+    // the same proposal-only pipeline; the router decides which tier sees a call.
     gateway,
+    localGateway,
     killSwitch: () => registry.controlPlane?.killSwitchStatus?.()?.active === true,
     capabilities: () => registry.list().map((d) => ({ name: d.name, title: d.description ?? d.name, permission: d.permission })),
     lookup: (name) => registry.get(name) ?? null,
     now: () => new Date(clock()),
+    ...(modelPolicy && modelPolicy.offline === true ? { offline: true } : {}),
+    ...(Array.isArray(modelPolicy?.privacyMarkers) && modelPolicy.privacyMarkers.length > 0 ? { privacyMarkers: modelPolicy.privacyMarkers } : {}),
+    ...(Array.isArray(modelPolicy?.localFirstPurposes) && modelPolicy.localFirstPurposes.length > 0 ? { localFirstPurposes: modelPolicy.localFirstPurposes } : {}),
   });
 
   for (const def of [...builtinActions(), ...safetyActions(registry.controlPlane, { onLockdown: ({ reason }) => guardedInput.kill({ reason: `ecp_lockdown:${reason}` }) }), ...knowledgeActions(knowledge), ...noteActions(notes), ...experienceActions(experience), ...learningActions(learning), ...situationActions(situation), ...predictionActions(predictions), ...historyActions({
@@ -918,9 +926,20 @@ export function createApp({
 export function createAppFromEnv(env = process.env) {
   const config = loadConfig(env);
   const gateway = createGateway(config.model);
+  // Tier 1 exists only when the owner set APEX_LOCAL_MODEL_URL. No URL means no local gateway: the
+  // router then has one model tier, exactly as before the amendment.
+  const localGateway = config.model.local && config.model.local.url
+    ? createGateway(config.model.local)
+    : null;
   const app = createApp({
     dataDir: config.dataDir,
     gateway,
+    localGateway,
+    modelPolicy: {
+      offline: config.model.offline === true,
+      privacyMarkers: config.model.privacyMarkers,
+      localFirstPurposes: config.model.localFirstPurposes,
+    },
     contextTurns: config.contextTurns,
     filesystemRoot: config.filesystem.root,
     filesystemWorkspaces: config.filesystem.workspaces,

@@ -229,6 +229,18 @@ export function loadConfig(env = process.env) {
     );
   }
 
+  // T-51 amendment — the tiered model router's configuration. Tier 1 (local) is an OpenAI-compatible
+  // endpoint on THIS machine (the owner runs the server; APEX never starts one), so its URL must be
+  // loopback: `createGateway` refuses anything else at startup. Tier 2 (cloud) keeps the settings
+  // above. `offline` and the privacy markers are routing inputs the owner controls here, and both are
+  // part of the policy the tests pin.
+  const localModelUrl = (env.APEX_LOCAL_MODEL_URL || '').trim() || null;
+  const localModelName = (env.APEX_LOCAL_MODEL_NAME || '').trim() || 'local';
+  const privacyMarkers = (env.APEX_MODEL_PRIVACY_MARKERS || '').split(',')
+    .map((m) => m.trim()).filter((m) => m.length > 0);
+  const localFirst = (env.APEX_MODEL_LOCAL_FIRST || '').split(',')
+    .map((m) => m.trim()).filter((m) => m.length > 0);
+
   return {
     dataDir,
     // Which one of the two locations this is: a run that wrote where nothing told it to
@@ -245,6 +257,22 @@ export function loadConfig(env = process.env) {
       maxTokens,
       contextTokens,
       allowRemote: env.APEX_ALLOW_REMOTE_MODEL === '1',
+      // Tier 1 (local small model): loopback only, OpenAI-compatible, no key ever attached.
+      local: {
+        url: localModelUrl,
+        name: localModelName,
+        provider: 'openai',
+        timeoutMs,
+        retries: intEnv(env, 'APEX_MODEL_RETRIES', 1, 0, 3),
+        maxTokens,
+        contextTokens,
+        allowRemote: false,
+      },
+      // Routing policy inputs: the owner states offline explicitly (a connectivity read is not
+      // claimed), and privacy markers EXTEND the defaults — nothing on the default list is removed.
+      offline: env.APEX_MODEL_OFFLINE === '1',
+      privacyMarkers,
+      localFirstPurposes: localFirst,
     },
     contextTurns: intEnv(env, 'APEX_CONTEXT_TURNS', 6, 0, 50),
     autonomyByDomain: autonomyLevelsEnv(env),

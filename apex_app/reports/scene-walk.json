@@ -1,20 +1,2106 @@
 {
   "schema": "apex.scene-walk/1",
-  "startedAt": "2026-12-05T01:18:06.621Z",
+  "startedAt": "2026-12-18T09:22:50.645Z",
   "head": "unknown",
   "runId": "local",
-  "viewports": [],
-  "gates": {},
-  "failures": [
-    "the scene walk could not run: NO BROWSER: no Chromium-family browser is installed on this host, so no real-browser check ran; tried: /home/user/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome, microsoft-edge, microsoft-edge-stable, google-chrome, google-chrome-stable, chromium, chromium-browser, /usr/bin/microsoft-edge, /usr/bin/microsoft-edge-stable, /usr/bin/google-chrome, /usr/bin/google-chrome-stable, /usr/bin/chromium, /usr/bin/chromium-browser, /snap/bin/chromium"
+  "viewports": [
+    {
+      "viewport": {
+        "name": "desktop",
+        "width": 1600,
+        "height": 900
+      },
+      "mode": "scene",
+      "coreVerdict": {
+        "diameter": 504,
+        "expected": 540,
+        "ok": true,
+        "areaRatio": 1.378,
+        "diameterRatio": null,
+        "largestOther": {
+          "label": "<aside>",
+          "width": 310,
+          "height": 594
+        },
+        "containment": {
+          "ok": true,
+          "inside": true,
+          "pointsHit": 9,
+          "pointsExpected": 9,
+          "margin": 8,
+          "failures": []
+        },
+        "cardFree": {
+          "ok": true,
+          "offenders": [],
+          "checked": 2
+        },
+        "failures": []
+      },
+      "interactiveVerdict": {
+        "ok": true,
+        "count": 4,
+        "max": 15,
+        "railCount": 0,
+        "railMax": 12,
+        "counted": [
+          {
+            "tag": "button",
+            "id": "scene-cloud",
+            "className": "badge cloud",
+            "selector": "button#scene-cloud.badge"
+          },
+          {
+            "tag": "button",
+            "id": "scene-sound",
+            "className": "badge sound",
+            "selector": "button#scene-sound.badge"
+          },
+          {
+            "tag": "input",
+            "id": "scene-input",
+            "className": "",
+            "selector": "input#scene-input"
+          },
+          {
+            "tag": "button",
+            "id": "scene-send",
+            "className": "",
+            "selector": "button#scene-send"
+          }
+        ],
+        "countedInRail": [],
+        "excluded": [
+          {
+            "tag": "a",
+            "id": null,
+            "className": "skip-link",
+            "selector": "a.skip-link",
+            "reason": "visually hidden (1px box, clipped or off-screen)"
+          },
+          {
+            "tag": "button",
+            "id": "boot-skip",
+            "className": "boot-skip",
+            "selector": "button#boot-skip.boot-skip",
+            "reason": "not painted"
+          },
+          {
+            "tag": "button",
+            "id": null,
+            "className": "scene-tab",
+            "selector": "button.scene-tab",
+            "reason": "not painted"
+          },
+          {
+            "tag": "button",
+            "id": null,
+            "className": "scene-tab",
+            "selector": "button.scene-tab",
+            "reason": "not painted"
+          },
+          {
+            "tag": "button",
+            "id": null,
+            "className": "scene-tab",
+            "selector": "button.scene-tab",
+            "reason": "not painted"
+          },
+          {
+            "tag": "button",
+            "id": null,
+            "className": "scene-tab",
+            "selector": "button.scene-tab",
+            "reason": "not painted"
+          }
+        ],
+        "failures": []
+      },
+      "headerVerdict": {
+        "ok": true,
+        "height": 48,
+        "rows": 1,
+        "max": 48,
+        "failures": []
+      },
+      "documentVerdict": {
+        "ok": true,
+        "scrollHeight": 900,
+        "innerHeight": 900,
+        "bodyOverflowY": "visible",
+        "htmlOverflowY": "visible",
+        "clippedInside": 0,
+        "failures": []
+      },
+      "scenePanels": {
+        "ok": true,
+        "panels": 11,
+        "failed": [],
+        "verdicts": [
+          {
+            "label": "module-clock-list",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-cpu",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-memory",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-disk",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-network",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-battery",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-processes",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-git",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-approvals",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-watchpoints",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "module-latch-list",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          }
+        ]
+      },
+      "sceneHorizontal": {
+        "ok": true,
+        "overflowPx": 0,
+        "failing": [],
+        "reachableInScroller": 0,
+        "widestScroller": {
+          "tag": "a",
+          "id": null,
+          "cls": "skip-link",
+          "over": 98,
+          "scrollWidth": 99,
+          "clientWidth": 1
+        },
+        "reason": "fits"
+      },
+      "sceneAnimation": {
+        "ok": true,
+        "ringLayers": 5,
+        "ticks": 72,
+        "blocks": 20,
+        "fps": 55,
+        "minFps": 40,
+        "failures": []
+      },
+      "sceneStateWord": "IDLE",
+      "coverage": {
+        "fraction": 0.6854,
+        "before": 0.6954,
+        "beforeLabel": "a6c69f1 configuration: every module box drawn, no beam layer",
+        "parts": [
+          {
+            "name": "header",
+            "area": 76800
+          },
+          {
+            "name": "core",
+            "area": 549992
+          },
+          {
+            "name": "command",
+            "area": 82050
+          },
+          {
+            "name": "module-clock",
+            "area": 20883
+          },
+          {
+            "name": "module-cpu",
+            "area": 34516
+          },
+          {
+            "name": "module-memory",
+            "area": 34516
+          },
+          {
+            "name": "module-disk",
+            "area": 18944
+          },
+          {
+            "name": "module-network",
+            "area": 35520
+          },
+          {
+            "name": "module-processes",
+            "area": 39924
+          },
+          {
+            "name": "module-approvals",
+            "area": 19947
+          },
+          {
+            "name": "module-watchpoints",
+            "area": 19947
+          },
+          {
+            "name": "module-latch",
+            "area": 26606
+          }
+        ],
+        "legacyParts": [
+          {
+            "name": "header",
+            "area": 76800
+          },
+          {
+            "name": "core",
+            "area": 549992
+          },
+          {
+            "name": "command",
+            "area": 82050
+          },
+          {
+            "name": "module-clock",
+            "area": 20883
+          },
+          {
+            "name": "module-cpu",
+            "area": 34516
+          },
+          {
+            "name": "module-memory",
+            "area": 34516
+          },
+          {
+            "name": "module-disk",
+            "area": 18944
+          },
+          {
+            "name": "module-network",
+            "area": 35520
+          },
+          {
+            "name": "module-battery",
+            "area": 6630
+          },
+          {
+            "name": "module-processes",
+            "area": 39924
+          },
+          {
+            "name": "module-git",
+            "area": 6630
+          },
+          {
+            "name": "module-approvals",
+            "area": 19947
+          },
+          {
+            "name": "module-watchpoints",
+            "area": 19947
+          },
+          {
+            "name": "module-latch",
+            "area": 26606
+          }
+        ],
+        "unrecoveredModules": 2,
+        "paintedModules": {
+          "before": 11,
+          "after": 9
+        },
+        "viewport": {
+          "w": 1600,
+          "h": 900
+        }
+      },
+      "beams": [
+        {
+          "module": "module-clock",
+          "x": 322.4,
+          "y": 79.3,
+          "box": {
+            "left": 12,
+            "top": 12,
+            "right": 322.4,
+            "bottom": 79.3
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-cpu",
+          "x": 322.4,
+          "y": 190.5,
+          "box": {
+            "left": 12,
+            "top": 79.3,
+            "right": 322.4,
+            "bottom": 190.5
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-memory",
+          "x": 322.4,
+          "y": 281.8,
+          "box": {
+            "left": 12,
+            "top": 190.5,
+            "right": 322.4,
+            "bottom": 301.7
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-disk",
+          "x": 322.4,
+          "y": 301.7,
+          "box": {
+            "left": 12,
+            "top": 301.7,
+            "right": 322.4,
+            "bottom": 362.7
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-network",
+          "x": 322.4,
+          "y": 362.7,
+          "box": {
+            "left": 12,
+            "top": 362.7,
+            "right": 322.4,
+            "bottom": 477.2
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-processes",
+          "x": 322.4,
+          "y": 477.2,
+          "box": {
+            "left": 12,
+            "top": 477.2,
+            "right": 322.4,
+            "bottom": 605.8
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-approvals",
+          "x": 1277.6,
+          "y": 76.3,
+          "box": {
+            "left": 1277.6,
+            "top": 12,
+            "right": 1588,
+            "bottom": 76.3
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-watchpoints",
+          "x": 1277.6,
+          "y": 140.5,
+          "box": {
+            "left": 1277.6,
+            "top": 76.3,
+            "right": 1588,
+            "bottom": 140.5
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-latch",
+          "x": 1277.6,
+          "y": 226.3,
+          "box": {
+            "left": 1277.6,
+            "top": 140.5,
+            "right": 1588,
+            "bottom": 226.3
+          },
+          "distanceToBoxPx": 0
+        }
+      ],
+      "moduleVisibility": [
+        {
+          "id": "module-clock",
+          "hidden": false,
+          "display": "flex",
+          "rows": 1,
+          "box": {
+            "w": 310,
+            "h": 67
+          }
+        },
+        {
+          "id": "module-cpu",
+          "hidden": false,
+          "display": "flex",
+          "rows": 3,
+          "box": {
+            "w": 310,
+            "h": 111
+          }
+        },
+        {
+          "id": "module-memory",
+          "hidden": false,
+          "display": "flex",
+          "rows": 3,
+          "box": {
+            "w": 310,
+            "h": 111
+          }
+        },
+        {
+          "id": "module-disk",
+          "hidden": false,
+          "display": "flex",
+          "rows": 2,
+          "box": {
+            "w": 310,
+            "h": 61
+          }
+        },
+        {
+          "id": "module-network",
+          "hidden": false,
+          "display": "flex",
+          "rows": 3,
+          "box": {
+            "w": 310,
+            "h": 114
+          }
+        },
+        {
+          "id": "module-battery",
+          "hidden": true,
+          "display": "none",
+          "rows": 0,
+          "box": {
+            "w": 0,
+            "h": 0
+          }
+        },
+        {
+          "id": "module-processes",
+          "hidden": false,
+          "display": "flex",
+          "rows": 5,
+          "box": {
+            "w": 310,
+            "h": 129
+          }
+        },
+        {
+          "id": "module-git",
+          "hidden": true,
+          "display": "none",
+          "rows": 0,
+          "box": {
+            "w": 0,
+            "h": 0
+          }
+        },
+        {
+          "id": "module-approvals",
+          "hidden": false,
+          "display": "flex",
+          "rows": 2,
+          "box": {
+            "w": 310,
+            "h": 64
+          }
+        },
+        {
+          "id": "module-watchpoints",
+          "hidden": false,
+          "display": "flex",
+          "rows": 2,
+          "box": {
+            "w": 310,
+            "h": 64
+          }
+        },
+        {
+          "id": "module-latch",
+          "hidden": false,
+          "display": "flex",
+          "rows": 3,
+          "box": {
+            "w": 310,
+            "h": 86
+          }
+        }
+      ],
+      "liveState": {
+        "available": true,
+        "stream": {
+          "connected": true,
+          "readyState": 1,
+          "degraded": false,
+          "seq": 6,
+          "lastFrameAt": 1797585772355,
+          "staleAfterMs": 1500
+        },
+        "modules": {
+          "clock": "mounted",
+          "cpu": "mounted",
+          "memory": "mounted",
+          "disk": "mounted",
+          "processes": "mounted",
+          "git": "collapsed",
+          "approvals": "mounted",
+          "watchpoints": "mounted",
+          "network": "mounted",
+          "battery": "collapsed",
+          "latch": "mounted"
+        },
+        "seq": 6,
+        "degraded": false,
+        "reading": {
+          "at": "2026-12-18T09:22:52.355Z",
+          "hasResources": true,
+          "cpuAvailable": true,
+          "memoryAvailable": true,
+          "hasProcesses": true,
+          "processesAvailable": true,
+          "processRows": 8,
+          "hasGit": true,
+          "gitAvailable": false,
+          "hasExecutive": true
+        }
+      },
+      "renderedStructure": {
+        "rings": 5,
+        "ticks": 72,
+        "blocks": 20,
+        "identity": "unavailable"
+      },
+      "identityStructure": {
+        "ok": true,
+        "pairsChecked": 21,
+        "minDiffering": 5,
+        "detail": "classic[rings 5, ticks 72, blocks 20, spacing 1] tactical[rings 6, ticks 60, blocks 24, spacing 0.92] overwatch[rings 4, ticks 96, blocks 16, spacing 1.08] synthesis[rings 7, ticks 84, blocks 20, spacing 0.88] quiet[rings 3, ticks 48, blocks 12, spacing 1.16] ultron[rings 8, ticks 108, blocks 32, spacing 0.94] engaged[rings 5, ticks 36, blocks 8, spacing 1.04]"
+      },
+      "sceneCoreSize": {
+        "ok": true,
+        "failures": [],
+        "bandApplies": true,
+        "bandKind": "desktop",
+        "diameter": 504,
+        "min": 360,
+        "max": 540,
+        "heightFraction": 0.56,
+        "widthFraction": 0.315,
+        "moduleAreaFraction": 0.804,
+        "headroomToCeilingPx": 36
+      },
+      "boot": {
+        "elapsedMs": 1039.6,
+        "clock": "performance.now",
+        "budgetMs": 4000,
+        "overBudget": false,
+        "attrMs": "1039.6",
+        "attrClock": "performance.now"
+      },
+      "sceneGolden": {
+        "ok": true,
+        "differences": [],
+        "tolerance": {
+          "meanChannelDelta": 2,
+          "differingPixelFraction": 0.02,
+          "rotationDegrees": 0.05,
+          "note": "antialiasing differences on rotated strokes are the expected source; both numbers are stated rather than implied"
+        },
+        "seed": 24301,
+        "clockOriginMs": 4000,
+        "kind": "geometry-snapshot",
+        "pixelComparison": "NOT MEASURED - no rasteriser in this harness",
+        "ringsCompared": 5,
+        "expectedSerialised": 743
+      },
+      "console": {
+        "errors": [],
+        "pageErrors": [],
+        "ok": true
+      }
+    },
+    {
+      "viewport": {
+        "name": "laptop",
+        "width": 1280,
+        "height": 720
+      },
+      "mode": "scene",
+      "coreVerdict": {
+        "diameter": 403,
+        "expected": 432,
+        "ok": true,
+        "areaRatio": 1.111,
+        "diameterRatio": null,
+        "largestOther": {
+          "label": "<aside>",
+          "width": 246,
+          "height": 594
+        },
+        "containment": {
+          "ok": true,
+          "inside": true,
+          "pointsHit": 9,
+          "pointsExpected": 9,
+          "margin": 8,
+          "failures": []
+        },
+        "cardFree": {
+          "ok": true,
+          "offenders": [],
+          "checked": 2
+        },
+        "failures": []
+      },
+      "interactiveVerdict": {
+        "ok": true,
+        "count": 4,
+        "max": 15,
+        "railCount": 0,
+        "railMax": 12,
+        "counted": [
+          {
+            "tag": "button",
+            "id": "scene-cloud",
+            "className": "badge cloud",
+            "selector": "button#scene-cloud.badge"
+          },
+          {
+            "tag": "button",
+            "id": "scene-sound",
+            "className": "badge sound",
+            "selector": "button#scene-sound.badge"
+          },
+          {
+            "tag": "input",
+            "id": "scene-input",
+            "className": "",
+            "selector": "input#scene-input"
+          },
+          {
+            "tag": "button",
+            "id": "scene-send",
+            "className": "",
+            "selector": "button#scene-send"
+          }
+        ],
+        "countedInRail": [],
+        "excluded": [
+          {
+            "tag": "a",
+            "id": null,
+            "className": "skip-link",
+            "selector": "a.skip-link",
+            "reason": "visually hidden (1px box, clipped or off-screen)"
+          },
+          {
+            "tag": "button",
+            "id": "boot-skip",
+            "className": "boot-skip",
+            "selector": "button#boot-skip.boot-skip",
+            "reason": "not painted"
+          },
+          {
+            "tag": "button",
+            "id": null,
+            "className": "scene-tab",
+            "selector": "button.scene-tab",
+            "reason": "not painted"
+          },
+          {
+            "tag": "button",
+            "id": null,
+            "className": "scene-tab",
+            "selector": "button.scene-tab",
+            "reason": "not painted"
+          },
+          {
+            "tag": "button",
+            "id": null,
+            "className": "scene-tab",
+            "selector": "button.scene-tab",
+            "reason": "not painted"
+          },
+          {
+            "tag": "button",
+            "id": null,
+            "className": "scene-tab",
+            "selector": "button.scene-tab",
+            "reason": "not painted"
+          }
+        ],
+        "failures": []
+      },
+      "headerVerdict": {
+        "ok": true,
+        "height": 48,
+        "rows": 1,
+        "max": 48,
+        "failures": []
+      },
+      "documentVerdict": {
+        "ok": true,
+        "scrollHeight": 720,
+        "innerHeight": 720,
+        "bodyOverflowY": "visible",
+        "htmlOverflowY": "visible",
+        "clippedInside": 0,
+        "failures": []
+      },
+      "scenePanels": {
+        "ok": true,
+        "panels": 11,
+        "failed": [],
+        "verdicts": [
+          {
+            "label": "module-clock-list",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-cpu",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-memory",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-disk",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-network",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-battery",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-processes",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-git",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-approvals",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-watchpoints",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "module-latch-list",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          }
+        ]
+      },
+      "sceneHorizontal": {
+        "ok": true,
+        "overflowPx": 0,
+        "failing": [],
+        "reachableInScroller": 0,
+        "widestScroller": {
+          "tag": "a",
+          "id": null,
+          "cls": "skip-link",
+          "over": 98,
+          "scrollWidth": 99,
+          "clientWidth": 1
+        },
+        "reason": "fits"
+      },
+      "sceneAnimation": {
+        "ok": true,
+        "ringLayers": 5,
+        "ticks": 72,
+        "blocks": 20,
+        "fps": 59,
+        "minFps": 40,
+        "failures": []
+      },
+      "sceneStateWord": "IDLE",
+      "coverage": {
+        "fraction": 0.7693,
+        "before": 0.7563,
+        "beforeLabel": "a6c69f1 configuration: every module box drawn, no beam layer",
+        "parts": [
+          {
+            "name": "header",
+            "area": 61440
+          },
+          {
+            "name": "core",
+            "area": 362071
+          },
+          {
+            "name": "command",
+            "area": 65640
+          },
+          {
+            "name": "module-clock",
+            "area": 16577
+          },
+          {
+            "name": "module-cpu",
+            "area": 27399
+          },
+          {
+            "name": "module-memory",
+            "area": 27399
+          },
+          {
+            "name": "module-disk",
+            "area": 15038
+          },
+          {
+            "name": "module-network",
+            "area": 28196
+          },
+          {
+            "name": "module-processes",
+            "area": 31692
+          },
+          {
+            "name": "module-approvals",
+            "area": 15834
+          },
+          {
+            "name": "module-watchpoints",
+            "area": 15834
+          },
+          {
+            "name": "module-latch",
+            "area": 21120
+          }
+        ],
+        "legacyParts": [
+          {
+            "name": "header",
+            "area": 61440
+          },
+          {
+            "name": "core",
+            "area": 362071
+          },
+          {
+            "name": "command",
+            "area": 65640
+          },
+          {
+            "name": "module-clock",
+            "area": 16577
+          },
+          {
+            "name": "module-cpu",
+            "area": 27399
+          },
+          {
+            "name": "module-memory",
+            "area": 27399
+          },
+          {
+            "name": "module-disk",
+            "area": 15038
+          },
+          {
+            "name": "module-network",
+            "area": 28196
+          },
+          {
+            "name": "module-battery",
+            "area": 5263
+          },
+          {
+            "name": "module-processes",
+            "area": 31692
+          },
+          {
+            "name": "module-git",
+            "area": 5263
+          },
+          {
+            "name": "module-approvals",
+            "area": 15834
+          },
+          {
+            "name": "module-watchpoints",
+            "area": 15834
+          },
+          {
+            "name": "module-latch",
+            "area": 21120
+          }
+        ],
+        "unrecoveredModules": 2,
+        "paintedModules": {
+          "before": 11,
+          "after": 9
+        },
+        "viewport": {
+          "w": 1280,
+          "h": 720
+        }
+      },
+      "beams": [
+        {
+          "module": "module-clock",
+          "x": 258.4,
+          "y": 79.3,
+          "box": {
+            "left": 12,
+            "top": 12,
+            "right": 258.4,
+            "bottom": 79.3
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-cpu",
+          "x": 258.4,
+          "y": 190.5,
+          "box": {
+            "left": 12,
+            "top": 79.3,
+            "right": 258.4,
+            "bottom": 190.5
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-memory",
+          "x": 258.4,
+          "y": 231.4,
+          "box": {
+            "left": 12,
+            "top": 190.5,
+            "right": 258.4,
+            "bottom": 301.7
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-disk",
+          "x": 258.4,
+          "y": 301.7,
+          "box": {
+            "left": 12,
+            "top": 301.7,
+            "right": 258.4,
+            "bottom": 362.7
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-network",
+          "x": 258.4,
+          "y": 362.7,
+          "box": {
+            "left": 12,
+            "top": 362.7,
+            "right": 258.4,
+            "bottom": 477.2
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-processes",
+          "x": 258.4,
+          "y": 477.2,
+          "box": {
+            "left": 12,
+            "top": 477.2,
+            "right": 258.4,
+            "bottom": 605.8
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-approvals",
+          "x": 1021.6,
+          "y": 76.3,
+          "box": {
+            "left": 1021.6,
+            "top": 12,
+            "right": 1268,
+            "bottom": 76.3
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-watchpoints",
+          "x": 1021.6,
+          "y": 140.5,
+          "box": {
+            "left": 1021.6,
+            "top": 76.3,
+            "right": 1268,
+            "bottom": 140.5
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-latch",
+          "x": 1021.6,
+          "y": 226.3,
+          "box": {
+            "left": 1021.6,
+            "top": 140.5,
+            "right": 1268,
+            "bottom": 226.3
+          },
+          "distanceToBoxPx": 0
+        }
+      ],
+      "moduleVisibility": [
+        {
+          "id": "module-clock",
+          "hidden": false,
+          "display": "flex",
+          "rows": 1,
+          "box": {
+            "w": 246,
+            "h": 67
+          }
+        },
+        {
+          "id": "module-cpu",
+          "hidden": false,
+          "display": "flex",
+          "rows": 3,
+          "box": {
+            "w": 246,
+            "h": 111
+          }
+        },
+        {
+          "id": "module-memory",
+          "hidden": false,
+          "display": "flex",
+          "rows": 3,
+          "box": {
+            "w": 246,
+            "h": 111
+          }
+        },
+        {
+          "id": "module-disk",
+          "hidden": false,
+          "display": "flex",
+          "rows": 2,
+          "box": {
+            "w": 246,
+            "h": 61
+          }
+        },
+        {
+          "id": "module-network",
+          "hidden": false,
+          "display": "flex",
+          "rows": 3,
+          "box": {
+            "w": 246,
+            "h": 114
+          }
+        },
+        {
+          "id": "module-battery",
+          "hidden": true,
+          "display": "none",
+          "rows": 0,
+          "box": {
+            "w": 0,
+            "h": 0
+          }
+        },
+        {
+          "id": "module-processes",
+          "hidden": false,
+          "display": "flex",
+          "rows": 5,
+          "box": {
+            "w": 246,
+            "h": 129
+          }
+        },
+        {
+          "id": "module-git",
+          "hidden": true,
+          "display": "none",
+          "rows": 0,
+          "box": {
+            "w": 0,
+            "h": 0
+          }
+        },
+        {
+          "id": "module-approvals",
+          "hidden": false,
+          "display": "flex",
+          "rows": 2,
+          "box": {
+            "w": 246,
+            "h": 64
+          }
+        },
+        {
+          "id": "module-watchpoints",
+          "hidden": false,
+          "display": "flex",
+          "rows": 2,
+          "box": {
+            "w": 246,
+            "h": 64
+          }
+        },
+        {
+          "id": "module-latch",
+          "hidden": false,
+          "display": "flex",
+          "rows": 3,
+          "box": {
+            "w": 246,
+            "h": 86
+          }
+        }
+      ],
+      "liveState": {
+        "available": true,
+        "stream": {
+          "connected": true,
+          "readyState": 1,
+          "degraded": false,
+          "seq": 12,
+          "lastFrameAt": 1797585773878,
+          "staleAfterMs": 1500
+        },
+        "modules": {
+          "clock": "mounted",
+          "cpu": "mounted",
+          "memory": "mounted",
+          "disk": "mounted",
+          "processes": "mounted",
+          "git": "collapsed",
+          "approvals": "mounted",
+          "watchpoints": "mounted",
+          "network": "mounted",
+          "battery": "collapsed",
+          "latch": "mounted"
+        },
+        "seq": 12,
+        "degraded": false,
+        "reading": {
+          "at": "2026-12-18T09:22:53.878Z",
+          "hasResources": true,
+          "cpuAvailable": true,
+          "memoryAvailable": true,
+          "hasProcesses": true,
+          "processesAvailable": true,
+          "processRows": 8,
+          "hasGit": true,
+          "gitAvailable": false,
+          "hasExecutive": true
+        }
+      },
+      "renderedStructure": {
+        "rings": 5,
+        "ticks": 72,
+        "blocks": 20,
+        "identity": "unavailable"
+      },
+      "identityStructure": {
+        "ok": true,
+        "pairsChecked": 21,
+        "minDiffering": 5,
+        "detail": "classic[rings 5, ticks 72, blocks 20, spacing 1] tactical[rings 6, ticks 60, blocks 24, spacing 0.92] overwatch[rings 4, ticks 96, blocks 16, spacing 1.08] synthesis[rings 7, ticks 84, blocks 20, spacing 0.88] quiet[rings 3, ticks 48, blocks 12, spacing 1.16] ultron[rings 8, ticks 108, blocks 32, spacing 0.94] engaged[rings 5, ticks 36, blocks 8, spacing 1.04]"
+      },
+      "sceneCoreSize": {
+        "ok": true,
+        "failures": [],
+        "bandApplies": true,
+        "bandKind": "desktop",
+        "diameter": 403,
+        "min": 288,
+        "max": 432,
+        "heightFraction": 0.56,
+        "widthFraction": 0.315,
+        "moduleAreaFraction": 0.798,
+        "headroomToCeilingPx": 29
+      },
+      "boot": {
+        "elapsedMs": 1173,
+        "clock": "performance.now",
+        "budgetMs": 4000,
+        "overBudget": false,
+        "attrMs": "1173",
+        "attrClock": "performance.now"
+      },
+      "sceneGolden": {
+        "ok": true,
+        "differences": [],
+        "tolerance": {
+          "meanChannelDelta": 2,
+          "differingPixelFraction": 0.02,
+          "rotationDegrees": 0.05,
+          "note": "antialiasing differences on rotated strokes are the expected source; both numbers are stated rather than implied"
+        },
+        "seed": 24301,
+        "clockOriginMs": 4000,
+        "kind": "geometry-snapshot",
+        "pixelComparison": "NOT MEASURED - no rasteriser in this harness",
+        "ringsCompared": 5,
+        "expectedSerialised": 743
+      },
+      "console": {
+        "errors": [],
+        "pageErrors": [],
+        "ok": true
+      }
+    },
+    {
+      "viewport": {
+        "name": "phone",
+        "width": 390,
+        "height": 844
+      },
+      "mode": "scene",
+      "coreVerdict": {
+        "diameter": 218,
+        "expected": 164,
+        "ok": true,
+        "areaRatio": 2.185,
+        "diameterRatio": null,
+        "largestOther": {
+          "label": "<aside>",
+          "width": 185,
+          "height": 118
+        },
+        "containment": {
+          "ok": true,
+          "inside": true,
+          "pointsHit": 9,
+          "pointsExpected": 9,
+          "margin": 8,
+          "failures": []
+        },
+        "cardFree": {
+          "ok": true,
+          "offenders": [],
+          "checked": 2
+        },
+        "failures": []
+      },
+      "interactiveVerdict": {
+        "ok": true,
+        "count": 8,
+        "max": 15,
+        "railCount": 0,
+        "railMax": 12,
+        "counted": [
+          {
+            "tag": "button",
+            "id": "scene-cloud",
+            "className": "badge cloud",
+            "selector": "button#scene-cloud.badge"
+          },
+          {
+            "tag": "button",
+            "id": "scene-sound",
+            "className": "badge sound",
+            "selector": "button#scene-sound.badge"
+          },
+          {
+            "tag": "button",
+            "id": null,
+            "className": "scene-tab",
+            "selector": "button.scene-tab"
+          },
+          {
+            "tag": "button",
+            "id": null,
+            "className": "scene-tab",
+            "selector": "button.scene-tab"
+          },
+          {
+            "tag": "button",
+            "id": null,
+            "className": "scene-tab",
+            "selector": "button.scene-tab"
+          },
+          {
+            "tag": "button",
+            "id": null,
+            "className": "scene-tab",
+            "selector": "button.scene-tab"
+          },
+          {
+            "tag": "input",
+            "id": "scene-input",
+            "className": "",
+            "selector": "input#scene-input"
+          },
+          {
+            "tag": "button",
+            "id": "scene-send",
+            "className": "",
+            "selector": "button#scene-send"
+          }
+        ],
+        "countedInRail": [],
+        "excluded": [
+          {
+            "tag": "a",
+            "id": null,
+            "className": "skip-link",
+            "selector": "a.skip-link",
+            "reason": "visually hidden (1px box, clipped or off-screen)"
+          },
+          {
+            "tag": "button",
+            "id": "boot-skip",
+            "className": "boot-skip",
+            "selector": "button#boot-skip.boot-skip",
+            "reason": "not painted"
+          }
+        ],
+        "failures": []
+      },
+      "headerVerdict": {
+        "ok": true,
+        "height": 44,
+        "rows": 1,
+        "max": 44,
+        "failures": []
+      },
+      "documentVerdict": {
+        "ok": true,
+        "scrollHeight": 844,
+        "innerHeight": 844,
+        "bodyOverflowY": "visible",
+        "htmlOverflowY": "visible",
+        "clippedInside": 0,
+        "failures": []
+      },
+      "scenePanels": {
+        "ok": true,
+        "panels": 11,
+        "failed": [],
+        "verdicts": [
+          {
+            "label": "module-clock-list",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-cpu",
+            "ok": true,
+            "reason": "scrolls to its last child",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": true,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-memory",
+            "ok": true,
+            "reason": "scrolls to its last child",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": true,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-disk",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-network",
+            "ok": true,
+            "reason": "scrolls to its last child",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": true,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-battery",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-processes",
+            "ok": true,
+            "reason": "scrolls to its last child",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": true,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-git",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-approvals",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "scene-watchpoints",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          },
+          {
+            "label": "module-latch-list",
+            "ok": true,
+            "reason": "fits",
+            "scrollable": true,
+            "clipsVertically": false,
+            "hasOverflow": false,
+            "scrollingAncestor": false
+          }
+        ]
+      },
+      "sceneHorizontal": {
+        "ok": true,
+        "overflowPx": 0,
+        "failing": [],
+        "reachableInScroller": 8,
+        "widestScroller": {
+          "tag": "aside",
+          "id": null,
+          "cls": "scene-rail left",
+          "over": 767,
+          "scrollWidth": 952,
+          "clientWidth": 185
+        },
+        "reason": "fits"
+      },
+      "sceneAnimation": {
+        "ok": true,
+        "ringLayers": 5,
+        "ticks": 72,
+        "blocks": 20,
+        "fps": 61,
+        "minFps": 40,
+        "failures": []
+      },
+      "sceneStateWord": "IDLE",
+      "coverage": {
+        "fraction": 0.5951,
+        "before": 0.5951,
+        "beforeLabel": "a6c69f1 configuration: every module box drawn, no beam layer",
+        "parts": [
+          {
+            "name": "header",
+            "area": 17160
+          },
+          {
+            "name": "core",
+            "area": 115058
+          },
+          {
+            "name": "command",
+            "area": 20000
+          },
+          {
+            "name": "module-clock",
+            "area": 17538
+          },
+          {
+            "name": "module-cpu",
+            "area": 17538
+          },
+          {
+            "name": "module-memory",
+            "area": 17538
+          },
+          {
+            "name": "module-disk",
+            "area": 17538
+          },
+          {
+            "name": "module-network",
+            "area": 17538
+          },
+          {
+            "name": "module-processes",
+            "area": 17538
+          },
+          {
+            "name": "module-approvals",
+            "area": 12507
+          },
+          {
+            "name": "module-watchpoints",
+            "area": 12507
+          },
+          {
+            "name": "module-latch",
+            "area": 12507
+          }
+        ],
+        "legacyParts": [
+          {
+            "name": "header",
+            "area": 17160
+          },
+          {
+            "name": "core",
+            "area": 115058
+          },
+          {
+            "name": "command",
+            "area": 20000
+          },
+          {
+            "name": "module-clock",
+            "area": 17538
+          },
+          {
+            "name": "module-cpu",
+            "area": 17538
+          },
+          {
+            "name": "module-memory",
+            "area": 17538
+          },
+          {
+            "name": "module-disk",
+            "area": 17538
+          },
+          {
+            "name": "module-network",
+            "area": 17538
+          },
+          {
+            "name": "module-battery",
+            "area": 17538
+          },
+          {
+            "name": "module-processes",
+            "area": 17538
+          },
+          {
+            "name": "module-git",
+            "area": 12507
+          },
+          {
+            "name": "module-approvals",
+            "area": 12507
+          },
+          {
+            "name": "module-watchpoints",
+            "area": 12507
+          },
+          {
+            "name": "module-latch",
+            "area": 12507
+          }
+        ],
+        "unrecoveredModules": 2,
+        "paintedModules": {
+          "before": 11,
+          "after": 9
+        },
+        "viewport": {
+          "w": 390,
+          "h": 844
+        }
+      },
+      "beams": [
+        {
+          "module": "module-clock",
+          "x": 85.8,
+          "y": 449.8,
+          "box": {
+            "left": 6.4,
+            "top": 449.8,
+            "right": 158.4,
+            "bottom": 565.2
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-cpu",
+          "x": 304.2,
+          "y": 449.8,
+          "box": {
+            "left": 166.4,
+            "top": 449.8,
+            "right": 318.5,
+            "bottom": 565.2
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-memory",
+          "x": 326.5,
+          "y": 449.8,
+          "box": {
+            "left": 326.5,
+            "top": 449.8,
+            "right": 478.5,
+            "bottom": 565.2
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-disk",
+          "x": 486.5,
+          "y": 449.8,
+          "box": {
+            "left": 486.5,
+            "top": 449.8,
+            "right": 638.5,
+            "bottom": 565.2
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-network",
+          "x": 646.5,
+          "y": 449.8,
+          "box": {
+            "left": 646.5,
+            "top": 449.8,
+            "right": 798.5,
+            "bottom": 565.2
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-processes",
+          "x": 806.5,
+          "y": 449.8,
+          "box": {
+            "left": 806.5,
+            "top": 449.8,
+            "right": 958.6,
+            "bottom": 565.2
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-approvals",
+          "x": 304.2,
+          "y": 449.8,
+          "box": {
+            "left": 198.2,
+            "top": 449.8,
+            "right": 350.2,
+            "bottom": 532.1
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-watchpoints",
+          "x": 358.2,
+          "y": 449.8,
+          "box": {
+            "left": 358.2,
+            "top": 449.8,
+            "right": 510.3,
+            "bottom": 532.1
+          },
+          "distanceToBoxPx": 0
+        },
+        {
+          "module": "module-latch",
+          "x": 518.3,
+          "y": 449.8,
+          "box": {
+            "left": 518.3,
+            "top": 449.8,
+            "right": 670.3,
+            "bottom": 532.1
+          },
+          "distanceToBoxPx": 0
+        }
+      ],
+      "moduleVisibility": [
+        {
+          "id": "module-clock",
+          "hidden": false,
+          "display": "flex",
+          "rows": 1,
+          "box": {
+            "w": 152,
+            "h": 115
+          }
+        },
+        {
+          "id": "module-cpu",
+          "hidden": false,
+          "display": "flex",
+          "rows": 3,
+          "box": {
+            "w": 152,
+            "h": 115
+          }
+        },
+        {
+          "id": "module-memory",
+          "hidden": false,
+          "display": "flex",
+          "rows": 3,
+          "box": {
+            "w": 152,
+            "h": 115
+          }
+        },
+        {
+          "id": "module-disk",
+          "hidden": false,
+          "display": "flex",
+          "rows": 2,
+          "box": {
+            "w": 152,
+            "h": 115
+          }
+        },
+        {
+          "id": "module-network",
+          "hidden": false,
+          "display": "flex",
+          "rows": 3,
+          "box": {
+            "w": 152,
+            "h": 115
+          }
+        },
+        {
+          "id": "module-battery",
+          "hidden": true,
+          "display": "none",
+          "rows": 0,
+          "box": {
+            "w": 0,
+            "h": 0
+          }
+        },
+        {
+          "id": "module-processes",
+          "hidden": false,
+          "display": "flex",
+          "rows": 5,
+          "box": {
+            "w": 152,
+            "h": 115
+          }
+        },
+        {
+          "id": "module-git",
+          "hidden": true,
+          "display": "none",
+          "rows": 0,
+          "box": {
+            "w": 0,
+            "h": 0
+          }
+        },
+        {
+          "id": "module-approvals",
+          "hidden": false,
+          "display": "flex",
+          "rows": 2,
+          "box": {
+            "w": 152,
+            "h": 82
+          }
+        },
+        {
+          "id": "module-watchpoints",
+          "hidden": false,
+          "display": "flex",
+          "rows": 2,
+          "box": {
+            "w": 152,
+            "h": 82
+          }
+        },
+        {
+          "id": "module-latch",
+          "hidden": false,
+          "display": "flex",
+          "rows": 3,
+          "box": {
+            "w": 152,
+            "h": 82
+          }
+        }
+      ],
+      "liveState": {
+        "available": true,
+        "stream": {
+          "connected": true,
+          "readyState": 1,
+          "degraded": false,
+          "seq": 17,
+          "lastFrameAt": 1797585775252,
+          "staleAfterMs": 1500
+        },
+        "modules": {
+          "clock": "mounted",
+          "cpu": "mounted",
+          "memory": "mounted",
+          "disk": "mounted",
+          "processes": "mounted",
+          "git": "collapsed",
+          "approvals": "mounted",
+          "watchpoints": "mounted",
+          "network": "mounted",
+          "battery": "collapsed",
+          "latch": "mounted"
+        },
+        "seq": 17,
+        "degraded": false,
+        "reading": {
+          "at": "2026-12-18T09:22:55.252Z",
+          "hasResources": true,
+          "cpuAvailable": true,
+          "memoryAvailable": true,
+          "hasProcesses": true,
+          "processesAvailable": true,
+          "processRows": 8,
+          "hasGit": true,
+          "gitAvailable": false,
+          "hasExecutive": true
+        }
+      },
+      "renderedStructure": {
+        "rings": 5,
+        "ticks": 72,
+        "blocks": 20,
+        "identity": "unavailable"
+      },
+      "identityStructure": {
+        "ok": true,
+        "pairsChecked": 21,
+        "minDiffering": 5,
+        "detail": "classic[rings 5, ticks 72, blocks 20, spacing 1] tactical[rings 6, ticks 60, blocks 24, spacing 0.92] overwatch[rings 4, ticks 96, blocks 16, spacing 1.08] synthesis[rings 7, ticks 84, blocks 20, spacing 0.88] quiet[rings 3, ticks 48, blocks 12, spacing 1.16] ultron[rings 8, ticks 108, blocks 32, spacing 0.94] engaged[rings 5, ticks 36, blocks 8, spacing 1.04]"
+      },
+      "sceneCoreSize": {
+        "ok": true,
+        "failures": [],
+        "bandApplies": true,
+        "bandKind": "phone",
+        "diameter": 218,
+        "min": 180,
+        "max": 260,
+        "heightFraction": 0.259,
+        "widthFraction": 0.56,
+        "moduleAreaFraction": 0.837,
+        "headroomToCeilingPx": 42
+      },
+      "boot": {
+        "elapsedMs": 1066.3,
+        "clock": "performance.now",
+        "budgetMs": 4000,
+        "overBudget": false,
+        "attrMs": "1066.3",
+        "attrClock": "performance.now"
+      },
+      "sceneGolden": {
+        "ok": true,
+        "differences": [],
+        "tolerance": {
+          "meanChannelDelta": 2,
+          "differingPixelFraction": 0.02,
+          "rotationDegrees": 0.05,
+          "note": "antialiasing differences on rotated strokes are the expected source; both numbers are stated rather than implied"
+        },
+        "seed": 24301,
+        "clockOriginMs": 4000,
+        "kind": "geometry-snapshot",
+        "pixelComparison": "NOT MEASURED - no rasteriser in this harness",
+        "ringsCompared": 5,
+        "expectedSerialised": 743
+      },
+      "console": {
+        "errors": [],
+        "pageErrors": [],
+        "ok": true
+      }
+    }
   ],
+  "gates": {},
+  "failures": [],
   "measurementsError": null,
-  "walkError": "NO BROWSER: no Chromium-family browser is installed on this host, so no real-browser check ran; tried: /home/user/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome, microsoft-edge, microsoft-edge-stable, google-chrome, google-chrome-stable, chromium, chromium-browser, /usr/bin/microsoft-edge, /usr/bin/microsoft-edge-stable, /usr/bin/google-chrome, /usr/bin/google-chrome-stable, /usr/bin/chromium, /usr/bin/chromium-browser, /snap/bin/chromium",
+  "measurementsBytes": 12506,
+  "measurementsFirstLine": "# STAGE A (scene) — MEASUREMENTS (generated from the run, never hand-typed)",
+  "measurementsHead": "unknown",
+  "measurementsRunId": "local",
   "measurementsChecks": [
     {
       "name": "the walk ran",
-      "ok": false,
-      "detail": "NO BROWSER: no Chromium-family browser is installed on this host, so no real-browser check ran; tried: /home/user/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome, microsoft-edge, microsoft-edge-stable, google-chrome, google-chrome-stable, chromium, chromium-browser, /usr/bin/microsoft-edge, /usr/bin/microsoft-edge-stable, /usr/bin/google-chrome, /usr/bin/google-chrome-stable, /usr/bin/chromium, /usr/bin/chromium-browser, /snap/bin/chromium"
+      "ok": true,
+      "detail": "no error"
     },
     {
       "name": "no write error",
@@ -23,28 +2109,28 @@
     },
     {
       "name": "the file has content",
-      "ok": false,
-      "detail": "0 bytes"
+      "ok": true,
+      "detail": "12506 bytes"
     },
     {
       "name": "the file begins with the scene header",
-      "ok": false,
-      "detail": "(missing)"
+      "ok": true,
+      "detail": "# STAGE A (scene) — MEASUREMENTS (generated from the run, never hand-typed)"
     },
     {
       "name": "the header names the head",
-      "ok": false,
-      "detail": "(missing)"
+      "ok": true,
+      "detail": "unknown"
     },
     {
       "name": "the header names the run",
-      "ok": false,
-      "detail": "(missing)"
+      "ok": true,
+      "detail": "local"
     },
     {
       "name": "every scene gate row is present",
       "ok": true,
-      "detail": "all 14 present"
+      "detail": "all 21 present"
     },
     {
       "name": "no scene gate reads \"not measured\"",

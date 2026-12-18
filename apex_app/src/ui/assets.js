@@ -4543,12 +4543,21 @@ function renderDispatchReceipt(receipt) {
   if (!receipt) { els.dispatchReceipt.hidden = true; return; }
   const rows = [
     ['Route', String(receipt.routeKind || 'unknown')],
+    // T-51 amendment: WHICH TIER answered — 'deterministic', 'local' or 'cloud'. Shown on every
+    // receipt so a tier switch is never silent.
+    ['Tier', String(receipt.tier || 'deterministic')],
     ['Capability', receipt.actionInvoked ? String(receipt.actionInvoked) : (receipt.route ? String(receipt.route) : 'none')],
     ['Target view', receipt.targetView ? String(receipt.targetView) : 'none'],
     ['ECP decision', String(receipt.ecpDecision || 'not_applicable')],
     ['Verified', receipt.verified === true ? 'yes' : 'no'],
     ['Result', String(receipt.summary || '')],
   ];
+  // The tier trail when the chain fell through: which tiers were tried and what happened. A tier
+  // switch is shown, never silent.
+  const trail = Array.isArray(receipt.tierTrail) ? receipt.tierTrail : [];
+  if (trail.length > 0) {
+    rows.push(['Tried', trail.map((t) => String(t.tier) + ': ' + String(t.outcome)).join(' -> ')]);
+  }
   if (receipt.detail) rows.push(['Detail', String(receipt.detail)]);
   for (const [term, value] of rows) {
     els.dispatchReceipt.append(el('dt', null, term), el('dd', null, value));
@@ -4556,6 +4565,8 @@ function renderDispatchReceipt(receipt) {
   els.dispatchReceipt.hidden = false;
   els.dispatchReceipt.dataset.verified = receipt.verified === true ? 'yes' : 'no';
   els.dispatchReceipt.dataset.route = String(receipt.routeKind || 'unknown');
+  els.dispatchReceipt.dataset.tier = String(receipt.tier || 'deterministic');
+  els.dispatchReceipt.dataset.thinking = 'no';
 
   // STAGE D CLOSURE: A CLARIFICATION MUST BE ANSWERABLE IN THE UI.
   //
@@ -9294,7 +9305,13 @@ function syncHeaderStrip() {
       els.cloudCompact.dataset.cloud = 'unknown';
       els.cloudCompact.setAttribute('aria-pressed', 'false');
     } else {
-      els.cloudCompact.textContent = cloud.enabled ? 'ON' : 'OFF';
+      // The tier(s) enabled are shown in the switch itself: ON (local), ON (cloud) or
+      // ON (local+cloud). OFF stays OFF. The label always names what is actually enabled.
+      const enabledTiers = cloud.tiers && typeof cloud.tiers === 'object'
+        ? [cloud.tiers.local && cloud.tiers.local.enabled === true ? 'local' : null,
+            cloud.tiers.cloud && cloud.tiers.cloud.enabled === true ? 'cloud' : null].filter(Boolean).join('+')
+        : '';
+      els.cloudCompact.textContent = cloud.enabled ? (enabledTiers ? 'ON (' + enabledTiers + ')' : 'ON') : 'OFF';
       els.cloudCompact.dataset.cloud = cloud.enabled ? 'on' : 'off';
       els.cloudCompact.setAttribute('aria-pressed', cloud.enabled ? 'true' : 'false');
     }
@@ -9824,14 +9841,16 @@ function dismissCommandDispatch() {
 if (els.commandTrigger) els.commandTrigger.addEventListener('click', () => { focusCommandDispatch(); });
 
 // T-51: one-click CLOUD THINKING off (and on) on the workstation HUD. The button dispatches the same
-// deterministic owner command the command bar takes - "cloud thinking off" - which the ECP authorizes
-// as cloud.disable; nothing about the switch bypasses the control plane.
+// deterministic owner commands the command bar takes, which the ECP authorizes; nothing about the
+// switch bypasses the control plane. OFF is the umbrella line ("model thinking off" stops EVERY model
+// tier in one click); turning on from off enables the cloud tier, and the local tier has its own
+// owner line ("local thinking on") because enabling each tier is a separate owner action.
 if (els.cloudCompact) {
   els.cloudCompact.addEventListener('click', async () => {
     const turningOff = els.cloudCompact.getAttribute('aria-pressed') === 'true';
     els.cloudCompact.disabled = true;
     try {
-      await dispatchCommand(turningOff ? 'cloud thinking off' : 'cloud thinking on');
+      await dispatchCommand(turningOff ? 'model thinking off' : 'cloud thinking on');
       const fresh = await readApi('/api/state');
       if (fresh.ok === true && fresh.value && typeof fresh.value === 'object') state.last = fresh.value;
     } catch {
@@ -10510,6 +10529,13 @@ if (els.form) {
     showBanner('');
     els.send.disabled = true;
     if (els.activity) els.activity.textContent = 'dispatching…';
+    // T-51 amendment — the latency budget: the ack above lands with the key press; if the reply is
+    // still in flight after 150 ms the owner is shown the thinking state. Never a result claim.
+    const thinkingTimer = setTimeout(() => {
+      if (els.activity && els.activity.textContent === 'dispatching…') {
+        els.activity.textContent = 'thinking… (pending, not complete)';
+      }
+    }, 150);
     try {
       const receipt = await dispatchCommand(text.trim());
       els.text.value = '';
@@ -10522,6 +10548,7 @@ if (els.form) {
     } catch (error) {
       showBanner(error.message);
     } finally {
+      clearTimeout(thinkingTimer);
       state.thinking = false;
       els.send.disabled = false;
       if (els.activity) els.activity.textContent = '';

@@ -769,7 +769,12 @@ export const DESK_CLIENT = `'use strict';
     }
     pill.setAttribute('data-cloud', cloud.enabled ? 'on' : 'off');
     pill.setAttribute('aria-pressed', cloud.enabled ? 'true' : 'false');
-    pill.textContent = 'CLOUD THINKING: ' + (cloud.enabled ? 'ON' : 'OFF');
+    // The switch names the tier(s) it actually has on: ON (local), ON (cloud) or ON (local+cloud).
+    var enabledTiers = cloud.tiers && typeof cloud.tiers === 'object'
+      ? [(cloud.tiers.local && cloud.tiers.local.enabled === true) ? 'local' : null,
+          (cloud.tiers.cloud && cloud.tiers.cloud.enabled === true) ? 'cloud' : null].filter(Boolean).join('+')
+      : '';
+    pill.textContent = 'CLOUD THINKING: ' + (cloud.enabled ? (enabledTiers ? 'ON (' + enabledTiers + ')' : 'ON') : 'OFF');
   }
   function refreshCloud() {
     return api('GET', '/api/state').then(function (result) {
@@ -972,7 +977,10 @@ export const DESK_CLIENT = `'use strict';
         if (result.changes.length > samples.length) samples.push('+' + (result.changes.length - samples.length) + ' more');
         displaySummary += ' — ' + samples.join(' · ');
       }
-      addTurn('apex', displaySummary, tag, options);
+      // T-51 amendment: every reply shows the tier that answered it — [deterministic], [local] or
+      // [cloud] — so a tier switch is never silent.
+      var replyTier = (receipt.tier === 'local' || receipt.tier === 'cloud') ? receipt.tier : 'deterministic';
+      addTurn('apex', displaySummary + ' [' + replyTier + ']', tag, options);
 
       // A numbered clarification stays answerable: the options are posted back as the owner's next line.
       pendingAnswer = receipt.routeKind === 'clarify' && options && options.length ? options : null;
@@ -999,6 +1007,14 @@ export const DESK_CLIENT = `'use strict';
     line.textContent = 'Sent — ' + (text.length > 60 ? text.slice(0, 57) + '…' : text)
       + ' · waiting for the engine · not yet verified';
     line.setAttribute('data-pending', 'true');
+    // T-51 amendment — the latency budget: the ack above lands with the key press; if the reply is
+    // still in flight after 150 ms the owner is shown the thinking state. Never a result claim.
+    window.setTimeout(function () {
+      if (line.getAttribute('data-pending') === 'true' && line.getAttribute('data-thinking') !== 'yes') {
+        line.setAttribute('data-thinking', 'yes');
+        line.textContent = line.textContent + ' · thinking…';
+      }
+    }, 150);
     // Make sure the owner can see it: if the dock is closed, open it. Acknowledging into a hidden panel
     // would satisfy the letter of the requirement and none of its purpose.
     if (desk.getAttribute('data-dock') !== 'open') setDock(true);
@@ -1011,6 +1027,7 @@ export const DESK_CLIENT = `'use strict';
     if (!line) return;
     if (kind === 'clear') {
       line.setAttribute('data-pending', 'false');
+      line.removeAttribute('data-thinking');
       line.textContent = '';
       return;
     }
@@ -1428,7 +1445,9 @@ export const DESK_CLIENT = `'use strict';
       cloudPill.addEventListener('click', function () {
         var turningOff = cloudPill.getAttribute('aria-pressed') === 'true';
         cloudPill.disabled = true;
-        submitLine(turningOff ? 'cloud thinking off' : 'cloud thinking on')
+        // One click off stops EVERY model tier (the umbrella line); turning on from off enables the
+        // cloud tier — each enablement is its own owner action through the ECP either way.
+        submitLine(turningOff ? 'model thinking off' : 'cloud thinking on')
           .then(function () { return refreshCloud(); })
           .then(function () { cloudPill.disabled = false; });
       });

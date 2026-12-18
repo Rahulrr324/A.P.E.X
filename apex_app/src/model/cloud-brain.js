@@ -27,6 +27,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { redactSecrets } from '../security/secrets.js';
+import { classifyPrivacy, stripPrivacyPrefix, DEFAULT_PRIVACY_MARKERS } from './privacy.js';
 
 /** The context-firewall packet. Its schema tag is the audit contract for "what was sent". */
 export const CLOUD_PACKET_SCHEMA = 'apex.cloud.packet/1';
@@ -274,10 +275,22 @@ const DEFAULT_CAPS = {
 
 const DEFAULT_BREAKER = { threshold: 3, cooldownMs: 60_000 };
 
+// T-51 amendment — the tiered router's fixed copy. The policy words are shown to the owner in
+// describe() so the routing they are told about is the routing the tests pin.
+const OFF_TEXT = 'CLOUD THINKING is off. Nothing was sent to a model.';
+const LOCKDOWN_TEXT = 'APEX is in Lockdown: no model calls are made. Nothing was run.';
+const BREAKER_TEXT = 'The model link is paused after repeated failures. Nothing was run.';
+const OFFLINE_TEXT = 'The machine is offline and no local model is answering. Nothing was run.';
+const NOT_CONFIGURED_TEXT = 'The model tiers are on but not configured yet. Nothing was run.';
+export const DEFAULT_LOCAL_FIRST_PURPOSES = ['classify', 'rewrite'];
+export const ROUTING_POLICY_TEXT = 'private or offline -> local, then deterministic; otherwise cloud, then local, then deterministic';
+
+
 export class CloudBrain {
   constructor({
     dataDir = null,
     gateway,
+    localGateway = null,
     killSwitch = () => false,
     capabilities = () => [],
     lookup = () => null,
@@ -289,10 +302,19 @@ export class CloudBrain {
     env = process.env,
     platform = process.platform,
     readCredential = readWindowsCredential,
+    offline = false,
+    offlineCooldownMs = 60_000,
+    privacyMarkers = DEFAULT_PRIVACY_MARKERS,
+    localFirstPurposes = DEFAULT_LOCAL_FIRST_PURPOSES,
   } = {}) {
     if (!gateway || typeof gateway.complete !== 'function') throw new TypeError('CloudBrain requires a gateway with complete()');
     this.dataDir = dataDir;
+    // Two providers, one pipeline. `gateway` is the Tier 2 (cloud) provider and `localGateway` is the
+    // Tier 1 (local) one; both are ordinary ModelGateway instances, and every call through either is
+    // the same proposal-only request pipeline below. Tier 0 (deterministic) is what runs when neither
+    // model tier answers — it needs no gateway and is untouched by this module.
     this.gateway = gateway;
+    this.localGateway = localGateway;
     this.killSwitch = typeof killSwitch === 'function' ? killSwitch : () => false;
     this.capabilities = typeof capabilities === 'function' ? capabilities : () => [];
     this.lookup = typeof lookup === 'function' ? lookup : () => null;
@@ -306,15 +328,35 @@ export class CloudBrain {
     this.platform = platform;
     this.readCredential = readCredential;
     this.turns = [];
-    this.breakerState = { failures: 0, openUntil: 0 };
-    this.enabledFlag = this.#loadEnabled();
+    this.offlineConfigured = offline === true;
+    this.offlineUntil = 0;
+    this.offlineCooldownMs = Number.isFinite(offlineCooldownMs) ? offlineCooldownMs : 60_000;
+    // Owner markers EXTEND the defaults; nothing on the default list can be removed by config.
+    const extraMarkers = Array.isArray(privacyMarkers) ? privacyMarkers.map((m) => String(m)) : [];
+    this.privacyMarkers = [...new Set([...DEFAULT_PRIVACY_MARKERS, ...extraMarkers])];
+    this.localFirstPurposes = [...new Set([...(Array.isArray(localFirstPurposes) ? localFirstPurposes.map((m) => String(m)) : []), ...DEFAULT_LOCAL_FIRST_PURPOSES])];
+    this.tiers = {
+      cloud: { enabled: false, breaker: { failures: 0, openUntil: 0 } },
+      local: { enabled: false, breaker: { failures: 0, openUntil: 0 } },
+    };
+    this.latency = {
+      cloud: { samples: 0, sumTtft: 0, sumTotal: 0, lastTtftMs: null, lastTotalMs: null },
+      local: { samples: 0, sumTtft: 0, sumTotal: 0, lastTtftMs: null, lastTotalMs: null },
+    };
+    this.privacyMode = 'off';
+    const state = this.#loadState();
+    if (state) {
+      this.tiers.cloud.enabled = state.cloud?.enabled === true || state.enabled === true;
+      this.tiers.local.enabled = state.local?.enabled === true;
+      this.privacyMode = state.privacyMode === 'on' ? 'on' : 'off';
+    }
     this.budget = this.#loadBudget();
     this.keyCache = undefined;
   }
 
   // ---- persistence (the data dir is owner-local state; nothing here is a log of content) ----
 
-  #enabledPath() { return this.dataDir ? `${this.dataDir}/cloud-thinking.json` : null; }
+  #statePath() { return this.dataDir ? `${this.dataDir}/cloud-thinking.json` : null; }
   #budgetPath() { return this.dataDir ? `${this.dataDir}/cloud-budget.json` : null; }
   #ledgerPath() { return this.dataDir ? `${this.dataDir}/cloud-call-hash.jsonl` : null; }
 
@@ -337,9 +379,19 @@ export class CloudBrain {
     }
   }
 
-  #loadEnabled() {
-    const state = this.#readJson(this.#enabledPath());
-    return state?.enabled === true;
+  #loadState() {
+    return this.#readJson(this.#statePath());
+  }
+
+  #saveState(by) {
+    this.#writeJson(this.#statePath(), {
+      schema: 'apex.cloud.thinking-state/2',
+      cloud: { enabled: this.tiers.cloud.enabled },
+      local: { enabled: this.tiers.local.enabled },
+      privacyMode: this.privacyMode,
+      updatedBy: String(by).slice(0, 40),
+      updatedAt: this.now().toISOString(),
+    });
   }
 
   #loadBudget() {
@@ -362,34 +414,68 @@ export class CloudBrain {
     }
   }
 
-  // ---- owner switch (the ECP action sets this; the HUD only reads it) ----
+  // ---- owner switches (ECP actions set these; the HUD only reads them) ----
 
-  enabled() { return this.enabledFlag === true; }
+  /** Umbrella reading: model thinking is active when ANY tier is enabled. */
+  enabled() {
+    return this.tiers.cloud.enabled === true || this.tiers.local.enabled === true;
+  }
 
+  /** Per-tier owner switch. Each tier is a separate owner action through the ECP. */
+  setTierEnabled(tier, enabled, by = 'owner') {
+    const name = tier === 'local' ? 'local' : 'cloud';
+    this.tiers[name].enabled = enabled === true;
+    this.#saveState(by);
+    return { tier: name, tierEnabled: this.tiers[name].enabled, enabled: this.enabled() };
+  }
+
+  /** Back-compat: the original single switch maps to the cloud tier. */
   setEnabled(enabled, by = 'owner') {
-    this.enabledFlag = enabled === true;
-    this.#writeJson(this.#enabledPath(), {
-      schema: 'apex.cloud.thinking-state/1',
-      enabled: this.enabledFlag,
-      updatedBy: String(by).slice(0, 40),
-      updatedAt: this.now().toISOString(),
+    return { enabled: this.enabled(), ...this.setTierEnabled('cloud', enabled, by) };
+  }
+
+  /** PRIVACY MODE (persisted, off by default): while on, every line stays on the local tier. */
+  setPrivacyMode(mode, by = 'owner') {
+    this.privacyMode = mode === 'on' ? 'on' : 'off';
+    this.#saveState(by);
+    return { privacyMode: this.privacyMode };
+  }
+
+  /** What counts as private for one line — the tag and its machine-readable reasons. */
+  privacyTagsFor(text) {
+    return classifyPrivacy(text, {
+      mode: this.privacyMode,
+      markers: this.privacyMarkers,
+      isSecretShaped: (t) => redactSecrets(t) !== t,
     });
-    return { enabled: this.enabledFlag };
   }
 
   // ---- session memory (bounded, redacted; used only inside the packet) ----
 
   remember(role, text) {
-    this.turns.push({ role: role === 'apex' ? 'apex' : 'owner', text: scrubForPacket(text, { allowPaths: true, maxLength: MAX_TURN_CHARS }) });
+    const raw = String(text ?? '');
+    const { private: isPrivate } = this.privacyTagsFor(raw);
+    this.turns.push({
+      role: role === 'apex' ? 'apex' : 'owner',
+      text: scrubForPacket(raw, { allowPaths: true, maxLength: MAX_TURN_CHARS }),
+      // A private turn is kept out of every cloud-bound packet (see preview()); otherwise a later
+      // public call would carry it along in the recent-turn summary. That is the invariant.
+      private: isPrivate,
+    });
     while (this.turns.length > this.sessionTurns) this.turns.shift();
   }
 
   // ---- the firewall preview: exactly what would be sent, sent nowhere ----
 
-  preview(phrase, { allowPaths = false, purpose = 'intent' } = {}) {
+  /**
+   * `tier` selects which tier's packet to preview: the cloud tier's packet NEVER contains private
+   * turns. Default 'cloud' — the strictest, i.e. what may leave the machine.
+   */
+  preview(phrase, { allowPaths = false, purpose = 'intent', tier = 'cloud' } = {}) {
+    const turns = tier === 'local' ? this.turns : this.turns.filter((t) => t.private !== true);
     return buildCloudPacket({
       phrase,
-      turns: this.turns,
+      turns,
       capabilities: this.capabilities(),
       allowPaths,
       purpose,
@@ -397,6 +483,22 @@ export class CloudBrain {
   }
 
   // ---- status (never contains key material) ----
+
+  #latencyReading(tier) {
+    const gw = tier === 'cloud' ? this.gateway : this.localGateway;
+    const source = gw?.transportSource === 'real-run' ? 'real-run' : 'simulated';
+    const l = this.latency[tier];
+    return {
+      samples: l.samples,
+      lastTtftMs: l.lastTtftMs,
+      lastTotalMs: l.lastTotalMs,
+      avgTtftMs: l.samples > 0 ? Math.round(l.sumTtft / l.samples) : null,
+      avgTotalMs: l.samples > 0 ? Math.round(l.sumTotal / l.samples) : null,
+      // Simulated numbers come from a mock transport and say so; real numbers exist only after a
+      // real run over the real network stack.
+      source,
+    };
+  }
 
   describe() {
     this.#rollBudgetIfNeeded();
@@ -413,7 +515,7 @@ export class CloudBrain {
       configured: this.gateway.isConfigured?.() === true,
       keySource,
       lockdown: this.killSwitch() === true,
-      breakerOpen: this.now().getTime() < this.breakerState.openUntil,
+      breakerOpen: this.#breakerOpen('cloud'),
       budget: {
         day: this.budget.day,
         calls: this.budget.calls,
@@ -427,6 +529,35 @@ export class CloudBrain {
         },
       },
       sessionTurns: this.turns.length,
+      // T-51 amendment — the tiered router's own reading. Per-tier enablement, per-tier breaker and
+      // per-tier latency (time to first response byte and total time), plus the inputs the routing
+      // policy reads: connectivity, the privacy policy, and the policy text itself.
+      tiers: {
+        cloud: {
+          enabled: this.tiers.cloud.enabled,
+          configured: this.gateway.isConfigured?.() === true,
+          keySource,
+          breakerOpen: this.#breakerOpen('cloud'),
+          latency: this.#latencyReading('cloud'),
+        },
+        local: {
+          enabled: this.tiers.local.enabled,
+          configured: this.localGateway ? this.localGateway.isConfigured?.() === true : false,
+          breakerOpen: this.#breakerOpen('local'),
+          latency: this.#latencyReading('local'),
+        },
+      },
+      online: !this.#offlineNow(),
+      offlineReason: this.offlineConfigured ? 'configured' : (this.#offlineNow() ? 'recent-unreachable' : null),
+      privacy: {
+        mode: this.privacyMode,
+        prefix: 'private:',
+        markers: this.privacyMarkers.map((m) => String(m)).slice(0, 40),
+      },
+      routing: {
+        policy: ROUTING_POLICY_TEXT,
+        localFirstPurposes: this.localFirstPurposes.map((m) => String(m)).slice(0, 12),
+      },
     };
   }
 
@@ -438,20 +569,26 @@ export class CloudBrain {
 
   // ---- the safety rails ----
 
-  #breakerOpen() {
-    return this.now().getTime() < this.breakerState.openUntil;
+  #breakerOpen(tier) {
+    return this.now().getTime() < this.tiers[tier].breaker.openUntil;
   }
 
-  #noteFailure() {
-    this.breakerState.failures += 1;
-    if (this.breakerState.failures >= this.breakerThreshold) {
-      this.breakerState.openUntil = this.now().getTime() + this.breakerCooldownMs;
+  #noteFailure(tier) {
+    const b = this.tiers[tier].breaker;
+    b.failures += 1;
+    if (b.failures >= this.breakerThreshold) {
+      b.openUntil = this.now().getTime() + this.breakerCooldownMs;
     }
   }
 
-  #noteSuccess() {
-    this.breakerState.failures = 0;
-    this.breakerState.openUntil = 0;
+  #noteSuccess(tier) {
+    const b = this.tiers[tier].breaker;
+    b.failures = 0;
+    b.openUntil = 0;
+  }
+
+  #offlineNow() {
+    return this.offlineConfigured === true || this.now().getTime() < this.offlineUntil;
   }
 
   #budgetExhausted() {
@@ -475,7 +612,7 @@ export class CloudBrain {
     this.#writeJson(this.#budgetPath(), this.budget);
   }
 
-  #logCall(hash, bytes, purpose, outcome) {
+  #logCall(hash, bytes, purpose, outcome, tier) {
     if (!this.dataDir) return;
     try {
       fs.appendFileSync(this.#ledgerPath(), `${JSON.stringify({
@@ -485,83 +622,188 @@ export class CloudBrain {
         bytes,
         purpose,
         outcome,
+        tier,
       })}\n`, 'utf8');
     } catch {
       // The hash ledger is best-effort on disk; the call itself is already gated by the caps.
     }
   }
 
-  // ---- the single request pipeline every model call goes through ----
+  #recordLatency(tier, ttftMs, totalMs) {
+    const l = this.latency[tier];
+    l.samples += 1;
+    if (Number.isFinite(ttftMs)) { l.sumTtft += ttftMs; l.lastTtftMs = ttftMs; }
+    if (Number.isFinite(totalMs)) { l.sumTotal += totalMs; l.lastTotalMs = totalMs; }
+  }
 
-  async #call({ system, packet, purpose }) {
-    if (!this.enabled()) {
-      return { kind: 'unavailable', reason: 'off', text: 'CLOUD THINKING is off. Nothing was sent to a model.' };
-    }
-    if (this.killSwitch() === true) {
-      return { kind: 'unavailable', reason: 'lockdown', text: 'APEX is in Lockdown: no model calls are made. Nothing was run.' };
-    }
-    if (this.#breakerOpen()) {
-      return { kind: 'unavailable', reason: 'breaker', text: 'The model link is paused after repeated failures. Nothing was run.' };
-    }
-    const exhausted = this.#budgetExhausted();
-    if (exhausted) {
-      return { kind: 'unavailable', reason: 'budget', text: `The model's daily budget is used up (${exhausted}). Nothing was run.` };
-    }
+  // ---- the routing policy (config, testable) ----
 
+  #usable(tier) {
+    const t = this.tiers[tier];
+    const gw = tier === 'cloud' ? this.gateway : this.localGateway;
+    return t.enabled === true
+      && !!gw && typeof gw.complete === 'function'
+      && gw.isConfigured?.() !== false
+      && !this.#breakerOpen(tier);
+  }
+
+  /**
+   * The tier chain, decided BEFORE any call: private or offline content never includes the cloud
+   * tier at all (the invariant), a local-first purpose (classification, short rewrites) prefers
+   * Tier 1, and everything else tries Tier 2 then Tier 1. Tier 0 (deterministic) is what the
+   * caller falls back to when this chain is empty or nothing in it answers.
+   */
+  #planChain({ purpose, privacy }) {
+    const localFirst = this.localFirstPurposes.includes(String(purpose ?? ''));
+    if (privacy?.private === true || this.#offlineNow() || localFirst) {
+      return this.#usable('local') ? ['local'] : [];
+    }
+    const chain = [];
+    if (this.#usable('cloud')) chain.push('cloud');
+    if (this.#usable('local')) chain.push('local');
+    return chain;
+  }
+
+  #emptyChainReason() {
+    if (this.#breakerOpen('cloud') || this.#breakerOpen('local')) return 'breaker';
+    if (this.#offlineNow()) return 'offline';
+    return 'not-configured';
+  }
+
+  // ---- one request through one tier (the pipeline every model call goes through) ----
+
+  async #callTier(tier, { system, packet, purpose }) {
+    const gw = tier === 'cloud' ? this.gateway : this.localGateway;
     const body = JSON.stringify(packet);
     const hash = packetHash(packet);
-    this.#logCall(hash, body.length, purpose, 'sent');
+    this.#logCall(hash, body.length, purpose, 'sent', tier);
 
-    const resolved = this.#resolveKey();
-    const headers = resolved.key ? { authorization: `Bearer ${resolved.key}` } : {};
+    // The key belongs to the CLOUD tier only: it is the owner's cloud credential, read at call
+    // time and passed only as the Authorization header. A local endpoint never sees it.
+    let headers = null;
+    if (tier === 'cloud') {
+      const resolved = this.#resolveKey();
+      headers = resolved.key ? { authorization: `Bearer ${resolved.key}` } : {};
+    }
 
     let result;
     try {
-      result = await this.gateway.complete({
+      result = await gw.complete({
         system,
         prompt: body,
         timeoutMs: this.timeoutMs,
         requestId: `cloud-${randomUUID()}`,
-        headers,
+        ...(headers ? { headers } : {}),
       });
     } catch {
-      this.#noteFailure();
-      this.#logCall(hash, body.length, purpose, 'transport-error');
-      return { kind: 'unavailable', reason: 'transport', text: 'The link failed before an answer arrived. Nothing was run.' };
+      this.#noteFailure(tier);
+      this.#logCall(hash, body.length, purpose, 'transport-error', tier);
+      return {
+        kind: 'unavailable', reason: 'transport', tier,
+        text: 'The link failed before an answer arrived. Nothing was run.',
+        ttftMs: null, totalMs: null,
+      };
     }
+
+    this.#recordLatency(tier, result?.ttftMs, result?.latencyMs);
+    const callLatency = {
+      tier,
+      ttftMs: Number.isFinite(result?.ttftMs) ? result.ttftMs : null,
+      totalMs: Number.isFinite(result?.latencyMs) ? result.latencyMs : null,
+      source: gw?.transportSource === 'real-run' ? 'real-run' : 'simulated',
+    };
 
     if (!result || result.ok !== true) {
       // The transport only retries UNREACHABLE/INTERRUPTED (nothing received); an answer is never
       // re-requested. A failure after that single safe retry is a breaker failure.
-      this.#noteFailure();
+      this.#noteFailure(tier);
       const code = result?.error?.code ?? 'UNAVAILABLE';
-      this.#logCall(hash, body.length, purpose, `failed:${code}`);
+      this.#logCall(hash, body.length, purpose, `failed:${code}`, tier);
+      // No network to the cloud tier is the machine's OFFLINE signal: the cloud tier is dropped
+      // from the chain for the cooldown window instead of being retried into every request.
+      if (tier === 'cloud' && code === 'UNREACHABLE') {
+        this.offlineUntil = this.now().getTime() + this.offlineCooldownMs;
+      }
       return {
-        kind: 'unavailable',
-        reason: 'transport',
+        kind: 'unavailable', reason: 'transport', tier, code,
         text: 'The link produced no usable answer. Nothing was run.',
-        code,
+        latency: callLatency, ttftMs: callLatency.ttftMs, totalMs: callLatency.totalMs,
       };
     }
 
     this.#noteUsage(result.usage);
     const parsed = parseJsonAnswer(result.text);
     if (parsed === null) {
-      this.#noteFailure();
-      this.#logCall(hash, body.length, purpose, 'malformed');
-      return { kind: 'discarded', text: 'The model\'s answer did not parse, so it was discarded. Nothing was run.' };
+      this.#noteFailure(tier);
+      this.#logCall(hash, body.length, purpose, 'malformed', tier);
+      return {
+        kind: 'discarded', tier,
+        text: 'The model\'s answer did not parse, so it was discarded. Nothing was run.',
+        latency: callLatency, ttftMs: callLatency.ttftMs, totalMs: callLatency.totalMs,
+      };
     }
-    return { kind: 'answer', answer: parsed, hash, usage: result.usage ?? null };
+    return {
+      kind: 'answer', answer: parsed, hash, usage: result.usage ?? null, tier,
+      latency: callLatency, ttftMs: callLatency.ttftMs, totalMs: callLatency.totalMs,
+    };
+  }
+
+  // ---- the tier chain run: Tier 2 then Tier 1 (or Tier 1 only), Tier 0 outside ----
+
+  async #call({ system, purpose, phrase, allowPaths = false, extras = null, privacy = null }) {
+    if (!this.enabled()) {
+      return { kind: 'unavailable', reason: 'off', text: OFF_TEXT, tierTrail: [] };
+    }
+    if (this.killSwitch() === true) {
+      return { kind: 'unavailable', reason: 'lockdown', text: LOCKDOWN_TEXT, tierTrail: [] };
+    }
+    const exhausted = this.#budgetExhausted();
+    if (exhausted) {
+      return { kind: 'unavailable', reason: 'budget', text: `The model's daily budget is used up (${exhausted}). Nothing was run.`, tierTrail: [] };
+    }
+
+    // The caller may carry the tag from an earlier classification (the command router strips the
+    // explicit `private:` prefix before routing, so the tag travels separately). Otherwise classify
+    // here: session mode, configured markers and secret-shaped content are policy of this module.
+    const tag = privacy && typeof privacy === 'object' ? privacy : this.privacyTagsFor(phrase);
+    const chain = this.#planChain({ purpose, privacy: tag });
+    const trail = [];
+    let last = null;
+    for (const tier of chain) {
+      // The packet is built PER TIER: the cloud tier's packet drops private turns, so no private
+      // content is ever routed to Tier 2 — not even inside another line's summary.
+      const packet = this.preview(phrase, { allowPaths, purpose, tier });
+      const out = await this.#callTier(tier, {
+        system,
+        packet: extras ? { ...packet, ...extras } : packet,
+        purpose,
+      });
+      trail.push({ tier, outcome: out.kind === 'answer' ? 'answer' : (out.reason ?? out.kind) });
+      if (out.kind === 'answer') {
+        return { ...out, tierTrail: trail };
+      }
+      last = { ...out, tierTrail: trail };
+    }
+    if (chain.length === 0) {
+      const reason = this.#emptyChainReason();
+      const text = reason === 'breaker' ? BREAKER_TEXT
+        : reason === 'offline' ? OFFLINE_TEXT
+          : NOT_CONFIGURED_TEXT;
+      return { kind: 'unavailable', reason, text, tierTrail: trail };
+    }
+    return last;
   }
 
   // ---- intent proposals (the JARVIS path) ----
 
-  async propose(phrase, { allowPaths = false } = {}) {
-    const packet = this.preview(phrase, { allowPaths, purpose: 'intent' });
-    const out = await this.#call({ system: INTENT_SYSTEM_PROMPT, packet, purpose: 'intent' });
+  async propose(phrase, { allowPaths = false, privacy = null, purpose = 'intent' } = {}) {
+    // `purpose` is a ROUTING tag: a call tagged 'classify' or 'rewrite' (the local-first purposes)
+    // prefers the Tier 1 local model even when the machine is online and the content is public.
+    const out = await this.#call({ system: INTENT_SYSTEM_PROMPT, purpose, phrase, allowPaths, privacy });
     if (out.kind !== 'answer') return out;
 
     const answer = out.answer;
+    const tier = out.tier;
     if (plainObject(answer) && answer.kind === 'clarify') {
       const options = [];
       if (Array.isArray(answer.options)) {
@@ -571,11 +813,12 @@ export class CloudBrain {
         }
       }
       if (options.length === 0) {
-        this.#noteFailure();
-        return { kind: 'discarded', text: 'The model\'s clarification had no usable options, so it was discarded. Nothing was run.' };
+        this.#noteFailure(tier);
+        return { kind: 'discarded', tier, tierTrail: out.tierTrail, text: 'The model\'s clarification had no usable options, so it was discarded. Nothing was run.' };
       }
       return {
         kind: 'clarify',
+        tier, tierTrail: out.tierTrail, latency: out.latency,
         question: typeof answer.question === 'string' && answer.question.trim().length > 0
           ? scrubForPacket(answer.question, { maxLength: 200 })
           : 'Which of these did you mean?',
@@ -585,30 +828,31 @@ export class CloudBrain {
 
     const v = validateModelProposal(answer, this.lookup);
     if (!v.ok) {
-      this.#noteFailure();
+      this.#noteFailure(tier);
       return {
         kind: 'discarded',
+        tier, tierTrail: out.tierTrail, latency: out.latency,
         text: 'The model\'s suggestion did not validate against the intent schema, so it was discarded. Nothing was run.',
         problems: v.problems,
       };
     }
-    this.#noteSuccess();
-    return { kind: 'intent', proposal: v.proposal, usage: out.usage };
+    this.#noteSuccess(tier);
+    return { kind: 'intent', proposal: v.proposal, usage: out.usage, tier, tierTrail: out.tierTrail, latency: out.latency };
   }
 
   // ---- VISION first cut: the second opinion ----
 
-  async askOpinions(question, facts = {}, { allowPaths = false } = {}) {
-    const packet = {
-      ...this.preview(question, { allowPaths, purpose: 'opinions' }),
+  async askOpinions(question, facts = {}, { allowPaths = false, privacy = null } = {}) {
+    const extras = {
       facts: plainObject(facts)
         ? Object.fromEntries(Object.entries(facts).slice(0, 12).map(([k, v]) => [String(k).slice(0, 40), scrubForPacket(v, { allowPaths, maxLength: 120 })]))
         : {},
     };
-    const out = await this.#call({ system: OPINION_SYSTEM_PROMPT, packet, purpose: 'opinions' });
+    const out = await this.#call({ system: OPINION_SYSTEM_PROMPT, purpose: 'opinions', phrase: question, allowPaths, extras, privacy });
     if (out.kind !== 'answer') return out;
 
     const answer = out.answer;
+    const tier = out.tier;
     const viewpoints = [];
     if (plainObject(answer) && Array.isArray(answer.viewpoints)) {
       for (const raw of answer.viewpoints.slice(0, MAX_VIEWPOINTS)) {
@@ -625,12 +869,10 @@ export class CloudBrain {
       }
     }
     if (viewpoints.length === 0) {
-      this.#noteFailure();
-      return { kind: 'discarded', text: 'The model returned no usable viewpoints, so the answer was discarded.' };
+      this.#noteFailure(tier);
+      return { kind: 'discarded', tier, tierTrail: out.tierTrail, text: 'The model returned no usable viewpoints, so the answer was discarded.' };
     }
-    this.#noteSuccess();
-    return { kind: 'opinions', viewpoints };
+    this.#noteSuccess(tier);
+    return { kind: 'opinions', viewpoints, tier, tierTrail: out.tierTrail, latency: out.latency };
   }
 }
-
-

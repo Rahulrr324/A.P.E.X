@@ -4207,6 +4207,7 @@ the action ran to `success_verified` in an isolated data directory and no store 
 | `plan.pause`, `plan.resume` | user | write | never in a plan | `plans.jsonl` (a durable hold; resume does not replay work) | no (executive) | yes |
 | `safety.lockdown`, `safety.release` | user | write | never in a plan | the durable ECP kill-switch latch under the data directory | no (executive) | yes |
 | `cloud.enable`, `cloud.disable` | user | write | never in a plan | ECP: `reversible` / `local_state`, L2 Confirm per use (max autonomy 2); each flip rewrites `cloud-thinking.json` under the data directory; model origin is denied by the ECP as `ORIGIN_NOT_PERMITTED` | no (settings) | yes |
+| `local.enable`, `local.disable`, `model.disable`, `privacy.enable`, `privacy.disable` | user | write | never in a plan | ECP: `reversible` / `local_state`, L2 Confirm per use (max autonomy 2); the tiered model router's owner switches — the Tier 1 local model tier, the one-click-off for every model tier, and PRIVACY MODE — each rewrites `cloud-thinking.json` under the data directory; model origin is denied by the ECP as `ORIGIN_NOT_PERMITTED` | no (settings) | yes |
 | `plan.list`, `plan.show`, `plan.validate` | user | read | - | nothing (measured) | no (read) | no |
 | `plan.candidates`, `plan.replan` | user + model | read | offered to both | nothing (measured) | no (read) | no |
 | `plan.outline` | user + model | read | offered to both | nothing (measured) | no (read) | no |

@@ -275,6 +275,13 @@ const MODEL_WRITE_ATTEMPTS = [
   // origin. `cloud.enable` and `cloud.disable` take no input fields.
   ['cloud.enable', {}],
   ['cloud.disable', {}],
+  // T-51 amendment: the tiered router's switches are user-origin writes too — the local tier, the
+  // one-click-off for all tiers, and PRIVACY MODE. Every one of them denies at model origin.
+  ['local.enable', {}],
+  ['local.disable', {}],
+  ['model.disable', {}],
+  ['privacy.enable', {}],
+  ['privacy.disable', {}],
 ];
 
 // One experience of one real audited event, written through the user-facing controller path.

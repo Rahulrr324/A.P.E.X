@@ -166,9 +166,9 @@ describe('AF-19: the registry is the inventory', () => {
     // T-51 Phase 1 (2026-12-18) adds two user-only writes: `cloud.enable` and `cloud.disable`, the
     // CLOUD THINKING owner switch. Both need no workspace root, so both totals move by two and the
     // write count with them. The model may never call either: origins are [user] only.
-    assert.equal(plain.registry.list().length, 196, 'the default registry has 196 actions, including the three guarded-input capabilities and the two cloud-thinking switches');
+    assert.equal(plain.registry.list().length, 201, 'the default registry has 201 actions, including the three guarded-input capabilities, the two cloud-thinking switches and the five tiered-router switches');
     const rooted = appWith(tempDir(), plain.dataDir);
-    assert.equal(rooted.registry.list().length, 215, 'a configured workspace root adds nineteen actions');
+    assert.equal(rooted.registry.list().length, 220, 'a configured workspace root adds nineteen actions');
     assert.deepEqual(
       [...rooted.registry.names()],
       [...plain.registry.names(), 'filesystem.list', 'filesystem.read', 'filesystem.find',
@@ -242,7 +242,7 @@ describe('AF-19: the registry is the inventory', () => {
     // `.delete` (L2) and `.evaluate` (L1). All five are owner-only - a routine and a threshold are the
     // owner's own standing instructions, and a model may not write either.
     // P2 adds `input.arm`, `input.type` and `input.kill`; all are owner-only and explicitly unplannable.
-    assert.equal(writes.length, 114, 'the inventory counts one hundred and fourteen write actions with a root configured');
+    assert.equal(writes.length, 119, 'the inventory counts one hundred and nineteen write actions with a root configured');
     for (const def of writes) {
       assert.deepEqual([...def.origins], ['user'], `${def.name} must be user-origin only`);
       assert.equal(app.registry.authorize(def.name, 'model').decision, 'deny', `${def.name} must deny a model origin`);

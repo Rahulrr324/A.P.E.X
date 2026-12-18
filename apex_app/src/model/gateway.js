@@ -93,8 +93,12 @@ function backendMetadata({ promptTokens, completionTokens, totalNs, loadNs, prom
   return { usage: any(usage) ? usage : null, timings: any(timings) ? timings : null };
 }
 
-function failure(backend, provider, code, message, latencyMs = 0) {
-  return { ok: false, backend, provider, error: { code, message }, latencyMs };
+function failure(backend, provider, code, message, latencyMs = 0, ttftMs = null) {
+  return {
+    ok: false, backend, provider, error: { code, message }, latencyMs,
+    // Time to first response byte, measured by the transport. Absent when nothing was received.
+    ...(Number.isFinite(ttftMs) ? { ttftMs } : {}),
+  };
 }
 
 // Validate a configured endpoint. Loopback only unless explicitly allowed.
@@ -255,6 +259,10 @@ class HttpBackend {
         const cause = err?.cause?.code || err?.code || 'NETWORK_ERROR';
         return { error: { code: 'UNREACHABLE', message: `could not reach the endpoint (${cause})` }, latencyMs: elapsed() };
       }
+      // Time to FIRST RESPONSE BYTE — the answer has begun to arrive. Measured by the transport so
+      // every tier's latency report means the same thing whatever the backend: the model's first
+      // token is only ever observed as the first byte of its response here (no streaming is claimed).
+      const ttftMs = elapsed();
       let read;
       try {
         read = await this.#readBody(res);
@@ -262,10 +270,10 @@ class HttpBackend {
         // The connection dropped after the response began, so the answer is incomplete.
         if (err?.name === 'AbortError') {
           return deadline.abortedByCaller()
-            ? { error: { code: 'ABORTED', message: 'the request was cancelled while its response was being read' }, latencyMs: elapsed() }
-            : { error: { code: 'TIMEOUT', message: `no complete response within ${timeoutMs} ms` }, latencyMs: elapsed() };
+            ? { error: { code: 'ABORTED', message: 'the request was cancelled while its response was being read' }, latencyMs: elapsed(), ttftMs }
+            : { error: { code: 'TIMEOUT', message: `no complete response within ${timeoutMs} ms` }, latencyMs: elapsed(), ttftMs };
         }
-        return { error: { code: 'INTERRUPTED', message: 'the connection was interrupted while reading the response' }, latencyMs: elapsed() };
+        return { error: { code: 'INTERRUPTED', message: 'the connection was interrupted while reading the response' }, latencyMs: elapsed(), ttftMs };
       }
       if (read.tooLarge) {
         // The status still decides the class: an oversized error body is an HTTP failure,
@@ -275,9 +283,10 @@ class HttpBackend {
           return {
             error: { code: 'HTTP_ERROR', message: `endpoint returned HTTP ${res.status}: ${detail}`, status: res.status, detail },
             latencyMs: elapsed(),
+            ttftMs,
           };
         }
-        return { error: { code: 'RESPONSE_TOO_LARGE', message: 'endpoint response exceeds the size limit' }, latencyMs: elapsed() };
+        return { error: { code: 'RESPONSE_TOO_LARGE', message: 'endpoint response exceeds the size limit' }, latencyMs: elapsed(), ttftMs };
       }
       const text = read.text;
       if (!res.ok) {
@@ -285,9 +294,10 @@ class HttpBackend {
         return {
           error: { code: 'HTTP_ERROR', message: `endpoint returned HTTP ${res.status}${detail ? `: ${detail}` : ''}`, status: res.status, detail },
           latencyMs: elapsed(),
+          ttftMs,
         };
       }
-      return { text, latencyMs: elapsed() };
+      return { text, latencyMs: elapsed(), ttftMs };
     } finally {
       deadline.clear();
     }
@@ -312,22 +322,23 @@ class HttpBackend {
   // as such, so the user knows to shorten the request rather than retry.
   httpFailure(r) {
     const e = r.error;
+    const ttft = Number.isFinite(r.ttftMs) ? r.ttftMs : null;
     if (e.code === 'TIMEOUT') {
       // Only the completion path gets this hint: a listing request that times out is not
       // slow because the model is loading.
-      return failure(this.name, this.provider, 'TIMEOUT', `${e.message} (a first request can be slower while the server loads the model)`, r.latencyMs);
+      return failure(this.name, this.provider, 'TIMEOUT', `${e.message} (a first request can be slower while the server loads the model)`, r.latencyMs, ttft);
     }
     if (e.code === 'HTTP_ERROR' && [400, 413, 422].includes(e.status) && /context|too (long|large)|exceed/i.test(e.detail ?? '')) {
-      return failure(this.name, this.provider, 'CONTEXT_TOO_LARGE', 'the prompt is larger than the model context window; shorten the request or use a model with a larger context', r.latencyMs);
+      return failure(this.name, this.provider, 'CONTEXT_TOO_LARGE', 'the prompt is larger than the model context window; shorten the request or use a model with a larger context', r.latencyMs, ttft);
     }
     // The endpoint answered, so this is not an outage or a bad base URL. If it says the
     // configured model does not exist, the model identifier is the problem.
     if (e.code === 'HTTP_ERROR' && e.status === 404
       && /model/i.test(e.detail ?? '')
       && /not (?:found|installed|available)|does not exist|unknown/i.test(e.detail ?? '')) {
-      return failure(this.name, this.provider, 'MODEL_NOT_FOUND', `model "${safeModelName(this.model)}" was not found by the endpoint; check APEX_MODEL_NAME`, r.latencyMs);
+      return failure(this.name, this.provider, 'MODEL_NOT_FOUND', `model "${safeModelName(this.model)}" was not found by the endpoint; check APEX_MODEL_NAME`, r.latencyMs, ttft);
     }
-    return failure(this.name, this.provider, e.code, e.message, r.latencyMs);
+    return failure(this.name, this.provider, e.code, e.message, r.latencyMs, ttft);
   }
 
   parseJson(text, latencyMs) {
@@ -338,7 +349,7 @@ class HttpBackend {
     }
   }
 
-  finishAnswer({ content, reasoning, finishReason, reportedModel, latencyMs, usage, timings, refused = false }) {
+  finishAnswer({ content, reasoning, finishReason, reportedModel, latencyMs, ttftMs = null, usage, timings, refused = false }) {
     // A provider refusal is not an empty answer and not a failure to reach the model. The refusal
     // text itself is not quoted: it is untrusted and says nothing APEX can act on.
     if (refused === true) {
@@ -381,6 +392,9 @@ class HttpBackend {
       // cap are different causes, and the user-facing notice must not name the wrong one.
       truncatedBy: finishReason === 'length' ? 'token-limit' : (overSizeLimit ? 'output-size-limit' : null),
       latencyMs,
+      // The transport's measured time to first response byte. Absent when the backend did not
+      // measure one; never estimated.
+      ...(Number.isFinite(ttftMs) ? { ttftMs } : {}),
       ...(meta.usage ? { usage: meta.usage } : {}),
       ...(meta.timings ? { timings: meta.timings } : {}),
     };
@@ -482,6 +496,7 @@ export class OpenAICompatibleBackend extends HttpBackend {
       finishReason: choice?.finish_reason,
       reportedModel: typeof parsed.value?.model === 'string' ? parsed.value.model : null,
       latencyMs: r.latencyMs,
+      ttftMs: Number.isFinite(r.ttftMs) ? r.ttftMs : null,
       usage: {
         promptTokens: parsed.value?.usage?.prompt_tokens,
         completionTokens: parsed.value?.usage?.completion_tokens,
@@ -553,7 +568,7 @@ export class OllamaBackend extends HttpBackend {
     const parsed = this.parseJson(r.text, r.latencyMs);
     if (parsed.failure) return parsed.failure;
     if (parsed.value?.error) {
-      return failure(this.name, this.provider, 'MODEL_ERROR', `Ollama reported an error: ${serverMessage(JSON.stringify({ error: parsed.value.error }))}`, r.latencyMs);
+      return failure(this.name, this.provider, 'MODEL_ERROR', `Ollama reported an error: ${serverMessage(JSON.stringify({ error: parsed.value.error }))}`, r.latencyMs, Number.isFinite(r.ttftMs) ? r.ttftMs : null);
     }
     return this.finishAnswer({
       content: parsed.value?.message?.content,
@@ -563,6 +578,7 @@ export class OllamaBackend extends HttpBackend {
       finishReason: parsed.value?.done_reason ?? null,
       reportedModel: typeof parsed.value?.model === 'string' ? parsed.value.model : null,
       latencyMs: r.latencyMs,
+      ttftMs: Number.isFinite(r.ttftMs) ? r.ttftMs : null,
       usage: {
         promptTokens: parsed.value?.prompt_eval_count,
         completionTokens: parsed.value?.eval_count,
@@ -603,11 +619,15 @@ export function contextBudget({ system = '', prompt = '', maxTokens = null, maxC
 }
 
 export class ModelGateway {
-  constructor({ backend = new NoBackend(), timeoutMs = 30000, maxTokens = null, maxContextTokens = null } = {}) {
+  constructor({ backend = new NoBackend(), timeoutMs = 30000, maxTokens = null, maxContextTokens = null, transportSource = 'simulated' } = {}) {
     this.backend = backend;
     this.timeoutMs = timeoutMs;
     this.maxTokens = maxTokens;
     this.maxContextTokens = maxContextTokens;
+    // What kind of transport the latency numbers this gateway reports will come from. A mock
+    // fetchImpl means every measurement is labelled 'simulated'; only a run over the real network
+    // stack may be labelled 'real-run', and real numbers exist only after a real call happened.
+    this.transportSource = transportSource === 'real-run' ? 'real-run' : 'simulated';
   }
 
   isConfigured() {
@@ -686,12 +706,16 @@ export class ModelGateway {
 }
 
 export function createGateway(modelConfig, fetchImpl = globalThis.fetch) {
+  // Only a call over the runtime's own fetch may report 'real-run' latency; every test double is
+  // 'simulated' by construction. This is the one place that decides which label is honest.
+  const transportSource = fetchImpl === globalThis.fetch ? 'real-run' : 'simulated';
   if (!modelConfig.url) {
     return new ModelGateway({
       backend: new NoBackend(),
       timeoutMs: modelConfig.timeoutMs,
       maxTokens: modelConfig.maxTokens ?? null,
       maxContextTokens: modelConfig.contextTokens ?? null,
+      transportSource,
     });
   }
   const common = {
@@ -708,5 +732,6 @@ export function createGateway(modelConfig, fetchImpl = globalThis.fetch) {
     timeoutMs: modelConfig.timeoutMs,
     maxTokens: modelConfig.maxTokens ?? common.maxTokens,
     maxContextTokens: modelConfig.contextTokens ?? null,
+    transportSource,
   });
 }

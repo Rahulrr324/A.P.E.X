@@ -113,7 +113,11 @@ test('T-37 router: the module imports no model client and makes no network call'
   // in front of `routeLine`: it imports the registry and the local intent matcher and nothing else. The
   // forbidden-substring loop above still runs first and still covers the whole router source, so a network or
   // model client cannot arrive through the gate either.
-  const ALLOWED = ['../util.js', './understanding-gate.js', '../outcomes.js'];
+  // T-51 amendment added `../model/privacy.js`: the privacy TAG classifier. It is a pure module —
+  // regexes and constants with ZERO imports of its own — that decides which model tier a line may
+  // reach. It holds no model client, and it is held to the same no-network rule below as the gate,
+  // so the argument for allowing it is exactly that it cannot make a call.
+  const ALLOWED = ['../model/privacy.js', '../util.js', './understanding-gate.js', '../outcomes.js'];
   const imports = [...source.matchAll(/^import\s.*from\s+'([^']+)'/gm)].map((match) => match[1]);
   assert.deepEqual(imports, ALLOWED, `the router may import only ${ALLOWED.join(', ')}, found ${imports.join(', ')}`);
 
@@ -123,6 +127,12 @@ test('T-37 router: the module imports no model client and makes no network call'
     assert.equal(gateSource.toLowerCase().includes(forbidden), false,
       `the understanding gate must not contain "${forbidden}"`);
   }
+  const privacySource = fs.readFileSync(new URL('../src/model/privacy.js', import.meta.url), 'utf8');
+  for (const forbidden of ['ollama', 'openai', 'anthropic', 'localhost:', 'http://', 'https://', 'fetch(']) {
+    assert.equal(privacySource.toLowerCase().includes(forbidden), false,
+      `the privacy classifier must not contain "${forbidden}"`);
+  }
+  assert.equal(/^import\s/m.test(privacySource), false, 'the privacy classifier imports nothing at all');
 });
 
 // ------------------------------------------------------------------- the dispatch (live) ---

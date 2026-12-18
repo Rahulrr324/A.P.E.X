@@ -131,6 +131,10 @@ test('T-38 metadata: every write declares a blast radius that is not none', () =
     // T-51 Phase 1 (2026-12-18) adds two: `cloud.enable` and `cloud.disable`, the CLOUD THINKING owner
     // switch, both declaring `local_state` (each flips the owner-local cloud-thinking.json state), so
     // the pinned total is 105.
+    // T-51 amendment (2026-12-18) adds five more in the same classification: `local.enable` /
+    // `local.disable` (the Tier 1 local model switch), `model.disable` (the one-click-off for every
+    // model tier) and `privacy.enable` / `privacy.disable` (PRIVACY MODE), all `local_state` owner
+    // writes to the same state file, so the pinned total is 110.
     const expectedWriteNames = [
       'adaptation.decide',
       'adaptation.derive',
@@ -171,9 +175,12 @@ test('T-38 metadata: every write declares a blast radius that is not none', () =
       'learning.observe',
       'learning.propose',
       'learning.rollback',
+      'local.disable',
+      'local.enable',
       'memory.add',
       'memory.correct',
       'memory.save_conclusion',
+      'model.disable',
       'neural.bridge_reset',
       'neural.step',
       'note.add',
@@ -197,6 +204,8 @@ test('T-38 metadata: every write declares a blast radius that is not none', () =
       'presence.handoff.claim',
       'presence.handoff.revoke',
       'presence.handoff.stage',
+      'privacy.disable',
+      'privacy.enable',
       'proposal.accept',
       'proposal.invalidate',
       'proposal.reject',
@@ -238,7 +247,7 @@ test('T-38 metadata: every write declares a blast radius that is not none', () =
       'world.statement.retract',
       'world.statement.supersede',
   ];
-  assert.equal(writes.length, 105, `expected 105 writes after guarded-input and cloud-thinking registration, got ${writes.length}`);
+  assert.equal(writes.length, 110, `expected 110 writes after guarded-input, cloud-thinking and the tiered-router switches, got ${writes.length}`);
   assert.deepEqual(writes.map((definition) => definition.name).sort(), expectedWriteNames,
     'the exact registered write set is pinned, so a new or missing action cannot hide behind the count');
   const guardedInputNames = ['input.arm', 'input.kill', 'input.type'];

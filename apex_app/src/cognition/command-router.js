@@ -17,6 +17,7 @@
 //   3. **Safety is not routed around.** A lockdown dispatch calls the same `safety.lockdown`
 //      capability the form calls, through the controller, which means the same ECP gate. Persona
 //      selection is not routable; Lockdown presentation comes only from the authoritative latch.
+import { stripPrivacyPrefix } from '../model/privacy.js';
 import { truncate } from '../util.js';
 import { createUnderstandingGate } from './understanding-gate.js';
 import { OPERATION_SCHEMA } from '../outcomes.js';
@@ -141,7 +142,7 @@ function argumentOf(line, prefix) {
 
 // The receipt. It is a plain object with exactly the fields the brief named, so the UI cannot invent
 // a status the route did not report and a test can assert each one.
-function receipt({ routeKind, actionInvoked = null, route = null, targetView = null, ecpDecision = 'not_applicable', verified = false, summary, detail = null, input = null, result = null, target = null, understanding = null }) {
+function receipt({ routeKind, actionInvoked = null, route = null, targetView = null, ecpDecision = 'not_applicable', verified = false, summary, detail = null, input = null, result = null, target = null, understanding = null, tier = 'deterministic', tierTrail = null, latency = null }) {
   return {
     schema: RECEIPT_SCHEMA,
     routeKind,
@@ -159,6 +160,14 @@ function receipt({ routeKind, actionInvoked = null, route = null, targetView = n
     // How the line was understood, when the gate was the thing that decided. `null` on a normal route, so a
     // receipt that routed normally is byte-identical to what it was before this stage.
     understanding,
+    // T-51 amendment: WHICH TIER answered this reply — 'deterministic', 'local' or 'cloud'. It is on
+    // every receipt and shown on every HUD, so a tier switch is never silent. `tierTrail` records
+    // the tiers that were tried when the chain fell through, and `latency` carries the answering
+    // tier's measured time to first response byte and total time (labelled simulated unless the run
+    // was over the real transport).
+    tier: tier === 'local' || tier === 'cloud' ? tier : 'deterministic',
+    tierTrail,
+    latency,
     // A dispatch is a routing decision, never an authorization. Stated on every receipt.
     authorizesExecution: false,
   };
@@ -315,10 +324,10 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
    * anything else is a labelled proposal the owner runs themselves. Every model-derived receipt is
    * labelled `inferred`.
    */
-  async function modelFallback(rawLine, operationId, deterministicSummary = '') {
+  async function modelFallback(rawLine, operationId, deterministicSummary = '', privacy = null) {
     const brain = app?.cloudBrain ?? null;
     if (!brain || typeof brain.propose !== 'function' || !brain.enabled()) return null;
-    const out = await brain.propose(rawLine);
+    const out = await brain.propose(rawLine, { privacy });
     if (out.kind === 'intent') {
       const def = app?.controller?.registry?.get?.(out.proposal.capabilityId) ?? null;
       const executable = def !== null && def.permission === 'read'
@@ -334,6 +343,7 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
           detail: `Model-derived intent, labelled inferred. Rationale: ${rationale} (confidence ${conf}).`,
           input: out.proposal.slots,
           result: ran.result,
+          tier: out.tier, tierTrail: out.tierTrail ?? null, latency: out.latency ?? null,
         });
       }
       // Proposal-only. The model can never grant permission, raise autonomy, or run a write,
@@ -344,6 +354,7 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
         detail: `Model-derived intent, labelled inferred. Confidence ${conf}. Nothing was executed.`,
         input: out.proposal.slots,
         result: { completed: false, status: 'proposal_only' },
+        tier: out.tier, tierTrail: out.tierTrail ?? null, latency: out.latency ?? null,
       });
     }
     if (out.kind === 'clarify') {
@@ -361,6 +372,7 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
         summary: String(out.question ?? 'Which of these did you mean?').slice(0, 300),
         input: {},
         result: { options },
+        tier: out.tier, tierTrail: out.tierTrail ?? null, latency: out.latency ?? null,
         // The same options shape the deterministic gate produces, so every client that answers a
         // numbered clarification can answer a model one.
         understanding: {
@@ -379,21 +391,28 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
       });
     }
     if (out.kind === 'discarded') {
+      // Nothing the model produced is shown as an answer — the reply is the honest report plus the
+      // deterministic decline — so the badge names the deterministic tier and the trail records
+      // which model tiers were tried. The rule, stated once: the badge is the tier that ANSWERED.
       return receipt({
         routeKind: 'inferred', verified: false,
         summary: `${out.text}${deterministicSummary ? ` ${deterministicSummary}` : ''}`,
         input: {},
         result: { completed: false, status: 'model_discarded' },
+        tier: 'deterministic', tierTrail: out.tierTrail ?? null, latency: out.latency ?? null,
       });
     }
     // Unavailable (off is handled above by the null return): enabled but down, paused, or out of
     // budget. Shown honestly, with the deterministic fallback beneath it. The brain's own text ends
     // with "Nothing was run."; it is quoted as-is so the sentence appears exactly once.
+    // The deterministic tier answered (the fallback text beneath the honest model report), so the
+    // tier badge says 'deterministic' and the trail records what was tried — a switch is never silent.
     return receipt({
       routeKind: 'inferred', verified: false,
       summary: `CLOUD THINKING is on, but the model is unavailable right now (${out.reason ?? 'unavailable'}). ${String(out.text ?? '').trim()}${deterministicSummary ? ` ${deterministicSummary}` : ''}`,
       input: {},
       result: { completed: false, status: `model_${out.reason ?? 'unavailable'}` },
+      tier: 'deterministic', tierTrail: out.tierTrail ?? null, latency: out.latency ?? null,
     });
   }
 
@@ -402,7 +421,7 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
    * command: it is matched before any parsing and never routed through the model itself. The reply
    * shows the recorded facts labelled observed and the model viewpoints labelled inferred.
    */
-  async function secondOpinionReceipt(question, operationId) {
+  async function secondOpinionReceipt(question, operationId, privacy = null) {
     const brain = app?.cloudBrain ?? null;
     const ecpState = app?.ecp?.killSwitchStatus?.() ?? null;
     const guarded = app?.guardedInput?.status?.() ?? null;
@@ -421,7 +440,7 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
         input: { question }, result: { completed: false, status: 'cloud_thinking_off' },
       });
     }
-    const out = await brain.askOpinions(question, facts);
+    const out = await brain.askOpinions(question, facts, { privacy });
     if (out.kind === 'opinions') {
       const lines = out.viewpoints.map((v, i) => `${i + 1}) ${v.viewpoint}${v.rationale ? ` — ${v.rationale}` : ''}${v.confidence === null ? '' : ` (confidence ${v.confidence.toFixed(2)})`}`);
       return receipt({
@@ -429,16 +448,29 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
         summary: `Recorded facts (observed): ${factsLine} Viewpoints (inferred, model — advisory only): ${lines.join(' ')}`,
         input: { question },
         result: { viewpoints: out.viewpoints.map((v) => ({ ...v, label: 'inferred' })), completed: true },
+        tier: out.tier, tierTrail: out.tierTrail ?? null, latency: out.latency ?? null,
       });
     }
     return receipt({
       routeKind: 'vision', verified: false,
       summary: `${out.text ?? 'The model is unavailable right now.'} Recorded facts (observed): ${factsLine}`,
       input: { question }, result: { completed: false, status: `model_${out.reason ?? 'discarded'}` },
+      tier: 'deterministic',
+      tierTrail: out.tierTrail ?? null, latency: out.latency ?? null,
     });
   }
 
   async function dispatchCore(rawLine, { operationId = null } = {}) {
+    // ---- T-51 amendment: the explicit privacy tag ----
+    // `private: <line>` tags the line private and is stripped before any routing, so the owner's
+    // words route exactly as they would without the tag. The TAG itself travels to the model seam
+    // separately: private content is never routed to the cloud tier, and the brain remembers the
+    // raw line so remembered turns keep their private marking too.
+    const rawText = String(rawLine ?? '');
+    const privacyTag = app?.cloudBrain && typeof app.cloudBrain.privacyTagsFor === 'function'
+      ? app.cloudBrain.privacyTagsFor(rawText)
+      : null;
+    rawLine = stripPrivacyPrefix(rawText);
     // ---- T-51: deterministic cloud controls and the second-opinion command ----
     // These are complete, literal owner commands. They are matched before any parsing so no fuzzy
     // tier or gate can reinterpret them, and none of them is ever routed through the model.
@@ -453,9 +485,42 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
         input: {}, result: outcome.result,
       });
     }
+    // The local model tier (Tier 1) has its own owner switch, separate from the cloud tier's: each
+    // tier is enabled by its own ECP action, and neither enablement implies the other.
+    const localControl = /^local thinking\s+(on|off)\s*$/i.exec(trimmedLine);
+    if (localControl) {
+      const name = localControl[1].toLowerCase() === 'on' ? 'local.enable' : 'local.disable';
+      const outcome = await dispatchAction(name, {}, operationId);
+      return receipt({
+        routeKind: 'cloud', actionInvoked: name, ecpDecision: outcome.ecpDecision, verified: outcome.verified,
+        summary: outcome.verified ? outcome.summary : `The local model tier switch did not change: ${outcome.summary}`,
+        input: {}, result: outcome.result,
+      });
+    }
+    // The one-click-off for every model tier at once (the HUD switch sends this line).
+    const modelOff = /^model thinking\s+off\s*$/i.exec(trimmedLine);
+    if (modelOff) {
+      const outcome = await dispatchAction('model.disable', {}, operationId);
+      return receipt({
+        routeKind: 'cloud', actionInvoked: 'model.disable', ecpDecision: outcome.ecpDecision, verified: outcome.verified,
+        summary: outcome.verified ? outcome.summary : `The model switches did not change: ${outcome.summary}`,
+        input: {}, result: outcome.result,
+      });
+    }
+    // PRIVACY MODE: while on, every line is tagged private and kept on the local tier.
+    const privacyControl = /^privacy\s+(on|off)\s*$/i.exec(trimmedLine);
+    if (privacyControl) {
+      const name = privacyControl[1].toLowerCase() === 'on' ? 'privacy.enable' : 'privacy.disable';
+      const outcome = await dispatchAction(name, {}, operationId);
+      return receipt({
+        routeKind: 'cloud', actionInvoked: name, ecpDecision: outcome.ecpDecision, verified: outcome.verified,
+        summary: outcome.verified ? outcome.summary : `The privacy switch did not change: ${outcome.summary}`,
+        input: {}, result: outcome.result,
+      });
+    }
     const opinionMatch = /^second opinion:?\s+(.{1,400})$/is.exec(trimmedLine);
     if (opinionMatch) {
-      return await secondOpinionReceipt(opinionMatch[1].trim(), operationId);
+      return await secondOpinionReceipt(opinionMatch[1].trim(), operationId, privacyTag);
     }
 
     // APEX command bar intents are deterministic and handled before the cognition fallback. The text
@@ -673,7 +738,7 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
       // When CLOUD THINKING is on, that is exactly where the model may propose; with it off (or down)
       // the deterministic reply stands unchanged.
       if (inspected.understanding?.intent === 'needs-model') {
-        const fallback = await modelFallback(rawLine, operationId ?? null, String(reply.text ?? ''));
+        const fallback = await modelFallback(rawLine, operationId ?? null, String(reply.text ?? ''), privacyTag);
         if (fallback) return fallback;
       }
       return receipt({
@@ -712,7 +777,7 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
       // the command bar is not already asking a deterministic numbered clarification. With CLOUD
       // THINKING off the deterministic refusal below stands, byte-identical to before.
       if (parsed?.kind !== 'ambiguous') {
-        const fallback = await modelFallback(rawLine, operationId ?? null, deterministicSummary);
+        const fallback = await modelFallback(rawLine, operationId ?? null, deterministicSummary, privacyTag);
         if (fallback) return fallback;
       }
       return receipt({
