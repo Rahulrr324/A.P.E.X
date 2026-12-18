@@ -21,32 +21,31 @@ const PROPOSAL = {
   rationale: 'the phrase asks what the machine is doing', confidence: 0.9,
 };
 
-function mockGateway(behavior) {
-  const calls = [];
+// ONE fixture with a mutable mock: the three model states (off / on with a mock / failing) are three
+// states of ONE live brain on ONE server. Three fixtures meant three servers and three snapshot
+// streams competing on a CI runner, which is what pushed the walk past its first timeout.
+const mock = { behavior: 'ok', calls: 0 };
+function mockGateway() {
   const fetchImpl = async () => {
-    calls.push(1);
-    if (behavior === 'failing') return new Response(JSON.stringify({ error: 'no' }), { status: 500 });
+    mock.calls += 1;
+    if (mock.behavior === 'failing') return new Response(JSON.stringify({ error: 'no' }), { status: 500 });
     return new Response(JSON.stringify({
       choices: [{ message: { content: JSON.stringify(PROPOSAL) } }],
       usage: { prompt_tokens: 120, completion_tokens: 30 },
     }), { status: 200 });
   };
-  return { gateway: createGateway({ url: 'http://127.0.0.1:9', name: 'mock-model', provider: 'openai', model: 'mock-1' }, fetchImpl), calls };
+  return createGateway({ url: 'http://127.0.0.1:9', name: 'mock-model', provider: 'openai', model: 'mock-1' }, fetchImpl);
 }
 
-let fixtureOff; let fixtureMock; let fixtureFail; let browser;
+let fixture; let browser;
 
 test.beforeAll(async () => {
-  fixtureOff = await startT44Ui({ withRepo: false });
-  const mock = mockGateway('ok');
-  fixtureMock = await startT44Ui({ withRepo: false, gateway: mock.gateway });
-  const fail = mockGateway('failing');
-  fixtureFail = await startT44Ui({ withRepo: false, gateway: fail.gateway });
+  fixture = await startT44Ui({ withRepo: false, gateway: mockGateway() });
   if (resolution.executable) browser = await chromium.launch({ executablePath: resolution.executable, headless: true });
 });
 test.afterAll(async () => {
   if (browser) await browser.close();
-  for (const fixture of [fixtureOff, fixtureMock, fixtureFail]) if (fixture) await fixture.stop();
+  if (fixture) await fixture.stop();
 });
 
 async function chipState(page, surface) {
@@ -81,52 +80,42 @@ async function dispatchLine(page, surface, phrase) {
 
 for (const viewport of VIEWPORTS) {
   test(`T51 cloud HUD ${viewport.name}: model off / on with mock / failing, on /scene and /desk`, async () => {
+    // The same budget the T-32 sweeps take: two surfaces x three states x two chip round trips is a
+    // heavy walk, and a per-test default would measure the runner's load rather than the product.
+    test.setTimeout(240_000);
     test.skip(!resolution.executable, noBrowserDiagnostic(resolution));
-    const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, extraHTTPHeaders: fixtureOff.headers });
+    const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, extraHTTPHeaders: fixture.headers });
     const captures = { viewport: viewport.name, scene: {}, desk: {} };
     try {
       for (const [surface, route] of [['scene', '/scene'], ['desk', '/desk']]) {
-        // ---- model OFF: the chip says OFF and the deterministic reply is exactly as today ----
-        {
-          const page = await context.newPage();
-          await page.goto(`${fixtureOff.base}${route}`, { waitUntil: 'domcontentloaded' });
-          expect(await chipState(page, surface)).toContain('CLOUD THINKING: OFF');
-          const reply = await dispatchLine(page, surface, PHRASE);
-          expect(reply, `${surface} model-off reply`).toContain('Unsupported command');
-          expect(reply, `${surface} model-off reply must not claim inference`).not.toContain('inferred');
-          captures[surface].modelOff = reply;
-          await page.close();
-        }
-        // ---- model ON with mock: one-click on, reply labelled inferred, one-click off again ----
-        {
-          const page = await context.newPage();
-          await page.goto(`${fixtureMock.base}${route}`, { waitUntil: 'domcontentloaded' });
-          expect(await chipState(page, surface)).toContain('CLOUD THINKING: OFF');
-          const chip = page.locator(surface === 'scene' ? '#scene-cloud' : '#cloud-pill');
-          await chip.click();
-          await expect.poll(async () => (await chipState(page, surface)), { timeout: 15_000 }).toContain('CLOUD THINKING: ON');
-          const reply = await dispatchLine(page, surface, PHRASE);
-          expect(reply, `${surface} model-on reply must be labelled inferred`).toContain('inferred');
-          captures[surface].modelOn = reply;
-          // One-click off when on.
-          await chip.click();
-          await expect.poll(async () => (await chipState(page, surface)), { timeout: 15_000 }).toContain('CLOUD THINKING: OFF');
-          captures[surface].oneClickOff = await chipState(page, surface);
-          await page.close();
-        }
-        // ---- model FAILING: honest deterministic fallback ----
-        {
-          const page = await context.newPage();
-          await page.goto(`${fixtureFail.base}${route}`, { waitUntil: 'domcontentloaded' });
-          const chip = page.locator(surface === 'scene' ? '#scene-cloud' : '#cloud-pill');
-          await chip.click();
-          await expect.poll(async () => (await chipState(page, surface)), { timeout: 15_000 }).toContain('CLOUD THINKING: ON');
-          const reply = await dispatchLine(page, surface, PHRASE);
-          expect(reply, `${surface} model-failing reply must be honest`).toContain('model is unavailable');
-          expect(reply, `${surface} model-failing reply must not claim completion`).toContain('Nothing was run');
-          captures[surface].modelFailing = reply;
-          await page.close();
-        }
+        const page = await context.newPage();
+        await page.goto(`${fixture.base}${route}`, { waitUntil: 'domcontentloaded' });
+        const chip = page.locator(surface === 'scene' ? '#scene-cloud' : '#cloud-pill');
+        // ---- model OFF (the default): the chip says OFF and the deterministic reply is exactly as today ----
+        expect(await chipState(page, surface)).toContain('CLOUD THINKING: OFF');
+        mock.behavior = 'ok';
+        const offReply = await dispatchLine(page, surface, PHRASE);
+        expect(offReply, `${surface} model-off reply`).toContain('Unsupported command');
+        expect(offReply, `${surface} model-off reply must not claim inference`).not.toContain('inferred');
+        captures[surface].modelOff = offReply;
+        // ---- model ON with a mock: one click, the reply is labelled inferred ----
+        await chip.click();
+        await expect.poll(async () => (await chipState(page, surface)), { timeout: 15_000 }).toContain('CLOUD THINKING: ON');
+        mock.behavior = 'ok';
+        const onReply = await dispatchLine(page, surface, PHRASE);
+        expect(onReply, `${surface} model-on reply must be labelled inferred`).toContain('inferred');
+        captures[surface].modelOn = onReply;
+        // ---- model FAILING on the same live brain: an honest deterministic fallback ----
+        mock.behavior = 'failing';
+        const failReply = await dispatchLine(page, surface, PHRASE);
+        expect(failReply, `${surface} model-failing reply must be honest`).toContain('model is unavailable');
+        expect(failReply, `${surface} model-failing reply must not claim completion`).toContain('Nothing was run');
+        captures[surface].modelFailing = failReply;
+        // ---- one-click off when on ----
+        await chip.click();
+        await expect.poll(async () => (await chipState(page, surface)), { timeout: 15_000 }).toContain('CLOUD THINKING: OFF');
+        captures[surface].oneClickOff = await chipState(page, surface);
+        await page.close();
       }
       console.log(`T51_BROWSER_CAPTURE ${JSON.stringify(captures)}`);
     } finally {
