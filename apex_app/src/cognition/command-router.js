@@ -223,6 +223,24 @@ function outcomeOf(step) {
   return step?.outcome ?? step?.verification?.outcome ?? 'unknown';
 }
 
+/**
+ * The receipt is owner-facing; the control plane's reason codes are not. A denied UNKNOWN_ACTION is a
+ * build/registration fact ("this capability is not registered in this build"), and leaking the raw
+ * `denied (UNKNOWN_ACTION)` left the owner with jargon and no next step - exactly what `git status` showed
+ * on a deployment with no authorized workspace root. The step and the audit keep the code; the summary the
+ * owner reads says what is true and what would make it work.
+ */
+function ownerFacingSummary(name, step) {
+  const raw = `${step?.summary ?? ''}`;
+  const denied = step?.authorization?.decision !== 'allow' && step?.authorization?.reason === 'UNKNOWN_ACTION';
+  if (!denied) return raw;
+  let summary = `${name} is not registered in this build, so nothing ran.`;
+  if (/^(git|filesystem|workspace)\./.test(String(name))) {
+    summary += ' Repository and filesystem readings need an authorized workspace root: set APEX_FILESYSTEM_ROOT.';
+  }
+  return summary;
+}
+
 // The executable router. Every route that names a capability calls `controller.runAction`, which means
 // the registry authorizes it and the ECP decides it - exactly as if the owner had used the form.
 export function createCommandRouter({ controller, app = null, now = () => new Date(), gate = null } = {}) {
@@ -269,7 +287,7 @@ export function createCommandRouter({ controller, app = null, now = () => new Da
       step,
       ecpDecision: step?.authorization?.decision ?? 'unknown',
       verified: outcomeOf(step) === 'success_verified',
-      summary: `${step?.summary ?? ''}${auditRecorded === false ? ' (timestamped audit append unavailable)' : ''}`,
+      summary: `${ownerFacingSummary(name, step)}${auditRecorded === false ? ' (timestamped audit append unavailable)' : ''}`,
       auditRecorded,
     };
   }

@@ -205,6 +205,13 @@ jobs:
           name: windows-sendinput-result
           path: ${{ runner.temp }}\\apex-windows-sendinput-result.json
           if-no-files-found: warn
+      - name: Publish the Notepad readback evidence file
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-notepad-readback
+          path: ${{ runner.temp }}\\apex-notepad-readback.json
+          if-no-files-found: warn
       - name: Daemon start, status, single instance and graceful stop
         shell: pwsh
         working-directory: apex_app

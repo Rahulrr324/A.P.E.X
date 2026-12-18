@@ -128,6 +128,13 @@ test('T50 app routes: disk, memory, network, ports, processes, git and attention
       assert.equal(routed.actionInvoked, action, line);
       assert.equal(routed.targetView, view, line);
     }
+    // A build with no authorized workspace root has no git capabilities registered. The owner-facing
+    // receipt must say THAT in plain words with the next step - never the control plane's jargon.
+    const unregistered = await app.commandRouter.dispatch('git status');
+    assert.equal(unregistered.verified, false);
+    assert.match(unregistered.summary, /not registered in this build/);
+    assert.match(unregistered.summary, /APEX_FILESYSTEM_ROOT/);
+    assert.doesNotMatch(unregistered.summary, /UNKNOWN_ACTION|denied \(/, 'control-plane codes are not owner-facing text');
     const disk = await app.commandRouter.dispatch('how much disk space is free');
     assert.match(disk.summary, /Disk: .* available of .* Evidence:/);
     const memory = await app.commandRouter.dispatch('how much memory is being used');

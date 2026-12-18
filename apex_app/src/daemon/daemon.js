@@ -314,7 +314,11 @@ export async function stopDaemon({
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const after = readDaemonState(dataDir);
-    if (!after.running) {
+    // The pid file can be gone while the process is still exiting: the child clears its own files in its
+    // SIGTERM handler, BEFORE the process is reaped. "stopped" must mean the PROCESS is gone, so the probe
+    // is on the recorded pid as well as the file. The earlier file-only check reported success in that
+    // window and the caller's `isAlive(pid)` assertion caught it intermittently under CI load.
+    if (!after.running && !isAlive(state.pid)) {
       // The child removes its own files on SIGTERM, which it cannot do on a platform where the signal is a
       // hard terminate. Clearing here is idempotent and makes `stop` true on both platforms.
       clearDaemonState(dataDir);

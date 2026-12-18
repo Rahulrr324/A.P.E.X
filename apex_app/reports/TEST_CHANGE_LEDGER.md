@@ -2167,3 +2167,17 @@ Run against the exact `tests/e2e/t44-fixtures.mjs` fixture and `/api/command/dis
 | `make me a sandwich` | `Unsupported command: “make me a sandwich”. I can't do that yet; missing capability: no deterministic handler is registered. No action was run.` `(unsupported)` |
 
 **Unretrieved evidence:** the literal `T50_BROWSER_CAPTURE` JSON from CI (GitHub results backend returned EOF for every job-log and artifact download across runs 50060053806 / 50079321245 / 50083731583 / 50084453010); local Playwright discovers but skips both T-50 tests (no browser binary in this workspace). Windows `SendInput`/UI-Automation execution remains **UNVERIFIED** (CI headless runner never exposes a Notepad window handle; toast unseen).
+
+---
+
+### L-152 · post-T-50 follow-ups: lifecycle race fix receipts + UIA harness rewrite (tests extended, not rewritten)
+
+**Date:** 2026-12-18 · **Component:** `tests/t50-command-bar-step2.test.js`, `tools/windows-sendinput-check.mjs`, `tests/p3-daemon-optin-pushes.test.js` (untouched, loop-run)
+
+| # | File | Change | Run before | Run after | Fate |
+|---|------|--------|-----------|-----------|------|
+| 1 | `tests/t50-command-bar-step2.test.js` | The no-root `T50 app routes` case now also asserts the plain-language `git status` receipt (jargon tokens `UNKNOWN_ACTION` / `denied (` must not surface) and the `APEX_FILESYSTEM_ROOT` remedy line | full suite on `2f15f1a` | focused run + full suite on this commit | extended in place |
+| 2 | `tools/windows-sendinput-check.mjs` | Rewritten: the typed-into window is found by UI Automation enumeration (process name `notepad`, class `Notepad` / title `*Notepad*`); the spawned PID only isolates/cleans up. Every stage writes `apex-notepad-readback.json` (RUNNER_TEMP); the workflow publishes it as artifact `windows-notepad-readback` | Linux dry run (UNVERIFIED) | Linux dry run (UNVERIFIED, readback file written correctly) | rewritten |
+| 3 | `tests/p3-daemon-optin-pushes.test.js` | **Not modified.** The P3-DAEMON-REAL-LIFECYCLE race was a production bug (`stopDaemon` succeeded even when the shutdown handler had not yet cleared `daemon-state.json`); the fix is in `src/daemon/daemon.js`. 50 consecutive loop runs of this test gate the fix | — | see the report run tally | unchanged |
+
+**Why the lifecycle test is not rewritten:** the test's port-race logic is valid; the bug was the fix's success condition accepting a still-running daemon. Weakening the test to pass would have hidden the defect.
