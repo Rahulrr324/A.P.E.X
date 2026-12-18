@@ -232,6 +232,7 @@ export const DESK_PAGE = `<!doctype html>
            posture. A real button (the ECP's cloud.enable / cloud.disable through the deterministic
            command line): one click turns the provider off when it is on. OFF is the default. -->
       <button class="cloud-pill" id="cloud-pill" type="button" data-cloud="off" aria-pressed="false">CLOUD THINKING: OFF</button>
+      <span class="cloud-pill" id="local-pill" data-local="off">LOCAL: OFF</span>
       <span class="provisional-badge" title="This route is provisional and has not had a human visual review">PROVISIONAL</span>
     </div>
   </header>
@@ -775,6 +776,12 @@ export const DESK_CLIENT = `'use strict';
           (cloud.tiers.cloud && cloud.tiers.cloud.enabled === true) ? 'cloud' : null].filter(Boolean).join('+')
       : '';
     pill.textContent = 'CLOUD THINKING: ' + (cloud.enabled ? (enabledTiers ? 'ON (' + enabledTiers + ')' : 'ON') : 'OFF');
+    var localPill = el('local-pill');
+    if (localPill) {
+      var localOn = cloud.tiers && cloud.tiers.local && cloud.tiers.local.enabled === true;
+      localPill.setAttribute('data-local', localOn ? 'on' : 'off');
+      localPill.textContent = 'LOCAL: ' + (localOn ? 'ON' : 'OFF');
+    }
   }
   function refreshCloud() {
     return api('GET', '/api/state').then(function (result) {
@@ -980,7 +987,36 @@ export const DESK_CLIENT = `'use strict';
       // T-51 amendment: every reply shows the tier that answered it — [deterministic], [local] or
       // [cloud] — so a tier switch is never silent.
       var replyTier = (receipt.tier === 'local' || receipt.tier === 'cloud') ? receipt.tier : 'deterministic';
-      addTurn('apex', displaySummary + ' [' + replyTier + ']', tag, options);
+      var finalText = displaySummary + ' [' + replyTier + ']';
+      var li = addTurn('apex', finalText, tag, options);
+      // T-52: the stage pipeline (ack -> plan -> approve if needed -> act -> verify -> summary) is
+      // shown with the reply - what the request actually did, in order, no commentary.
+      if (receipt.stages && receipt.stages.length) {
+        var stagesEl = document.createElement('span');
+        stagesEl.className = 'turn-stages';
+        stagesEl.setAttribute('data-stages', '1');
+        stagesEl.textContent = receipt.stages.map(function (st) { return st.stage + ': ' + st.status; }).join('  ·  ');
+        li.appendChild(stagesEl);
+      }
+      // T-52: replies arrive token by token. Deterministic command-bar, refusal and clarification
+      // answers stay instant (they are answers, not decoration); everything else - the model-derived
+      // replies - is revealed chunk by chunk from the response's reply stream, at token pace.
+      if (receipt.replyStream && receipt.replyStream.chunks && receipt.replyStream.chunks.length
+          && ['command_bar', 'unsupported', 'clarify'].indexOf(receipt.routeKind) < 0) {
+        var bodyEl = li.querySelector('.turn-text');
+        var chunks = receipt.replyStream.chunks;
+        var mode = receipt.replyStream.mode || 'composed';
+        bodyEl.setAttribute('data-stream', mode);
+        bodyEl.textContent = '';
+        var idx = 0;
+        var reveal = function () {
+          if (idx >= chunks.length) { bodyEl.textContent = finalText; return; }
+          bodyEl.textContent += chunks[idx];
+          idx += 1;
+          window.setTimeout(reveal, 18);
+        };
+        reveal();
+      }
 
       // A numbered clarification stays answerable: the options are posted back as the owner's next line.
       pendingAnswer = receipt.routeKind === 'clarify' && options && options.length ? options : null;

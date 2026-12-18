@@ -2258,3 +2258,11 @@ No test behaviour was weakened: the tier badge is a suffix after the summary tex
 substring match in the older suites keeps its meaning, and the privacy rewrite asserts the
 invariant in its strongest form instead of a weaker one.
 | 9 | tests/e2e/t47-scene.spec.mjs | Four exact-text pins (the A-REV 4 receipt-paraphrase gates) gain the T-51-amendment tier badge on the EXPECTED side: the reply now shows ` [tier]` on every line, and the expectation builds that badge from the dispatch API's own `tier` field, so the DOM-vs-API comparison stays exact (still toHaveText, no loosening). |
+
+## L-157 (T-52, tiered provider pool / response style / Evolution Lab)
+
+| # | File | Change and why |
+|---|------|----------------|
+| 1 | tests/e2e/t50-command-bar.spec.mjs | T-52 item 6: the deterministic reply latency gate becomes a MEDIAN OF FIVE samples of one canonical phrase per surface per viewport (<300ms median, <1000ms worst), replacing the single-sample <300ms per phrase that the flake hunt kept racing (312-396ms singles under loaded runners). The per-phrase latencies are still captured in T50_BROWSER_CAPTURE - reported, not gated. |
+| 2 | tests/model-architecture.test.js | The streaming claim splits per backend (T-52 item 4): the OpenAI-compatible backend now streams SSE deltas (ModelGateway.stream + streamComplete) and declares STREAMING supported; the Ollama native backend still reads one complete response and still declares unsupported. The test asserts each backend's claim honestly instead of a blanket 'no streaming'. complete() and its pinned call shape are untouched. |
+| 3 | tests/real-browser-harness.test.js | The frozen real-browser testMatch pin gains the new T-52 spec (t52-response-style.spec.mjs): a new e2e spec must be registered in playwright.config.mjs AND this pin, and the pin keeps the list exact. |

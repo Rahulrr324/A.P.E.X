@@ -11,6 +11,7 @@
 import { ValidationError } from '../errors.js';
 import { redactSecrets } from '../security/secrets.js';
 import { CONTROL_CHARS } from '../util.js';
+import { chunksFromResult, StreamChunkType } from './streaming.js';
 
 // Model text is untrusted. Control characters (including terminal escape codes)
 // are removed before the text reaches the user, the history, or the audit log.
@@ -470,6 +471,90 @@ export class OpenAICompatibleBackend extends HttpBackend {
     };
   }
 
+  // T-52: SSE streaming (the OpenAI-compatible `stream: true` protocol). The same request rules
+  // as complete(), but the body is read incrementally and each delta is emitted through onChunk as
+  // it arrives: the time to first token is then a real observation, not an estimate. `complete()`
+  // is untouched - a provider without stream support keeps using it.
+  async streamComplete({ system, prompt, timeoutMs, signal = null, headers = null }, onChunk) {
+    const body = {
+      model: this.model,
+      temperature: 0,
+      stream: true,
+      max_tokens: this.maxTokens,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: prompt },
+      ],
+    };
+    const started = Date.now();
+    const elapsed = () => Date.now() - started;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    let ttftMs = null;
+    let text = '';
+    let sawDone = false;
+    try {
+      let res;
+      try {
+        res = await this.fetchImpl(this.origin + this.basePath + '/v1/chat/completions', {
+          method: 'POST',
+          signal: controller ? controller.signal : undefined,
+          headers: { 'content-type': 'application/json', ...(headers ?? {}) },
+          body: JSON.stringify(body),
+        });
+      } catch (err) {
+        const code = err?.name === 'AbortError' ? (signal?.aborted ? 'ABORTED' : 'TIMEOUT') : 'UNREACHABLE';
+        return failure(this.name, this.provider, code, 'the streaming request did not reach the endpoint', elapsed());
+      }
+      if (!res || res.ok !== true) {
+        return failure(this.name, this.provider, 'HTTP_ERROR', `endpoint returned HTTP ${res ? res.status : 'unavailable'}`, elapsed());
+      }
+      const reader = res.body && typeof res.body.getReader === 'function' ? res.body.getReader() : null;
+      if (!reader) return failure(this.name, this.provider, 'INTERRUPTED', 'the streaming response had no readable body', elapsed());
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (ttftMs === null) ttftMs = elapsed();
+        buffer += decoder.decode(value, { stream: true });
+        let nl;
+        while ((nl = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, nl).trim();
+          buffer = buffer.slice(nl + 1);
+          if (!line.startsWith('data:')) continue;
+          const payload = line.slice(5).trim();
+          if (payload === '[DONE]') {
+            sawDone = true;
+            return {
+              ok: true, text, latencyMs: elapsed(), ttftMs,
+              backend: this.name, provider: this.provider, model: this.model,
+              usage: null,
+            };
+          }
+          try {
+            const parsed = JSON.parse(payload);
+            const delta = parsed?.choices?.[0]?.delta?.content;
+            if (typeof delta === 'string' && delta.length > 0) {
+              text += delta;
+              if (typeof onChunk === 'function') onChunk({ type: StreamChunkType.TEXT, text: delta });
+            }
+          } catch {
+            // a line that is not JSON is skipped: one bad event does not poison the stream
+          }
+        }
+      }
+      // The body ended without a [DONE] event: an incomplete stream is a failure, not a short
+      // answer (src/model/streaming.js's rule, enforced here too).
+      return failure(this.name, this.provider, 'INTERRUPTED', 'the stream ended without a done event', elapsed());
+    } catch (err) {
+      const code = err?.name === 'AbortError' ? (signal?.aborted ? 'ABORTED' : 'TIMEOUT') : 'INTERRUPTED';
+      return failure(this.name, this.provider, code, 'the streaming response ended early', elapsed());
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   async complete({ system, prompt, timeoutMs, signal = null, headers = null }) {
     const body = {
       model: this.model,
@@ -702,6 +787,49 @@ export class ModelGateway {
       ...(headers ? { headers } : {}),
     });
     return wrap(result);
+  }
+
+  // T-52: the streaming entry point. When the backend streams (SSE), chunks are emitted through
+  // onChunk AS THEY ARRIVE and the time to first token is a real observation. When it does not,
+  // complete() runs and its finished answer is emitted as chunk events labelled simulated - the
+  // caller sees the same vocabulary either way, and the label says which one it was.
+  async stream(request = {}, onChunk = null) {
+    const { system = '', prompt, timeoutMs, requestId = null, signal = null, headers = null } = request;
+    const id = typeof requestId === 'string' ? requestId.slice(0, 100) : null;
+    const wrap = (result) => ({
+      ...result,
+      requestId: id,
+      class: classifyGatewayResult(result),
+      provenance: {
+        ...provenanceOf(result.backend ?? this.backend.name, result.provider ?? this.backend.provider, result.model ?? null, id),
+      },
+    });
+    if (typeof this.backend.streamComplete !== 'function') {
+      const result = await this.complete(request);
+      if (result.ok === true && typeof onChunk === 'function') {
+        for await (const chunk of chunksFromResult(result)) onChunk(chunk);
+      }
+      return { ...wrap(result), streamed: false };
+    }
+    if (!this.isConfigured()) return wrap(failure(this.backend.name, this.backend.provider, 'NOT_CONFIGURED', 'no inference backend is configured'));
+    if (typeof prompt !== 'string' || prompt.trim().length === 0) {
+      return wrap(failure(this.backend.name, this.backend.provider, 'INVALID_PROMPT', 'prompt must be non-empty text'));
+    }
+    if (signal?.aborted === true) {
+      return wrap(failure(this.backend.name, this.backend.provider, 'ABORTED', 'the request was cancelled before it was sent'));
+    }
+    const budget = contextBudget({ system, prompt, maxTokens: this.maxTokens, maxContextTokens: this.maxContextTokens });
+    if (budget.exceeds) {
+      return wrap(failure(this.backend.name, this.backend.provider, 'CONTEXT_TOO_LARGE', 'the assembled request exceeds the declared context window; the request was not sent'));
+    }
+    const result = await this.backend.streamComplete({
+      system: String(system),
+      prompt,
+      timeoutMs: timeoutMs ?? this.timeoutMs,
+      signal,
+      ...(headers ? { headers } : {}),
+    }, onChunk);
+    return { ...wrap(result), streamed: true };
   }
 }
 

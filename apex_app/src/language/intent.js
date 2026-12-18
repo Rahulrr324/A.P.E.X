@@ -418,19 +418,46 @@ export function isQuestionAbout(utterance) {
   return HEDGE.test(text) || /^(what|how|why|when|where|who|which|does|do|is|are|can|could|should|tell me about)\b/.test(text);
 }
 
+// T-52: runtime phrase extensions - owner-approved phrase patterns from the Evolution Lab.
+// Each entry is { phrase, capabilityId }: a phrase that now routes to an EXISTING capability. The
+// list is runtime state (data/router-patterns.json), never source; the lab validates, evaluates and
+// applies it with backup, drift detection and rollback. The matcher only ever reads it.
+let PHRASE_EXTENSIONS = [];
+
+export function setPhraseExtensions(entries) {
+  PHRASE_EXTENSIONS = Array.isArray(entries)
+    ? entries.filter((e) => e && typeof e.phrase === 'string' && typeof e.capabilityId === 'string'
+      && e.phrase.trim().length > 0 && e.phrase.length <= 200 && typeof capabilityById(e.capabilityId) === 'object')
+    : [];
+  return PHRASE_EXTENSIONS.length;
+}
+
+export function getPhraseExtensions() {
+  return PHRASE_EXTENSIONS.map((e) => ({ ...e }));
+}
+
 /**
- * MATCH. Produces the ranked candidate list for an utterance. Pure: no state, no clock beyond the injected one.
+ * MATCH. Produces the ranked candidate list for an utterance. Pure: no state, no clock beyond the
+ * injected one. `extensions` lets a caller (the Evolution Lab's evaluator) score candidate phrase
+ * patterns without touching the live list; it defaults to the approved runtime list.
  */
-export function matchCandidates(utterance, { limit = 3 } = {}) {
+export function matchCandidates(utterance, { limit = 3, extensions = null } = {}) {
   const text = normalize(utterance);
   if (text.length === 0) return [];
+  const extra = extensions === null ? PHRASE_EXTENSIONS : extensions;
   const scored = [];
   for (const capability of CAPABILITIES) {
     let best = 0;
     let bestPhrase = null;
-    for (const phrase of [...capability.phrases, ...capability.synonyms]) {
+    const phrases = [...capability.phrases, ...capability.synonyms];
+    for (const phrase of phrases) {
       const score = phraseScore(phrase, text);
       if (score > best) { best = score; bestPhrase = phrase; }
+    }
+    for (const entry of extra) {
+      if (entry.capabilityId !== capability.capabilityId) continue;
+      const score = phraseScore(entry.phrase, text);
+      if (score > best) { best = score; bestPhrase = entry.phrase; }
     }
     if (best > 0) scored.push({ capabilityId: capability.capabilityId, capability, score: best, phrase: bestPhrase });
   }
@@ -444,7 +471,7 @@ export function matchCandidates(utterance, { limit = 3 } = {}) {
  * `tier` records WHICH tier answered, so a report can say how much reach Tier 1 added without guessing.
  */
 export function understand(utterance, {
-  now = new Date(), state = null, tier0 = null, limit = 3,
+  now = new Date(), state = null, tier0 = null, limit = 3, extensions = null,
 } = {}) {
   const text = normalize(utterance);
   const base = {
@@ -552,7 +579,7 @@ export function understand(utterance, {
   }
 
   // ---- TIER 1: fuzzy match against the registry ----
-  const scored = matchCandidates(utterance, { limit });
+  const scored = matchCandidates(utterance, { limit, extensions });
   if (scored.length === 0) {
     return Object.freeze({
       ...base,

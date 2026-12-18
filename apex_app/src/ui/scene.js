@@ -566,6 +566,7 @@ const SCENE_PAGE_BASE = `<!doctype html>
        state and one click turns the provider off when it is on. OFF is the default and the readout
        says so until the owner has actually enabled it. -->
   <button type="button" id="scene-cloud" aria-pressed="false" data-cloud="off" class="badge cloud">CLOUD THINKING: OFF</button>
+  <span id="scene-local" class="badge cloud" data-local="off">LOCAL: OFF</span>
   <span class="badge" id="scene-status">status: reading</span>
   <!-- A2: output-only sound, OFF by default. aria-pressed carries the state, and the button is the
        only path to enabling it - there is no autoplay and no listening path anywhere in this page. -->
@@ -664,6 +665,7 @@ ${CORE_SVG}
   <input id="scene-input" name="command" type="text" placeholder="What do you need?" aria-describedby="scene-reply">
   <button type="submit" id="scene-send">Send</button>
   <p class="scene-reply" id="scene-reply" role="status" aria-live="polite"></p>
+  <p class="scene-stages" id="scene-stages" role="status" aria-live="polite"></p>
 </form>
 <script src="/scene.js" defer></script>
 </body>
@@ -1448,11 +1450,23 @@ export const SCENE_CLIENT = `'use strict';
       : '';
     cloudButton.textContent = 'CLOUD THINKING: ' + (cloud.enabled ? (enabledTiers ? 'ON (' + enabledTiers + ')' : 'ON') : 'OFF');
   }
+  var localEl = document.getElementById('scene-local');
+  function renderLocal(state) {
+    if (!localEl) return;
+    var cloud = state && state.cloud ? state.cloud : null;
+    if (!cloud || !cloud.tiers || typeof cloud.tiers.local !== 'object' || typeof cloud.tiers.local.enabled !== 'boolean') {
+      localEl.setAttribute('data-local', 'unknown');
+      localEl.textContent = 'LOCAL: unavailable';
+      return;
+    }
+    localEl.setAttribute('data-local', cloud.tiers.local.enabled ? 'on' : 'off');
+    localEl.textContent = 'LOCAL: ' + (cloud.tiers.local.enabled ? 'ON' : 'OFF');
+  }
   function pollCloud() {
     fetch('/api/state', { credentials: 'same-origin' })
       .then(function (response) { return response.ok ? response.json() : null; })
-      .then(function (state) { renderCloud(state); })
-      .catch(function () { renderCloud(null); });
+      .then(function (state) { renderCloud(state); renderLocal(state); })
+      .catch(function () { renderCloud(null); renderLocal(null); });
   }
   pollCloud();
   window.setInterval(pollCloud, 5000);
@@ -2479,6 +2493,20 @@ export const SCENE_CLIENT = `'use strict';
     return summary + ' (' + kind + ')';
   }
 
+  // T-52: the request's stage pipeline (ack -> plan -> approve if needed -> act -> verify ->
+  // summary), shown beside the reply as the request runs. Calm, dry, no wit: the stages say what
+  // happened, nothing more.
+  function renderStages(stages) {
+    var el = document.getElementById('scene-stages');
+    if (!el) return;
+    if (!stages || !stages.length) { el.textContent = ''; return; }
+    var parts = [];
+    for (var i = 0; i < stages.length; i += 1) {
+      parts.push(stages[i].stage + ': ' + stages[i].status);
+    }
+    el.textContent = parts.join('  ·  ');
+  }
+
   function postLine(line) {
     return fetch('/api/command/dispatch', {
       method: 'POST',
@@ -2532,6 +2560,7 @@ export const SCENE_CLIENT = `'use strict';
           reply.removeAttribute('data-pending');
           reply.setAttribute('data-status', String(result.status));
           if (result.status === 200) {
+            renderStages(result.body && result.body.stages ? result.body.stages : null);
             // Deterministic command-bar, refusal, and clarification receipts are answers, not decoration.
             // Skip the character-by-character animation so it cannot dominate measured reply latency.
             if (['command_bar', 'unsupported', 'clarify'].indexOf(result.body && result.body.routeKind) >= 0) typeReplyFast(receiptLine(result.body));

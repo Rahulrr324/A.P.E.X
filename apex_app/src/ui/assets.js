@@ -79,6 +79,8 @@ export const UI_PAGE = `<!doctype html>
          click turns the provider off when it is on. OFF is the default. -->
     <span class="strip-item"><span class="strip-key">CLOUD</span>
       <button id="cloud-compact" class="strip-value" type="button" aria-pressed="false" data-cloud="off">OFF</button></span>
+    <span class="strip-item"><span class="strip-key">LOCAL</span>
+      <span id="local-compact" class="strip-value" data-local="off">OFF</span></span>
     <span class="strip-item"><span class="strip-key">PENDING</span>
       <span id="approvals-compact" class="strip-value">—</span></span>
     <span class="strip-item"><span class="strip-key">BREACHED</span>
@@ -2684,6 +2686,7 @@ ${CLIENT_CONTRACT_SOURCE}\nconst els = {
   coreStateCompact: document.getElementById('core-state-compact'),
   latchCompact: document.getElementById('latch-compact'),
   cloudCompact: document.getElementById('cloud-compact'),
+  localCompact: document.getElementById('local-compact'),
   approvalsCompact: document.getElementById('approvals-compact'),
   watchpointsCompact: document.getElementById('watchpoints-compact'),
   measuresTrigger: document.getElementById('measures-trigger'),
@@ -4557,6 +4560,12 @@ function renderDispatchReceipt(receipt) {
   const trail = Array.isArray(receipt.tierTrail) ? receipt.tierTrail : [];
   if (trail.length > 0) {
     rows.push(['Tried', trail.map((t) => String(t.tier) + ': ' + String(t.outcome)).join(' -> ')]);
+  }
+  // T-52: the stage pipeline - ack -> plan -> approve if needed -> act -> verify -> summary -
+  // exactly as the dispatch recorded it.
+  const stages = Array.isArray(receipt.stages) ? receipt.stages : [];
+  if (stages.length > 0) {
+    rows.push(['Stages', stages.map((st) => String(st.stage) + ': ' + String(st.status)).join('  ·  ')]);
   }
   if (receipt.detail) rows.push(['Detail', String(receipt.detail)]);
   for (const [term, value] of rows) {
@@ -7452,7 +7461,7 @@ function renderWorldClaims(worldResult) {
 // BEFORE the request; the server's policy is still the thing that decides, and this list is asserted
 // against it in the unit suite so the two cannot drift.
 const EVOLUTION_PROTECTED = ['src/executive/', 'src/security/', 'src/governance/', 'src/autonomy/',
-  'src/workshop/applier.js', 'data/safety-latch.json', 'data/autonomy-matrix.json'];
+  'src/workshop/applier.js', 'data/safety-latch.json', 'data/autonomy-matrix.json', 'tests/', 'tests/corpus/'];
 
 const EVOLUTION_LABEL = {
   not_requested: 'no promotion requested',
@@ -9315,6 +9324,16 @@ function syncHeaderStrip() {
       els.cloudCompact.dataset.cloud = cloud.enabled ? 'on' : 'off';
       els.cloudCompact.setAttribute('aria-pressed', cloud.enabled ? 'true' : 'false');
     }
+  }
+  if (els.localCompact) {
+    // T-52: the LOCAL tier readout, beside CLOUD. Read-only: the one-click-off stays on the CLOUD
+    // control and stops every tier. Unavailable reads 'unavailable', never a guess.
+    const localOn = state.last && state.last.cloud && state.last.cloud.tiers
+      && state.last.cloud.tiers.local && state.last.cloud.tiers.local.enabled === true;
+    const localKnown = state.last && state.last.cloud && state.last.cloud.tiers
+      && state.last.cloud.tiers.local && typeof state.last.cloud.tiers.local.enabled === 'boolean';
+    els.localCompact.textContent = localKnown ? (localOn ? 'ON' : 'OFF') : 'unavailable';
+    els.localCompact.dataset.local = localKnown ? (localOn ? 'on' : 'off') : 'unknown';
   }
   if (els.approvalsCompact) {
     const pending = state.pendingApprovalCount;

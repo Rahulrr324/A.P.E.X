@@ -19,6 +19,10 @@ import { State, collectDiagnostics, dataDirLabel, renderDiagnostics, safeText } 
 import { collectHealth, renderHealth } from './health.js';
 import { DOCTOR_BUDGET_MS, DOCTOR_SCHEMA, createDoctor } from './system/doctor.js';
 import { BENCH_ENV_SCHEMA, collectEnvironment, renderEnvironment } from './system/bench-env.js';
+import { loadProviderPool } from './model/provider-pool.js';
+import { runBench, renderBench } from './model/bench.js';
+import { collectModelDoctor, renderModelDoctor } from './system/doctor-model.js';
+import { createGateway as createModelGateway } from './model/gateway.js';
 import { MAX_WORLD_LIMIT } from './world/world-state.js';
 import { runRuntimeCommand } from './runtime/cli.js';
 import { runDaemonCommand, runAutostartCommand } from './daemon/cli.js';
@@ -43,9 +47,12 @@ Usage:
   node bin/apex.js status [--model]      subsystem counts (--model probes the endpoint; no inference)
   node bin/apex.js capabilities [words...] [--json]   registered actions, optionally filtered (read-only)
   node bin/apex.js model contracts [--json]           declared provider capabilities, limits and trust boundary (no endpoint is contacted)
+  node bin/apex.js model bench [--json]               measure every configured provider (time to first token, tokens/s, JSON validity) and rank them; results are labelled real or simulated and saved under the user profile
   node bin/apex.js neural contract [--json]           declared neural runtime boundary, limits and isolation (no runtime is contacted; no inference)
   node bin/apex.js diagnose [--model]    read-only preflight: config, stores, guidance (--model probes; no inference)
   node bin/apex.js doctor [--json]       six read-only checks in under 500 ms: safety latch, ECP authority, stores, capabilities, browser, workspace sensor
+  node bin/apex.js doctor model [--json] [--write]
+                                         model setup: detect a running Ollama (loopback only), list models, run the bench, write the user-profile pool config (--write) and print the exact model-pull lines for the owner to run; downloads nothing, starts nothing
   node bin/apex.js bench-env [--json] [--write <file>]
                                          read the machine (CPU, cores, RAM, GPU, OS edition, AVX2) for a later
                                          benchmark; downloads nothing, starts nothing, measures no speed
@@ -1249,11 +1256,35 @@ export async function main(argv, {
     }
 
     if (command === 'model') {
+      const { flags, rest } = parseFlags(args, ['json']);
+      if (rest.length === 1 && rest[0] === 'bench') {
+        // T-52: measure the owner's provider pool. Every provider the profile lists is called a
+        // few times over its own configured endpoint; the numbers come back labelled 'real-run'
+        // or 'simulated' and the ranking is saved under the user profile, never the repository.
+        const pool = loadProviderPool();
+        if (pool.providers.length === 0) {
+          err('no providers are configured; run `node bin/apex.js doctor model` first');
+          return 1;
+        }
+        const benchProviders = pool.providers.map((provider) => ({
+          ...provider,
+          gateway: createModelGateway({
+            url: provider.baseUrl,
+            name: provider.model,
+            provider: 'openai',
+            allowRemote: provider.tier === 'cloud',
+            timeoutMs: 30_000,
+            maxTokens: 512,
+          }),
+        }));
+        const doc = await runBench({ providers: benchProviders, samples: 3, jsonAttempts: 2 });
+        out(flags.json ? JSON.stringify(doc, null, 2) : renderBench(doc));
+        return 0;
+      }
       // Declarations only. Unlike `status --model`, this never probes the endpoint: it reports what
       // the configured backend and APEX's transport declare, each marked unverified.
-      const { flags, rest } = parseFlags(args, ['json']);
       if (rest.length !== 1 || rest[0] !== 'contracts') {
-        err('usage: node bin/apex.js model contracts [--json]');
+        err('usage: node bin/apex.js model contracts [--json] | model bench [--json]');
         return 2;
       }
       const res = await app.controller.modelContracts();
@@ -1294,8 +1325,27 @@ export async function main(argv, {
     // T-35 Step 3: the doctor. Six read-only checks inside a stated budget, and a non-zero exit
     // whenever one of them could not pass - a degraded or failed check is never reported as ok.
     if (command === 'doctor') {
-      const { flags, rest } = parseFlags(args, ['json']);
-      rejectUnexpected(rest, 'doctor [--json]');
+      const { flags, rest } = parseFlags(args, ['json', 'write']);
+      if (rest.length === 1 && rest[0] === 'model') {
+        // T-52: the model setup assistant. Detects an already-running Ollama on loopback, lists
+        // its models, benches the providers that would be configured, writes the user-profile pool
+        // config only with --write, and prints the exact `ollama pull` lines for the owner to run.
+        // It downloads nothing and starts nothing.
+        const report = await collectModelDoctor({
+          write: flags.write === true,
+          gatewayFactory: (provider) => createModelGateway({
+            url: provider.baseUrl,
+            name: provider.model,
+            provider: 'openai',
+            allowRemote: provider.tier === 'cloud',
+            timeoutMs: 30_000,
+            maxTokens: 512,
+          }),
+        });
+        out(flags.json ? JSON.stringify(report, null, 2) : renderModelDoctor(report));
+        return 0;
+      }
+      rejectUnexpected(rest, 'doctor [--json] | doctor model [--json] [--write]');
       const doctor = createDoctor({ app, dataDir: app.dataDir });
       const report = await doctor.run();
       if (flags.json) {

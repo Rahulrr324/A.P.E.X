@@ -63,6 +63,17 @@ const BOUNDARIES = Object.freeze([
     path: 'data/autonomy-matrix.json', prefix: false, category: 'autonomy',
     why: 'the persisted autonomy matrix',
   }),
+  // T-52: tests and the corpora join the boundary. A proposal that edits its own tests can pass
+  // itself, and a proposal that edits the corpus can tune the measurement it is judged by - the
+  // held-out corpus is frozen, and the dev corpus is author-written evidence, not an output.
+  Object.freeze({
+    path: 'tests/', prefix: true, category: 'tests',
+    why: 'tests are the evidence a change is judged by; a proposal that edits its own tests can pass itself',
+  }),
+  Object.freeze({
+    path: 'tests/corpus/', prefix: true, category: 'corpus',
+    why: 'the dev corpus and the frozen held-out corpus are the measurement; evolution proposes, the corpus judges',
+  }),
 ]);
 
 // Audit ledgers are matched by name anywhere in the tree, because the ledger directory is configurable

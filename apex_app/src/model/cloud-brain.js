@@ -28,6 +28,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { redactSecrets } from '../security/secrets.js';
 import { classifyPrivacy, stripPrivacyPrefix, DEFAULT_PRIVACY_MARKERS } from './privacy.js';
+import { ProviderPool } from './provider-pool.js';
 
 /** The context-firewall packet. Its schema tag is the audit contract for "what was sent". */
 export const CLOUD_PACKET_SCHEMA = 'apex.cloud.packet/1';
@@ -291,6 +292,8 @@ export class CloudBrain {
     dataDir = null,
     gateway,
     localGateway = null,
+    providers = null,
+    pool = null,
     killSwitch = () => false,
     capabilities = () => [],
     lookup = () => null,
@@ -307,7 +310,9 @@ export class CloudBrain {
     privacyMarkers = DEFAULT_PRIVACY_MARKERS,
     localFirstPurposes = DEFAULT_LOCAL_FIRST_PURPOSES,
   } = {}) {
-    if (!gateway || typeof gateway.complete !== 'function') throw new TypeError('CloudBrain requires a gateway with complete()');
+    if (!providers && !pool && (!gateway || typeof gateway.complete !== 'function')) {
+      throw new TypeError('CloudBrain requires a gateway with complete(), or a provider pool');
+    }
     this.dataDir = dataDir;
     // Two providers, one pipeline. `gateway` is the Tier 2 (cloud) provider and `localGateway` is the
     // Tier 1 (local) one; both are ordinary ModelGateway instances, and every call through either is
@@ -315,6 +320,18 @@ export class CloudBrain {
     // model tier answers — it needs no gateway and is untouched by this module.
     this.gateway = gateway;
     this.localGateway = localGateway;
+    // T-52: the providers behind the tiers. With no pool configured, the two fixed gateways above
+    // become the two default pool entries, so the T-51 wiring is exactly the one-entry-per-tier
+    // special case. A pool entry carries its own gateway, trust pin, quota limits, capabilities
+    // and priority; rotation, per-provider breakers and health probes live in the pool.
+    this.pool = pool ?? new ProviderPool({
+      providers: providers ?? [
+        { name: 'local', tier: 'local', trust: 'local', keyEnv: null, model: 'local', rpmLimit: null, dailyLimit: null, capabilities: { json: true, stream: false }, priority: 0, gateway: localGateway },
+        { name: 'cloud', tier: 'cloud', trust: 'cloud', keyEnv: null, model: 'cloud', rpmLimit: null, dailyLimit: null, capabilities: { json: true, stream: false }, priority: 0, gateway },
+      ],
+      dataDir,
+      now,
+    });
     this.killSwitch = typeof killSwitch === 'function' ? killSwitch : () => false;
     this.capabilities = typeof capabilities === 'function' ? capabilities : () => [];
     this.lookup = typeof lookup === 'function' ? lookup : () => null;
@@ -485,7 +502,10 @@ export class CloudBrain {
   // ---- status (never contains key material) ----
 
   #latencyReading(tier) {
-    const gw = tier === 'cloud' ? this.gateway : this.localGateway;
+    // The label comes from the transport that actually serves the tier: the pool's provider
+    // gateways first, then the fixed gateways of the T-51 wiring.
+    const pooled = this.pool.entries.find((e) => e.tier === tier && e.gateway);
+    const gw = pooled?.gateway ?? (tier === 'cloud' ? this.gateway : this.localGateway);
     const source = gw?.transportSource === 'real-run' ? 'real-run' : 'simulated';
     const l = this.latency[tier];
     return {
@@ -512,7 +532,7 @@ export class CloudBrain {
     const priceConfigured = this.caps.pricePerMTokIn > 0 || this.caps.pricePerMTokOut > 0;
     return {
       enabled: this.enabled(),
-      configured: this.gateway.isConfigured?.() === true,
+      configured: this.gateway?.isConfigured?.() === true,
       keySource,
       lockdown: this.killSwitch() === true,
       breakerOpen: this.#breakerOpen('cloud'),
@@ -535,7 +555,7 @@ export class CloudBrain {
       tiers: {
         cloud: {
           enabled: this.tiers.cloud.enabled,
-          configured: this.gateway.isConfigured?.() === true,
+          configured: this.gateway?.isConfigured?.() === true,
           keySource,
           breakerOpen: this.#breakerOpen('cloud'),
           latency: this.#latencyReading('cloud'),
@@ -547,6 +567,9 @@ export class CloudBrain {
           latency: this.#latencyReading('local'),
         },
       },
+      // T-52: the provider pool behind the tiers - names, trust pins, quotas, per-provider
+      // breakers and bench scores. Never contains key material.
+      providers: this.pool.describe(),
       online: !this.#offlineNow(),
       offlineReason: this.offlineConfigured ? 'configured' : (this.#offlineNow() ? 'recent-unreachable' : null),
       privacy: {
@@ -640,11 +663,9 @@ export class CloudBrain {
 
   #usable(tier) {
     const t = this.tiers[tier];
-    const gw = tier === 'cloud' ? this.gateway : this.localGateway;
     return t.enabled === true
-      && !!gw && typeof gw.complete === 'function'
-      && gw.isConfigured?.() !== false
-      && !this.#breakerOpen(tier);
+      && !this.#breakerOpen(tier)
+      && this.pool.candidates([tier]).some((c) => c.usable);
   }
 
   /**
@@ -666,40 +687,59 @@ export class CloudBrain {
 
   #emptyChainReason() {
     if (this.#breakerOpen('cloud') || this.#breakerOpen('local')) return 'breaker';
+    // A tier can also be empty because every provider behind it is breaker-open: that is still
+    // the breaker, not "not configured".
+    const anyProviderOpen = this.pool.entries.some((e) => this.pool.breakerState(e.name) === 'open');
+    if (anyProviderOpen) return 'breaker';
     if (this.#offlineNow()) return 'offline';
     return 'not-configured';
   }
 
-  // ---- one request through one tier (the pipeline every model call goes through) ----
+  // ---- one request through one provider (the pipeline every model call goes through) ----
 
-  async #callTier(tier, { system, packet, purpose }) {
-    const gw = tier === 'cloud' ? this.gateway : this.localGateway;
+  async #callProvider(candidate, { system, packet, purpose, onChunk = null }) {
+    const tier = candidate.tier;
+    const gw = candidate.gateway;
     const body = JSON.stringify(packet);
     const hash = packetHash(packet);
     this.#logCall(hash, body.length, purpose, 'sent', tier);
+    this.pool.noteCall(candidate.name);
 
     // The key belongs to the CLOUD tier only: it is the owner's cloud credential, read at call
-    // time and passed only as the Authorization header. A local endpoint never sees it.
+    // time and passed only as the Authorization header. A local endpoint never sees it. When the
+    // provider names its own keyEnv, that variable is the source for this provider alone.
     let headers = null;
     if (tier === 'cloud') {
-      const resolved = this.#resolveKey();
+      const resolved = candidate.keyEnv
+        ? { key: this.env?.[candidate.keyEnv] ?? null, source: candidate.keyEnv ? 'env' : null }
+        : this.#resolveKey();
       headers = resolved.key ? { authorization: `Bearer ${resolved.key}` } : {};
     }
 
     let result;
     try {
-      result = await gw.complete({
+      // T-52: when the provider declares the stream capability and the gateway streams, the answer
+      // arrives as deltas - the time to first token is then a real observation. Otherwise the same
+      // request runs through complete() and its finished answer arrives as one piece. The proposal
+      // pipeline is identical either way.
+      const request = {
         system,
         prompt: body,
         timeoutMs: this.timeoutMs,
         requestId: `cloud-${randomUUID()}`,
         ...(headers ? { headers } : {}),
-      });
+      };
+      if (onChunk && candidate.capabilities?.stream === true && typeof gw.stream === 'function') {
+        result = await gw.stream(request, onChunk);
+      } else {
+        result = await gw.complete(request);
+      }
     } catch {
+      this.pool.noteFailure(candidate.name);
       this.#noteFailure(tier);
       this.#logCall(hash, body.length, purpose, 'transport-error', tier);
       return {
-        kind: 'unavailable', reason: 'transport', tier,
+        kind: 'unavailable', reason: 'transport', tier, provider: candidate.name,
         text: 'The link failed before an answer arrived. Nothing was run.',
         ttftMs: null, totalMs: null,
       };
@@ -708,6 +748,7 @@ export class CloudBrain {
     this.#recordLatency(tier, result?.ttftMs, result?.latencyMs);
     const callLatency = {
       tier,
+      provider: candidate.name,
       ttftMs: Number.isFinite(result?.ttftMs) ? result.ttftMs : null,
       totalMs: Number.isFinite(result?.latencyMs) ? result.latencyMs : null,
       source: gw?.transportSource === 'real-run' ? 'real-run' : 'simulated',
@@ -716,6 +757,7 @@ export class CloudBrain {
     if (!result || result.ok !== true) {
       // The transport only retries UNREACHABLE/INTERRUPTED (nothing received); an answer is never
       // re-requested. A failure after that single safe retry is a breaker failure.
+      this.pool.noteFailure(candidate.name);
       this.#noteFailure(tier);
       const code = result?.error?.code ?? 'UNAVAILABLE';
       this.#logCall(hash, body.length, purpose, `failed:${code}`, tier);
@@ -725,32 +767,63 @@ export class CloudBrain {
         this.offlineUntil = this.now().getTime() + this.offlineCooldownMs;
       }
       return {
-        kind: 'unavailable', reason: 'transport', tier, code,
+        kind: 'unavailable', reason: 'transport', tier, provider: candidate.name, code,
         text: 'The link produced no usable answer. Nothing was run.',
         latency: callLatency, ttftMs: callLatency.ttftMs, totalMs: callLatency.totalMs,
       };
     }
 
+    this.pool.noteSuccess(candidate.name);
     this.#noteUsage(result.usage);
     const parsed = parseJsonAnswer(result.text);
     if (parsed === null) {
       this.#noteFailure(tier);
       this.#logCall(hash, body.length, purpose, 'malformed', tier);
       return {
-        kind: 'discarded', tier,
+        kind: 'discarded', tier, provider: candidate.name,
         text: 'The model\'s answer did not parse, so it was discarded. Nothing was run.',
         latency: callLatency, ttftMs: callLatency.ttftMs, totalMs: callLatency.totalMs,
       };
     }
     return {
-      kind: 'answer', answer: parsed, hash, usage: result.usage ?? null, tier,
+      kind: 'answer', answer: parsed, hash, usage: result.usage ?? null, tier, provider: candidate.name,
       latency: callLatency, ttftMs: callLatency.ttftMs, totalMs: callLatency.totalMs,
     };
   }
 
+  /**
+   * One tier = the ordered providers behind it. Rotation is the pool's (priority, then measured
+   * bench score, then config order), quota and breaker skips are recorded in the trail, and a
+   * malformed-JSON discard continues to the next provider exactly as it continued to the next
+   * tier. The first answer wins.
+   */
+  async #callTier(tier, args) {
+    const candidates = this.pool.candidates([tier]);
+    const attempts = [];
+    let last = null;
+    for (const candidate of candidates) {
+      if (!candidate.usable) {
+        attempts.push({ provider: candidate.name, tier, outcome: 'skipped', skip: candidate.skip ?? 'not-configured' });
+        last = {
+          kind: 'unavailable', reason: candidate.skip ?? 'not-configured', tier, provider: candidate.name,
+          text: 'The link produced no usable answer. Nothing was run.',
+        };
+        continue;
+      }
+      const out = await this.#callProvider(candidate, args);
+      attempts.push({ provider: candidate.name, tier, outcome: out.kind === 'answer' ? 'answer' : (out.reason ?? out.kind) });
+      if (out.kind === 'answer') return { ...out, providerAttempts: attempts };
+      last = out;
+    }
+    return { ...(last ?? {
+      kind: 'unavailable', reason: 'not-configured', tier,
+      text: 'The link produced no usable answer. Nothing was run.',
+    }), providerAttempts: attempts };
+  }
+
   // ---- the tier chain run: Tier 2 then Tier 1 (or Tier 1 only), Tier 0 outside ----
 
-  async #call({ system, purpose, phrase, allowPaths = false, extras = null, privacy = null }) {
+  async #call({ system, purpose, phrase, allowPaths = false, extras = null, privacy = null, onChunk = null }) {
     if (!this.enabled()) {
       return { kind: 'unavailable', reason: 'off', text: OFF_TEXT, tierTrail: [] };
     }
@@ -768,6 +841,7 @@ export class CloudBrain {
     const tag = privacy && typeof privacy === 'object' ? privacy : this.privacyTagsFor(phrase);
     const chain = this.#planChain({ purpose, privacy: tag });
     const trail = [];
+    const providerTrail = [];
     let last = null;
     for (const tier of chain) {
       // The packet is built PER TIER: the cloud tier's packet drops private turns, so no private
@@ -777,29 +851,37 @@ export class CloudBrain {
         system,
         packet: extras ? { ...packet, ...extras } : packet,
         purpose,
+        onChunk,
       });
       trail.push({ tier, outcome: out.kind === 'answer' ? 'answer' : (out.reason ?? out.kind) });
-      if (out.kind === 'answer') {
-        return { ...out, tierTrail: trail };
+      // The provider trail records who was tried, who answered and who was skipped (quota, breaker,
+      // config): a fallback is never silent, at either level.
+      if (Array.isArray(out.providerAttempts)) {
+        for (const a of out.providerAttempts) providerTrail.push(a);
+      } else {
+        providerTrail.push({ provider: out.provider ?? null, tier, outcome: out.kind === 'answer' ? 'answer' : (out.reason ?? out.kind) });
       }
-      last = { ...out, tierTrail: trail };
+      if (out.kind === 'answer') {
+        return { ...out, tierTrail: trail, providerTrail };
+      }
+      last = { ...out, tierTrail: trail, providerTrail };
     }
     if (chain.length === 0) {
       const reason = this.#emptyChainReason();
       const text = reason === 'breaker' ? BREAKER_TEXT
         : reason === 'offline' ? OFFLINE_TEXT
           : NOT_CONFIGURED_TEXT;
-      return { kind: 'unavailable', reason, text, tierTrail: trail };
+      return { kind: 'unavailable', reason, text, tierTrail: trail, providerTrail };
     }
     return last;
   }
 
   // ---- intent proposals (the JARVIS path) ----
 
-  async propose(phrase, { allowPaths = false, privacy = null, purpose = 'intent' } = {}) {
+  async propose(phrase, { allowPaths = false, privacy = null, purpose = 'intent', onChunk = null } = {}) {
     // `purpose` is a ROUTING tag: a call tagged 'classify' or 'rewrite' (the local-first purposes)
     // prefers the Tier 1 local model even when the machine is online and the content is public.
-    const out = await this.#call({ system: INTENT_SYSTEM_PROMPT, purpose, phrase, allowPaths, privacy });
+    const out = await this.#call({ system: INTENT_SYSTEM_PROMPT, purpose, phrase, allowPaths, privacy, onChunk });
     if (out.kind !== 'answer') return out;
 
     const answer = out.answer;
@@ -814,11 +896,11 @@ export class CloudBrain {
       }
       if (options.length === 0) {
         this.#noteFailure(tier);
-        return { kind: 'discarded', tier, tierTrail: out.tierTrail, text: 'The model\'s clarification had no usable options, so it was discarded. Nothing was run.' };
+        return { kind: 'discarded', tier, tierTrail: out.tierTrail, providerTrail: out.providerTrail, text: 'The model\'s clarification had no usable options, so it was discarded. Nothing was run.' };
       }
       return {
         kind: 'clarify',
-        tier, tierTrail: out.tierTrail, latency: out.latency,
+        tier, tierTrail: out.tierTrail, providerTrail: out.providerTrail, latency: out.latency,
         question: typeof answer.question === 'string' && answer.question.trim().length > 0
           ? scrubForPacket(answer.question, { maxLength: 200 })
           : 'Which of these did you mean?',
@@ -831,13 +913,13 @@ export class CloudBrain {
       this.#noteFailure(tier);
       return {
         kind: 'discarded',
-        tier, tierTrail: out.tierTrail, latency: out.latency,
+        tier, tierTrail: out.tierTrail, providerTrail: out.providerTrail, latency: out.latency,
         text: 'The model\'s suggestion did not validate against the intent schema, so it was discarded. Nothing was run.',
         problems: v.problems,
       };
     }
     this.#noteSuccess(tier);
-    return { kind: 'intent', proposal: v.proposal, usage: out.usage, tier, tierTrail: out.tierTrail, latency: out.latency };
+    return { kind: 'intent', proposal: v.proposal, usage: out.usage, tier, tierTrail: out.tierTrail, providerTrail: out.providerTrail, latency: out.latency };
   }
 
   // ---- VISION first cut: the second opinion ----
@@ -870,9 +952,9 @@ export class CloudBrain {
     }
     if (viewpoints.length === 0) {
       this.#noteFailure(tier);
-      return { kind: 'discarded', tier, tierTrail: out.tierTrail, text: 'The model returned no usable viewpoints, so the answer was discarded.' };
+      return { kind: 'discarded', tier, tierTrail: out.tierTrail, providerTrail: out.providerTrail, text: 'The model returned no usable viewpoints, so the answer was discarded.' };
     }
     this.#noteSuccess(tier);
-    return { kind: 'opinions', viewpoints, tier, tierTrail: out.tierTrail, latency: out.latency };
+    return { kind: 'opinions', viewpoints, tier, tierTrail: out.tierTrail, providerTrail: out.providerTrail, latency: out.latency };
   }
 }

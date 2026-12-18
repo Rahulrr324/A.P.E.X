@@ -2813,7 +2813,32 @@ export function createUiServer({
         let receipt;
         try { receipt = await router.dispatch(body.line, { operationId: `ui-dispatch-${randomUUID()}` }); }
         finally { if (hasInputApproval) broadcast('input-status', { state: 'idle', target: 'Notepad' }); }
-        sendJson(res, 200, receipt);
+        // T-52: the response also carries the request's stage pipeline (ack -> plan -> approve if
+        // needed -> act -> verify -> summary) derived from what the dispatch REALLY did, and the
+        // reply text split into token chunks the HUD reveals one by one. Both are additive: the
+        // receipt fields the browser gates pin are untouched.
+        const stageList = [
+          { stage: 'ack', status: 'done' },
+          { stage: 'plan', status: 'done', detail: receipt.routeKind ?? null },
+          receipt.ecpDecision
+            ? { stage: 'approve', status: receipt.ecpDecision === 'authorized' ? 'done' : 'refused', detail: String(receipt.ecpDecision) }
+            : { stage: 'approve', status: 'not-needed', detail: null },
+          { stage: 'act', status: receipt.actionInvoked ? (receipt.verified === true ? 'done' : 'attempted') : 'none', detail: receipt.actionInvoked ?? null },
+          { stage: 'verify', status: receipt.verified === true ? 'verified' : (receipt.verified === false ? 'failed' : 'not-run'), detail: null },
+          { stage: 'summary', status: 'done', detail: null },
+        ];
+        const replyText = String(receipt.summary ?? '');
+        const replyChunks = replyText.split(/(?<=\s)/).filter((t) => t.length > 0).slice(0, 400);
+        sendJson(res, 200, {
+          ...receipt,
+          stages: stageList,
+          replyStream: {
+            // 'composed' = the reply text was composed by APEX and is revealed token by token;
+            // 'real-run' / 'simulated' = the text came from a model transport of that kind.
+            mode: receipt.latency?.source === 'real-run' ? 'real-run' : (receipt.tier && receipt.tier !== 'deterministic' ? (receipt.latency?.source ?? 'simulated') : 'composed'),
+            chunks: replyChunks,
+          },
+        });
         broadcast('command', { at: receipt.at, routeKind: receipt.routeKind });
         scheduleOwnerRefresh();
       } catch (err) {
