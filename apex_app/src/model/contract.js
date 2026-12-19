@@ -43,7 +43,7 @@ const DECLARED = Object.freeze({
     [ProviderCapability.TIMEOUT]: { state: CapabilityState.SUPPORTED, evidence: 'one deadline covers the request and reading its body' },
     [ProviderCapability.RETRY_BEFORE_ANSWER]: { state: CapabilityState.SUPPORTED, evidence: 'UNREACHABLE and INTERRUPTED attempts are retried; a timeout or a partial answer is never retried' },
     [ProviderCapability.USAGE_REPORTING]: { state: CapabilityState.WHEN_REPORTED, evidence: 'token counts and timings are recorded only when the server reports them' },
-    [ProviderCapability.STREAMING]: { state: CapabilityState.UNSUPPORTED, evidence: 'the backend reads one complete response; no partial text is delivered' },
+    [ProviderCapability.STREAMING]: { state: CapabilityState.SUPPORTED, evidence: 'the backend streams SSE deltas (stream: true) and delivers each token as it arrives; complete() still reads one whole response' },
   }),
   ollama: Object.freeze({
     [ProviderCapability.CHAT]: { state: CapabilityState.SUPPORTED, evidence: 'the backend sends /api/chat' },
@@ -83,7 +83,7 @@ export const MODEL_PROTOCOL_CONTRACTS = Object.freeze({
   }),
   streaming: Object.freeze({
     state: 'contract-only',
-    note: 'no configured backend streams; src/model/streaming.js defines a typed chunk contract that deterministic stubs and a future provider can share',
+    note: 'the OpenAI-compatible backend streams SSE deltas when the provider declares the stream capability; the Ollama native backend still reads one complete response. src/model/streaming.js is the shared chunk contract, and a completed answer is only ever replayed as chunks labelled simulated',
   }),
   cancellation: Object.freeze({
     state: 'implemented',

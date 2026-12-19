@@ -11,6 +11,7 @@
 import { ValidationError } from '../errors.js';
 import { redactSecrets } from '../security/secrets.js';
 import { CONTROL_CHARS } from '../util.js';
+import { chunksFromResult, StreamChunkType } from './streaming.js';
 
 // Model text is untrusted. Control characters (including terminal escape codes)
 // are removed before the text reaches the user, the history, or the audit log.
@@ -93,8 +94,12 @@ function backendMetadata({ promptTokens, completionTokens, totalNs, loadNs, prom
   return { usage: any(usage) ? usage : null, timings: any(timings) ? timings : null };
 }
 
-function failure(backend, provider, code, message, latencyMs = 0) {
-  return { ok: false, backend, provider, error: { code, message }, latencyMs };
+function failure(backend, provider, code, message, latencyMs = 0, ttftMs = null) {
+  return {
+    ok: false, backend, provider, error: { code, message }, latencyMs,
+    // Time to first response byte, measured by the transport. Absent when nothing was received.
+    ...(Number.isFinite(ttftMs) ? { ttftMs } : {}),
+  };
 }
 
 // Validate a configured endpoint. Loopback only unless explicitly allowed.
@@ -233,7 +238,7 @@ class HttpBackend {
     return { signal: combined, clear: () => clearTimeout(timer), abortedByCaller: () => signal?.aborted === true };
   }
 
-  async #attempt(method, pathname, body, timeoutMs, signal = null) {
+  async #attempt(method, pathname, body, timeoutMs, signal = null, extraHeaders = null) {
     const deadline = this.#signalFor(timeoutMs, signal);
     const started = Date.now();
     const elapsed = () => Date.now() - started;
@@ -243,7 +248,7 @@ class HttpBackend {
         res = await this.fetchImpl(this.origin + this.basePath + pathname, {
           method,
           signal: deadline.signal,
-          headers: body ? { 'content-type': 'application/json' } : {},
+          headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(extraHeaders ?? {}) },
           body: body ? JSON.stringify(body) : undefined,
         });
       } catch (err) {
@@ -255,6 +260,10 @@ class HttpBackend {
         const cause = err?.cause?.code || err?.code || 'NETWORK_ERROR';
         return { error: { code: 'UNREACHABLE', message: `could not reach the endpoint (${cause})` }, latencyMs: elapsed() };
       }
+      // Time to FIRST RESPONSE BYTE — the answer has begun to arrive. Measured by the transport so
+      // every tier's latency report means the same thing whatever the backend: the model's first
+      // token is only ever observed as the first byte of its response here (no streaming is claimed).
+      const ttftMs = elapsed();
       let read;
       try {
         read = await this.#readBody(res);
@@ -262,10 +271,10 @@ class HttpBackend {
         // The connection dropped after the response began, so the answer is incomplete.
         if (err?.name === 'AbortError') {
           return deadline.abortedByCaller()
-            ? { error: { code: 'ABORTED', message: 'the request was cancelled while its response was being read' }, latencyMs: elapsed() }
-            : { error: { code: 'TIMEOUT', message: `no complete response within ${timeoutMs} ms` }, latencyMs: elapsed() };
+            ? { error: { code: 'ABORTED', message: 'the request was cancelled while its response was being read' }, latencyMs: elapsed(), ttftMs }
+            : { error: { code: 'TIMEOUT', message: `no complete response within ${timeoutMs} ms` }, latencyMs: elapsed(), ttftMs };
         }
-        return { error: { code: 'INTERRUPTED', message: 'the connection was interrupted while reading the response' }, latencyMs: elapsed() };
+        return { error: { code: 'INTERRUPTED', message: 'the connection was interrupted while reading the response' }, latencyMs: elapsed(), ttftMs };
       }
       if (read.tooLarge) {
         // The status still decides the class: an oversized error body is an HTTP failure,
@@ -275,9 +284,10 @@ class HttpBackend {
           return {
             error: { code: 'HTTP_ERROR', message: `endpoint returned HTTP ${res.status}: ${detail}`, status: res.status, detail },
             latencyMs: elapsed(),
+            ttftMs,
           };
         }
-        return { error: { code: 'RESPONSE_TOO_LARGE', message: 'endpoint response exceeds the size limit' }, latencyMs: elapsed() };
+        return { error: { code: 'RESPONSE_TOO_LARGE', message: 'endpoint response exceeds the size limit' }, latencyMs: elapsed(), ttftMs };
       }
       const text = read.text;
       if (!res.ok) {
@@ -285,20 +295,23 @@ class HttpBackend {
         return {
           error: { code: 'HTTP_ERROR', message: `endpoint returned HTTP ${res.status}${detail ? `: ${detail}` : ''}`, status: res.status, detail },
           latencyMs: elapsed(),
+          ttftMs,
         };
       }
-      return { text, latencyMs: elapsed() };
+      return { text, latencyMs: elapsed(), ttftMs };
     } finally {
       deadline.clear();
     }
   }
 
-  // A timeout is never retried: the user would wait for the timeout twice.
-  async request(method, pathname, body, timeoutMs, signal = null) {
+  // A timeout is never retried: the user would wait for the timeout twice. Only UNREACHABLE and
+  // INTERRUPTED are retried (nothing was received), so an answer is never re-requested. Headers are
+  // per-request (the T-51 API key lives only in the Authorization header and nowhere else).
+  async request(method, pathname, body, timeoutMs, signal = null, extraHeaders = null) {
     let total = 0;
     let r;
     for (let attempt = 0; attempt <= this.retries; attempt += 1) {
-      r = await this.#attempt(method, pathname, body, timeoutMs, signal);
+      r = await this.#attempt(method, pathname, body, timeoutMs, signal, extraHeaders);
       total += r.latencyMs;
       if (!r.error || !RETRYABLE.has(r.error.code) || attempt === this.retries) break;
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
@@ -310,22 +323,23 @@ class HttpBackend {
   // as such, so the user knows to shorten the request rather than retry.
   httpFailure(r) {
     const e = r.error;
+    const ttft = Number.isFinite(r.ttftMs) ? r.ttftMs : null;
     if (e.code === 'TIMEOUT') {
       // Only the completion path gets this hint: a listing request that times out is not
       // slow because the model is loading.
-      return failure(this.name, this.provider, 'TIMEOUT', `${e.message} (a first request can be slower while the server loads the model)`, r.latencyMs);
+      return failure(this.name, this.provider, 'TIMEOUT', `${e.message} (a first request can be slower while the server loads the model)`, r.latencyMs, ttft);
     }
     if (e.code === 'HTTP_ERROR' && [400, 413, 422].includes(e.status) && /context|too (long|large)|exceed/i.test(e.detail ?? '')) {
-      return failure(this.name, this.provider, 'CONTEXT_TOO_LARGE', 'the prompt is larger than the model context window; shorten the request or use a model with a larger context', r.latencyMs);
+      return failure(this.name, this.provider, 'CONTEXT_TOO_LARGE', 'the prompt is larger than the model context window; shorten the request or use a model with a larger context', r.latencyMs, ttft);
     }
     // The endpoint answered, so this is not an outage or a bad base URL. If it says the
     // configured model does not exist, the model identifier is the problem.
     if (e.code === 'HTTP_ERROR' && e.status === 404
       && /model/i.test(e.detail ?? '')
       && /not (?:found|installed|available)|does not exist|unknown/i.test(e.detail ?? '')) {
-      return failure(this.name, this.provider, 'MODEL_NOT_FOUND', `model "${safeModelName(this.model)}" was not found by the endpoint; check APEX_MODEL_NAME`, r.latencyMs);
+      return failure(this.name, this.provider, 'MODEL_NOT_FOUND', `model "${safeModelName(this.model)}" was not found by the endpoint; check APEX_MODEL_NAME`, r.latencyMs, ttft);
     }
-    return failure(this.name, this.provider, e.code, e.message, r.latencyMs);
+    return failure(this.name, this.provider, e.code, e.message, r.latencyMs, ttft);
   }
 
   parseJson(text, latencyMs) {
@@ -336,7 +350,7 @@ class HttpBackend {
     }
   }
 
-  finishAnswer({ content, reasoning, finishReason, reportedModel, latencyMs, usage, timings, refused = false }) {
+  finishAnswer({ content, reasoning, finishReason, reportedModel, latencyMs, ttftMs = null, usage, timings, refused = false }) {
     // A provider refusal is not an empty answer and not a failure to reach the model. The refusal
     // text itself is not quoted: it is untrusted and says nothing APEX can act on.
     if (refused === true) {
@@ -379,6 +393,9 @@ class HttpBackend {
       // cap are different causes, and the user-facing notice must not name the wrong one.
       truncatedBy: finishReason === 'length' ? 'token-limit' : (overSizeLimit ? 'output-size-limit' : null),
       latencyMs,
+      // The transport's measured time to first response byte. Absent when the backend did not
+      // measure one; never estimated.
+      ...(Number.isFinite(ttftMs) ? { ttftMs } : {}),
       ...(meta.usage ? { usage: meta.usage } : {}),
       ...(meta.timings ? { timings: meta.timings } : {}),
     };
@@ -454,7 +471,91 @@ export class OpenAICompatibleBackend extends HttpBackend {
     };
   }
 
-  async complete({ system, prompt, timeoutMs, signal = null }) {
+  // T-52: SSE streaming (the OpenAI-compatible `stream: true` protocol). The same request rules
+  // as complete(), but the body is read incrementally and each delta is emitted through onChunk as
+  // it arrives: the time to first token is then a real observation, not an estimate. `complete()`
+  // is untouched - a provider without stream support keeps using it.
+  async streamComplete({ system, prompt, timeoutMs, signal = null, headers = null }, onChunk) {
+    const body = {
+      model: this.model,
+      temperature: 0,
+      stream: true,
+      max_tokens: this.maxTokens,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: prompt },
+      ],
+    };
+    const started = Date.now();
+    const elapsed = () => Date.now() - started;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    let ttftMs = null;
+    let text = '';
+    let sawDone = false;
+    try {
+      let res;
+      try {
+        res = await this.fetchImpl(this.origin + this.basePath + '/v1/chat/completions', {
+          method: 'POST',
+          signal: controller ? controller.signal : undefined,
+          headers: { 'content-type': 'application/json', ...(headers ?? {}) },
+          body: JSON.stringify(body),
+        });
+      } catch (err) {
+        const code = err?.name === 'AbortError' ? (signal?.aborted ? 'ABORTED' : 'TIMEOUT') : 'UNREACHABLE';
+        return failure(this.name, this.provider, code, 'the streaming request did not reach the endpoint', elapsed());
+      }
+      if (!res || res.ok !== true) {
+        return failure(this.name, this.provider, 'HTTP_ERROR', `endpoint returned HTTP ${res ? res.status : 'unavailable'}`, elapsed());
+      }
+      const reader = res.body && typeof res.body.getReader === 'function' ? res.body.getReader() : null;
+      if (!reader) return failure(this.name, this.provider, 'INTERRUPTED', 'the streaming response had no readable body', elapsed());
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (ttftMs === null) ttftMs = elapsed();
+        buffer += decoder.decode(value, { stream: true });
+        let nl;
+        while ((nl = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, nl).trim();
+          buffer = buffer.slice(nl + 1);
+          if (!line.startsWith('data:')) continue;
+          const payload = line.slice(5).trim();
+          if (payload === '[DONE]') {
+            sawDone = true;
+            return {
+              ok: true, text, latencyMs: elapsed(), ttftMs,
+              backend: this.name, provider: this.provider, model: this.model,
+              usage: null,
+            };
+          }
+          try {
+            const parsed = JSON.parse(payload);
+            const delta = parsed?.choices?.[0]?.delta?.content;
+            if (typeof delta === 'string' && delta.length > 0) {
+              text += delta;
+              if (typeof onChunk === 'function') onChunk({ type: StreamChunkType.TEXT, text: delta });
+            }
+          } catch {
+            // a line that is not JSON is skipped: one bad event does not poison the stream
+          }
+        }
+      }
+      // The body ended without a [DONE] event: an incomplete stream is a failure, not a short
+      // answer (src/model/streaming.js's rule, enforced here too).
+      return failure(this.name, this.provider, 'INTERRUPTED', 'the stream ended without a done event', elapsed());
+    } catch (err) {
+      const code = err?.name === 'AbortError' ? (signal?.aborted ? 'ABORTED' : 'TIMEOUT') : 'INTERRUPTED';
+      return failure(this.name, this.provider, code, 'the streaming response ended early', elapsed());
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async complete({ system, prompt, timeoutMs, signal = null, headers = null }) {
     const body = {
       model: this.model,
       temperature: 0,
@@ -465,7 +566,7 @@ export class OpenAICompatibleBackend extends HttpBackend {
         { role: 'user', content: prompt },
       ],
     };
-    const r = await this.request('POST', '/v1/chat/completions', body, timeoutMs, signal);
+    const r = await this.request('POST', '/v1/chat/completions', body, timeoutMs, signal, headers);
     if (r.error) return this.httpFailure(r);
     const parsed = this.parseJson(r.text, r.latencyMs);
     if (parsed.failure) return parsed.failure;
@@ -480,6 +581,7 @@ export class OpenAICompatibleBackend extends HttpBackend {
       finishReason: choice?.finish_reason,
       reportedModel: typeof parsed.value?.model === 'string' ? parsed.value.model : null,
       latencyMs: r.latencyMs,
+      ttftMs: Number.isFinite(r.ttftMs) ? r.ttftMs : null,
       usage: {
         promptTokens: parsed.value?.usage?.prompt_tokens,
         completionTokens: parsed.value?.usage?.completion_tokens,
@@ -524,7 +626,7 @@ export class OllamaBackend extends HttpBackend {
     return { available: true, modelListed: true, detail: `model "${safeModelName(this.model)}" installed at ${this.origin}` };
   }
 
-  async complete({ system, prompt, timeoutMs, signal = null }) {
+  async complete({ system, prompt, timeoutMs, signal = null, headers = null }) {
     const body = {
       model: this.model,
       stream: false,
@@ -541,7 +643,7 @@ export class OllamaBackend extends HttpBackend {
       ],
       options: { temperature: 0, num_predict: this.maxTokens },
     };
-    const r = await this.request('POST', '/api/chat', body, timeoutMs, signal);
+    const r = await this.request('POST', '/api/chat', body, timeoutMs, signal, headers);
     if (r.error) {
       if (r.error.code === 'HTTP_ERROR' && r.error.status === 404 && /not found/i.test(r.error.detail ?? '')) {
         return failure(this.name, this.provider, 'MODEL_NOT_FOUND', `model "${this.model}" is not installed on this Ollama server; configure APEX_MODEL_NAME to a model this server lists`, r.latencyMs);
@@ -551,7 +653,7 @@ export class OllamaBackend extends HttpBackend {
     const parsed = this.parseJson(r.text, r.latencyMs);
     if (parsed.failure) return parsed.failure;
     if (parsed.value?.error) {
-      return failure(this.name, this.provider, 'MODEL_ERROR', `Ollama reported an error: ${serverMessage(JSON.stringify({ error: parsed.value.error }))}`, r.latencyMs);
+      return failure(this.name, this.provider, 'MODEL_ERROR', `Ollama reported an error: ${serverMessage(JSON.stringify({ error: parsed.value.error }))}`, r.latencyMs, Number.isFinite(r.ttftMs) ? r.ttftMs : null);
     }
     return this.finishAnswer({
       content: parsed.value?.message?.content,
@@ -561,6 +663,7 @@ export class OllamaBackend extends HttpBackend {
       finishReason: parsed.value?.done_reason ?? null,
       reportedModel: typeof parsed.value?.model === 'string' ? parsed.value.model : null,
       latencyMs: r.latencyMs,
+      ttftMs: Number.isFinite(r.ttftMs) ? r.ttftMs : null,
       usage: {
         promptTokens: parsed.value?.prompt_eval_count,
         completionTokens: parsed.value?.eval_count,
@@ -601,11 +704,15 @@ export function contextBudget({ system = '', prompt = '', maxTokens = null, maxC
 }
 
 export class ModelGateway {
-  constructor({ backend = new NoBackend(), timeoutMs = 30000, maxTokens = null, maxContextTokens = null } = {}) {
+  constructor({ backend = new NoBackend(), timeoutMs = 30000, maxTokens = null, maxContextTokens = null, transportSource = 'simulated' } = {}) {
     this.backend = backend;
     this.timeoutMs = timeoutMs;
     this.maxTokens = maxTokens;
     this.maxContextTokens = maxContextTokens;
+    // What kind of transport the latency numbers this gateway reports will come from. A mock
+    // fetchImpl means every measurement is labelled 'simulated'; only a run over the real network
+    // stack may be labelled 'real-run', and real numbers exist only after a real call happened.
+    this.transportSource = transportSource === 'real-run' ? 'real-run' : 'simulated';
   }
 
   isConfigured() {
@@ -644,7 +751,7 @@ export class ModelGateway {
   // provenance that says the text has not been verified. The class is derived here so all backends
   // agree, including a test backend: the caller never has to read a message to tell an outage from
   // an empty answer, a refusal, or a request that did not fit the context window.
-  async complete({ system = '', prompt, timeoutMs, requestId = null, signal = null } = {}) {
+  async complete({ system = '', prompt, timeoutMs, requestId = null, signal = null, headers = null } = {}) {
     const id = typeof requestId === 'string' ? requestId.slice(0, 100) : null;
     const wrap = (result) => ({
       ...result,
@@ -670,23 +777,73 @@ export class ModelGateway {
         `the assembled request is about ${budget.promptTokens} prompt tokens plus ${budget.outputTokens} reserved output tokens, which exceeds the declared ${budget.maxContextTokens}-token context window; the request was not sent (the count is an estimate of about 4 characters per token, not a tokenizer measurement)`,
       ));
     }
+    // T-51: `headers` (the bearer credential) is added to the request only when one exists; with no
+    // key the request object is byte-identical to the pre-T-51 shape the architecture tests pin.
     const result = await this.backend.complete({
       system: String(system),
       prompt,
       timeoutMs: timeoutMs ?? this.timeoutMs,
       signal,
+      ...(headers ? { headers } : {}),
     });
     return wrap(result);
+  }
+
+  // T-52: the streaming entry point. When the backend streams (SSE), chunks are emitted through
+  // onChunk AS THEY ARRIVE and the time to first token is a real observation. When it does not,
+  // complete() runs and its finished answer is emitted as chunk events labelled simulated - the
+  // caller sees the same vocabulary either way, and the label says which one it was.
+  async stream(request = {}, onChunk = null) {
+    const { system = '', prompt, timeoutMs, requestId = null, signal = null, headers = null } = request;
+    const id = typeof requestId === 'string' ? requestId.slice(0, 100) : null;
+    const wrap = (result) => ({
+      ...result,
+      requestId: id,
+      class: classifyGatewayResult(result),
+      provenance: {
+        ...provenanceOf(result.backend ?? this.backend.name, result.provider ?? this.backend.provider, result.model ?? null, id),
+      },
+    });
+    if (typeof this.backend.streamComplete !== 'function') {
+      const result = await this.complete(request);
+      if (result.ok === true && typeof onChunk === 'function') {
+        for await (const chunk of chunksFromResult(result)) onChunk(chunk);
+      }
+      return { ...wrap(result), streamed: false };
+    }
+    if (!this.isConfigured()) return wrap(failure(this.backend.name, this.backend.provider, 'NOT_CONFIGURED', 'no inference backend is configured'));
+    if (typeof prompt !== 'string' || prompt.trim().length === 0) {
+      return wrap(failure(this.backend.name, this.backend.provider, 'INVALID_PROMPT', 'prompt must be non-empty text'));
+    }
+    if (signal?.aborted === true) {
+      return wrap(failure(this.backend.name, this.backend.provider, 'ABORTED', 'the request was cancelled before it was sent'));
+    }
+    const budget = contextBudget({ system, prompt, maxTokens: this.maxTokens, maxContextTokens: this.maxContextTokens });
+    if (budget.exceeds) {
+      return wrap(failure(this.backend.name, this.backend.provider, 'CONTEXT_TOO_LARGE', 'the assembled request exceeds the declared context window; the request was not sent'));
+    }
+    const result = await this.backend.streamComplete({
+      system: String(system),
+      prompt,
+      timeoutMs: timeoutMs ?? this.timeoutMs,
+      signal,
+      ...(headers ? { headers } : {}),
+    }, onChunk);
+    return { ...wrap(result), streamed: true };
   }
 }
 
 export function createGateway(modelConfig, fetchImpl = globalThis.fetch) {
+  // Only a call over the runtime's own fetch may report 'real-run' latency; every test double is
+  // 'simulated' by construction. This is the one place that decides which label is honest.
+  const transportSource = fetchImpl === globalThis.fetch ? 'real-run' : 'simulated';
   if (!modelConfig.url) {
     return new ModelGateway({
       backend: new NoBackend(),
       timeoutMs: modelConfig.timeoutMs,
       maxTokens: modelConfig.maxTokens ?? null,
       maxContextTokens: modelConfig.contextTokens ?? null,
+      transportSource,
     });
   }
   const common = {
@@ -703,5 +860,6 @@ export function createGateway(modelConfig, fetchImpl = globalThis.fetch) {
     timeoutMs: modelConfig.timeoutMs,
     maxTokens: modelConfig.maxTokens ?? common.maxTokens,
     maxContextTokens: modelConfig.contextTokens ?? null,
+    transportSource,
   });
 }

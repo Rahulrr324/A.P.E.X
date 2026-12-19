@@ -1,0 +1,635 @@
+{
+  "schema": "apex.desk.parity-review/1",
+  "status": "CI MEASURED GEOMETRY \u2014 OWNER VISUAL ACCEPTANCE UNVERIFIED",
+  "source": {
+    "workflow": "APEX Local Alpha Tests",
+    "runId": "49807682818",
+    "headSha": "3928d5d0b2b013ec9108eb80619eec1480dc9bc1",
+    "checkRunId": "153456068306",
+    "browser": "Microsoft Edge 158.0.4370.45 (system, headless CI)",
+    "test": "apex_app/tests/e2e/t49-desk.spec.mjs / D1-PARITY-LIVE",
+    "provenance": "Per-viewport GitHub check annotations from run 49807682818; screenshots were not used for measurement or owner visual acceptance."
+  },
+  "viewports": [
+    {
+      "name": "phone",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "document": {
+        "scrollWidth": 390,
+        "scrollHeight": 844,
+        "horizontalOverflow": 0,
+        "verticalOverflow": 0
+      },
+      "boxes": {
+        "attention": {
+          "bottom": 0,
+          "height": 0,
+          "right": 0,
+          "width": 0,
+          "x": 0,
+          "y": 0
+        },
+        "caption": {
+          "bottom": 788,
+          "height": 13.5,
+          "right": 378,
+          "width": 366,
+          "x": 12,
+          "y": 774.5
+        },
+        "centerGlyph": {
+          "bottom": 517.3629776000977,
+          "height": 55.70157165527343,
+          "right": 222.84296875,
+          "width": 55.7015625,
+          "x": 167.14140625,
+          "y": 461.6614059448242
+        },
+        "clock": {
+          "bottom": 32.5,
+          "height": 13,
+          "right": 168.25,
+          "width": 160.25,
+          "x": 8,
+          "y": 19.5
+        },
+        "command": {
+          "bottom": 831.34375,
+          "height": 34,
+          "right": 382,
+          "width": 374,
+          "x": 8,
+          "y": 797.34375
+        },
+        "commandInput": {
+          "bottom": 820.84375,
+          "height": 13,
+          "right": 270.515625,
+          "width": 253.515625,
+          "x": 17,
+          "y": 807.84375
+        },
+        "core": {
+          "bottom": 582.34814453125,
+          "height": 185.67190551757812,
+          "right": 287.828125,
+          "width": 185.671875,
+          "x": 102.15625,
+          "y": 396.6762390136719
+        },
+        "coreSub": {
+          "bottom": 448.4731140136719,
+          "height": 9.5,
+          "right": 244.125,
+          "width": 98.28125,
+          "x": 145.84375,
+          "y": 438.9731140136719
+        },
+        "coreWord": {
+          "bottom": 435.5981140136719,
+          "height": 13.9375,
+          "right": 215.0625,
+          "width": 40.140625,
+          "x": 174.921875,
+          "y": 421.6606140136719
+        },
+        "host": {
+          "bottom": 380.296875,
+          "height": 152.296875,
+          "right": 192,
+          "width": 184,
+          "x": 8,
+          "y": 228
+        },
+        "latch": {
+          "bottom": 35.28125,
+          "height": 18.5625,
+          "right": 324.03125,
+          "width": 76.8125,
+          "x": 247.21875,
+          "y": 16.71875
+        },
+        "progressNote": {
+          "bottom": 605.14501953125,
+          "height": 15.796875,
+          "right": 283.8828125,
+          "width": 177.796875,
+          "x": 106.0859375,
+          "y": 589.34814453125
+        },
+        "rails": {
+          "bottom": 380.296875,
+          "height": 152.296875,
+          "right": 382,
+          "width": 374,
+          "x": 8,
+          "y": 228
+        },
+        "readinessNote": {
+          "bottom": 174.921875,
+          "height": 112.921875,
+          "right": 382,
+          "width": 374,
+          "x": 8,
+          "y": 62
+        },
+        "workspace": {
+          "bottom": 331.296875,
+          "height": 103.296875,
+          "right": 382,
+          "width": 184,
+          "x": 198,
+          "y": 228
+        }
+      },
+      "overlaps": {
+        "captionCommand": false,
+        "centerGlyphStatusText": false,
+        "clockOutsideViewport": false,
+        "commandInputOutsideBar": false,
+        "coreCaption": false,
+        "coreCommand": false,
+        "latchOutsideViewport": false,
+        "noteCore": false,
+        "noteRails": false,
+        "progressNoteCaption": false,
+        "railsCore": false,
+        "readinessClock": false,
+        "readinessLatch": false
+      },
+      "centerTextGlyphClearance": {
+        "backgroundColor": "rgba(5, 8, 15, 0.94)",
+        "opaqueKnockoutPlate": true,
+        "wordInsideCore": true
+      }
+    },
+    {
+      "name": "tablet",
+      "viewport": {
+        "width": 768,
+        "height": 1024
+      },
+      "document": {
+        "scrollWidth": 768,
+        "scrollHeight": 1024,
+        "horizontalOverflow": 0,
+        "verticalOverflow": 0
+      },
+      "boxes": {
+        "attention": {
+          "bottom": 0,
+          "height": 0,
+          "right": 0,
+          "width": 0,
+          "x": 0,
+          "y": 0
+        },
+        "caption": {
+          "bottom": 952.171875,
+          "height": 19.96875,
+          "right": 560.6328125,
+          "width": 353.265625,
+          "x": 207.3671875,
+          "y": 932.203125
+        },
+        "centerGlyph": {
+          "bottom": 641.0225234985352,
+          "height": 73.72500915527344,
+          "right": 420.8625,
+          "width": 73.725,
+          "x": 347.1375,
+          "y": 567.2975143432617
+        },
+        "clock": {
+          "bottom": 36.234375,
+          "height": 20.484375,
+          "right": 351.53125,
+          "width": 339.53125,
+          "x": 12,
+          "y": 15.75
+        },
+        "command": {
+          "bottom": 1008.640625,
+          "height": 34,
+          "right": 552.953125,
+          "width": 337.90625,
+          "x": 215.046875,
+          "y": 974.640625
+        },
+        "commandInput": {
+          "bottom": 999.640625,
+          "height": 16,
+          "right": 371.0625,
+          "width": 148.109375,
+          "x": 222.953125,
+          "y": 983.640625
+        },
+        "core": {
+          "bottom": 727.0350341796875,
+          "height": 245.75003051757812,
+          "right": 506.875,
+          "width": 245.75,
+          "x": 261.125,
+          "y": 481.2850036621094
+        },
+        "coreSub": {
+          "bottom": 560.0662841796875,
+          "height": 11.875,
+          "right": 440.15625,
+          "width": 112.328125,
+          "x": 327.828125,
+          "y": 548.1912841796875
+        },
+        "coreWord": {
+          "bottom": 544.0975341796875,
+          "height": 16.8125,
+          "right": 411.625,
+          "width": 55.25,
+          "x": 356.375,
+          "y": 527.2850341796875
+        },
+        "host": {
+          "bottom": 445.5625,
+          "height": 169.09375,
+          "right": 381,
+          "width": 373,
+          "x": 8,
+          "y": 276.46875
+        },
+        "latch": {
+          "bottom": 37.25,
+          "height": 22.515625,
+          "right": 668.53125,
+          "width": 99.765625,
+          "x": 568.765625,
+          "y": 14.734375
+        },
+        "progressNote": {
+          "bottom": 752.6287841796875,
+          "height": 18.59375,
+          "right": 496.015625,
+          "width": 224.03125,
+          "x": 271.984375,
+          "y": 734.0350341796875
+        },
+        "rails": {
+          "bottom": 445.5625,
+          "height": 169.09375,
+          "right": 760,
+          "width": 752,
+          "x": 8,
+          "y": 276.46875
+        },
+        "readinessNote": {
+          "bottom": 180.046875,
+          "height": 103.25,
+          "right": 756,
+          "width": 744,
+          "x": 12,
+          "y": 76.796875
+        },
+        "workspace": {
+          "bottom": 391.5625,
+          "height": 115.09375,
+          "right": 760,
+          "width": 373,
+          "x": 387,
+          "y": 276.46875
+        }
+      },
+      "overlaps": {
+        "captionCommand": false,
+        "centerGlyphStatusText": false,
+        "clockOutsideViewport": false,
+        "commandInputOutsideBar": false,
+        "coreCaption": false,
+        "coreCommand": false,
+        "latchOutsideViewport": false,
+        "noteCore": false,
+        "noteRails": false,
+        "progressNoteCaption": false,
+        "railsCore": false,
+        "readinessClock": false,
+        "readinessLatch": false
+      },
+      "centerTextGlyphClearance": {
+        "backgroundColor": "rgba(5, 8, 15, 0.94)",
+        "opaqueKnockoutPlate": true,
+        "wordInsideCore": true
+      }
+    },
+    {
+      "name": "laptop",
+      "viewport": {
+        "width": 1280,
+        "height": 720
+      },
+      "document": {
+        "scrollWidth": 1280,
+        "scrollHeight": 720,
+        "horizontalOverflow": 0,
+        "verticalOverflow": 0
+      },
+      "boxes": {
+        "attention": {
+          "bottom": 0,
+          "height": 0,
+          "right": 0,
+          "width": 0,
+          "x": 0,
+          "y": 0
+        },
+        "caption": {
+          "bottom": 658,
+          "height": 14.03125,
+          "right": 934.3984375,
+          "width": 588.796875,
+          "x": 345.6015625,
+          "y": 643.96875
+        },
+        "centerGlyph": {
+          "bottom": 425.3390625,
+          "height": 130.678125,
+          "right": 705.3390625,
+          "width": 130.678125,
+          "x": 574.6609375,
+          "y": 294.6609375
+        },
+        "clock": {
+          "bottom": 29.203125,
+          "height": 14.40625,
+          "right": 614.03125,
+          "width": 588.4375,
+          "x": 25.59375,
+          "y": 14.796875
+        },
+        "command": {
+          "bottom": 705.609375,
+          "height": 26,
+          "right": 921.59375,
+          "width": 563.1875,
+          "x": 358.40625,
+          "y": 679.609375
+        },
+        "commandInput": {
+          "bottom": 699.109375,
+          "height": 13,
+          "right": 764.953125,
+          "width": 394.03125,
+          "x": 370.921875,
+          "y": 686.109375
+        },
+        "core": {
+          "bottom": 577.796875,
+          "height": 435.59375,
+          "right": 857.796875,
+          "width": 435.59375,
+          "x": 422.203125,
+          "y": 142.203125
+        },
+        "coreSub": {
+          "bottom": 280.96875,
+          "height": 9.5,
+          "right": 689.140625,
+          "width": 98.28125,
+          "x": 590.859375,
+          "y": 271.46875
+        },
+        "coreWord": {
+          "bottom": 268.59375,
+          "height": 13.9375,
+          "right": 662.578125,
+          "width": 45.171875,
+          "x": 617.40625,
+          "y": 254.65625
+        },
+        "host": {
+          "bottom": 265.9375,
+          "height": 114.75,
+          "right": 255.984375,
+          "width": 230.390625,
+          "x": 25.59375,
+          "y": 151.1875
+        },
+        "latch": {
+          "bottom": 31,
+          "height": 18,
+          "right": 1180.890625,
+          "width": 90.28125,
+          "x": 1090.609375,
+          "y": 13
+        },
+        "progressNote": {
+          "bottom": 603.390625,
+          "height": 18.59375,
+          "right": 752.015625,
+          "width": 224.03125,
+          "x": 527.984375,
+          "y": 584.796875
+        },
+        "rails": {
+          "bottom": 265.9375,
+          "height": 114.75,
+          "right": 1254.40625,
+          "width": 1228.8125,
+          "x": 25.59375,
+          "y": 151.1875
+        },
+        "readinessNote": {
+          "bottom": 130.84375,
+          "height": 80.453125,
+          "right": 950,
+          "width": 620,
+          "x": 330,
+          "y": 50.390625
+        },
+        "workspace": {
+          "bottom": 240.734375,
+          "height": 89.546875,
+          "right": 1254.40625,
+          "width": 230.390625,
+          "x": 1024.015625,
+          "y": 151.1875
+        }
+      },
+      "overlaps": {
+        "captionCommand": false,
+        "centerGlyphStatusText": false,
+        "clockOutsideViewport": false,
+        "commandInputOutsideBar": false,
+        "coreCaption": false,
+        "coreCommand": false,
+        "latchOutsideViewport": false,
+        "noteCore": false,
+        "noteRails": false,
+        "progressNoteCaption": false,
+        "railsCore": false,
+        "readinessClock": false,
+        "readinessLatch": false
+      },
+      "centerTextGlyphClearance": {
+        "backgroundColor": "rgba(5, 8, 15, 0.94)",
+        "opaqueKnockoutPlate": true,
+        "wordInsideCore": true
+      }
+    },
+    {
+      "name": "desktop",
+      "viewport": {
+        "width": 1600,
+        "height": 900
+      },
+      "document": {
+        "scrollWidth": 1600,
+        "scrollHeight": 900,
+        "horizontalOverflow": 0,
+        "verticalOverflow": 0
+      },
+      "boxes": {
+        "attention": {
+          "bottom": 0,
+          "height": 0,
+          "right": 0,
+          "width": 0,
+          "x": 0,
+          "y": 0
+        },
+        "caption": {
+          "bottom": 825.3125,
+          "height": 17.546875,
+          "right": 1140,
+          "width": 680,
+          "x": 460,
+          "y": 807.765625
+        },
+        "centerGlyph": {
+          "bottom": 531.675,
+          "height": 163.35,
+          "right": 881.675,
+          "width": 163.35,
+          "x": 718.325,
+          "y": 368.325
+        },
+        "clock": {
+          "bottom": 32.34375,
+          "height": 18,
+          "right": 771.484375,
+          "width": 739.484375,
+          "x": 32,
+          "y": 14.34375
+        },
+        "command": {
+          "bottom": 882,
+          "height": 29.6875,
+          "right": 1110,
+          "width": 620,
+          "x": 490,
+          "y": 852.3125
+        },
+        "commandInput": {
+          "bottom": 874.65625,
+          "height": 15,
+          "right": 936.046875,
+          "width": 430.65625,
+          "x": 505.390625,
+          "y": 859.65625
+        },
+        "core": {
+          "bottom": 722.25,
+          "height": 544.5,
+          "right": 1072.25,
+          "width": 544.5,
+          "x": 527.75,
+          "y": 177.75
+        },
+        "coreSub": {
+          "bottom": 358.625,
+          "height": 11.5625,
+          "right": 850.46875,
+          "width": 100.953125,
+          "x": 749.515625,
+          "y": 347.0625
+        },
+        "coreWord": {
+          "bottom": 343.46875,
+          "height": 15.15625,
+          "right": 823.703125,
+          "width": 47.421875,
+          "x": 776.28125,
+          "y": 328.3125
+        },
+        "host": {
+          "bottom": 312.015625,
+          "height": 123.015625,
+          "right": 320,
+          "width": 288,
+          "x": 32,
+          "y": 189
+        },
+        "latch": {
+          "bottom": 33.25,
+          "height": 19.796875,
+          "right": 1481.8125,
+          "width": 105.3125,
+          "x": 1376.5,
+          "y": 13.453125
+        },
+        "progressNote": {
+          "bottom": 747.84375,
+          "height": 18.59375,
+          "right": 912.015625,
+          "width": 224.03125,
+          "x": 687.984375,
+          "y": 729.25
+        },
+        "rails": {
+          "bottom": 312.015625,
+          "height": 123.015625,
+          "right": 1568,
+          "width": 1536,
+          "x": 32,
+          "y": 189
+        },
+        "readinessNote": {
+          "bottom": 150.625,
+          "height": 87.625,
+          "right": 1110,
+          "width": 620,
+          "x": 490,
+          "y": 63
+        },
+        "workspace": {
+          "bottom": 274.953125,
+          "height": 85.953125,
+          "right": 1568,
+          "width": 288,
+          "x": 1280,
+          "y": 189
+        }
+      },
+      "overlaps": {
+        "captionCommand": false,
+        "centerGlyphStatusText": false,
+        "clockOutsideViewport": false,
+        "commandInputOutsideBar": false,
+        "coreCaption": false,
+        "coreCommand": false,
+        "latchOutsideViewport": false,
+        "noteCore": false,
+        "noteRails": false,
+        "progressNoteCaption": false,
+        "railsCore": false,
+        "readinessClock": false,
+        "readinessLatch": false
+      },
+      "centerTextGlyphClearance": {
+        "backgroundColor": "rgba(5, 8, 15, 0.94)",
+        "opaqueKnockoutPlate": true,
+        "wordInsideCore": true
+      }
+    }
+  ]
+}

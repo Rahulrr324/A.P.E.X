@@ -1,0 +1,581 @@
+{
+ "schema": "apex.t52.layout-probe/1",
+ "note": "TEMP probe (t52-probe-tmp.mjs, deleted after use): chromium /tmp/bin/chromium against startT44Ui mock gateways. walkCountedOverflow replicates tests/e2e/scene-walk.mjs A1.9 exactly (laidOut + not reachableInScroller + right > clientWidth+1.5 || left < -1.5). The closed aside#dock subtree on /desk is the intentional off-canvas drawer (slides in over the composition; does not widen the document).",
+ "before": [
+  {
+   "scenario": "deck 1600x900 fresh",
+   "viewport": "1600x900",
+   "scrollWidth": 1600,
+   "scrollHeight": 900,
+   "walkCountedOverflow": [
+    {
+     "sel": "div.shell:nth-of-type(7) > section.command-bar",
+     "right": 1598,
+     "left": -2
+    }
+   ],
+   "postDispatch": {},
+   "receiptWidest": [],
+   "commandBar": {
+    "sel": "div.shell:nth-of-type(7) > section.command-bar",
+    "bottom": 897.9,
+    "bottomGapPx": 2.1
+   },
+   "contentOver544": [
+    {
+     "sel": "section#conversation-panel > p.meta",
+     "left": 439,
+     "right": 989,
+     "width": 550,
+     "height": 20,
+     "display": "block",
+     "whiteSpace": "normal",
+     "maxWidth": "550.479px"
+    }
+   ]
+  },
+  {
+   "scenario": "deck 1600x900 model-reply",
+   "viewport": "1600x900",
+   "scrollWidth": 1600,
+   "scrollHeight": 900,
+   "walkCountedOverflow": [],
+   "postDispatch": {
+    "receipt": {
+     "sel": "#dispatch-receipt",
+     "width": 668,
+     "height": 336,
+     "maxWidth": "none"
+    }
+   },
+   "receiptWidest": [
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(1)",
+     "width": 668
+    },
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(2)",
+     "width": 668
+    },
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(3)",
+     "width": 668
+    },
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(4)",
+     "width": 668
+    }
+   ],
+   "commandBar": {
+    "sel": "div.shell:nth-of-type(7) > section.command-bar",
+    "bottom": 901.4,
+    "bottomGapPx": -1.4
+   },
+   "contentOver544": [
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(1)",
+     "left": 918,
+     "right": 1586,
+     "width": 668,
+     "height": 17,
+     "display": "block",
+     "whiteSpace": "normal",
+     "maxWidth": "none"
+    },
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(2)",
+     "left": 918,
+     "right": 1586,
+     "width": 668,
+     "height": 17,
+     "display": "block",
+     "whiteSpace": "normal",
+     "maxWidth": "none"
+    },
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(3)",
+     "left": 918,
+     "right": 1586,
+     "width": 668,
+     "height": 17,
+     "display": "block",
+     "whiteSpace": "normal",
+     "maxWidth": "none"
+    },
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(4)",
+     "left": 918,
+     "right": 1586,
+     "width": 668,
+     "height": 17,
+     "display": "block",
+     "whiteSpace": "normal",
+     "maxWidth": "none"
+    },
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(5)",
+     "left": 918,
+     "right": 1586,
+     "width": 668,
+     "height": 17,
+     "display": "block",
+     "whiteSpace": "normal",
+     "maxWidth": "none"
+    },
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(6)",
+     "left": 918,
+     "right": 1586,
+     "width": 668,
+     "height": 17,
+     "display": "block",
+     "whiteSpace": "normal",
+     "maxWidth": "none"
+    },
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(7)",
+     "left": 918,
+     "right": 1586,
+     "width": 668,
+     "height": 17,
+     "display": "block",
+     "whiteSpace": "normal",
+     "maxWidth": "none"
+    }
+   ]
+  },
+  {
+   "scenario": "scene 1600x900 fresh",
+   "viewport": "1600x900",
+   "scrollWidth": 1600,
+   "scrollHeight": 900,
+   "walkCountedOverflow": [],
+   "postDispatch": {},
+   "receiptWidest": [],
+   "commandBar": {
+    "sel": "form#scene-command",
+    "bottom": 900,
+    "bottomGapPx": 0
+   },
+   "contentOver544": []
+  },
+  {
+   "scenario": "scene 1600x900 model-reply+stages",
+   "viewport": "1600x900",
+   "scrollWidth": 1600,
+   "scrollHeight": 900,
+   "walkCountedOverflow": [],
+   "postDispatch": {
+    "reply": {
+     "sel": "#scene-reply",
+     "width": 391,
+     "height": 17,
+     "maxWidth": "40%"
+    },
+    "stages": {
+     "sel": "#scene-stages",
+     "width": 561,
+     "height": 19,
+     "maxWidth": "none"
+    }
+   },
+   "receiptWidest": [],
+   "commandBar": {
+    "sel": "form#scene-command",
+    "bottom": 900,
+    "bottomGapPx": 0
+   },
+   "contentOver544": [
+    {
+     "sel": "p#scene-stages",
+     "left": 1027,
+     "right": 1588,
+     "width": 561,
+     "height": 19,
+     "display": "block",
+     "whiteSpace": "normal",
+     "maxWidth": "none"
+    }
+   ]
+  },
+  {
+   "scenario": "desk 390x844 fresh (no dispatch)",
+   "viewport": "390x844",
+   "scrollWidth": 404,
+   "scrollHeight": 844,
+   "walkCountedOverflow": [
+    {
+     "sel": "div#desk > header.topbar > div.topright:nth-of-type(5)",
+     "right": 404,
+     "left": 126
+    },
+    {
+     "sel": "div#desk > header.topbar > div.topright:nth-of-type(5) > span.provisional-badge:nth-of-type(3)",
+     "right": 404,
+     "left": 350
+    },
+    {
+     "sel": "aside#dock > div.dock-head:nth-of-type(1)",
+     "right": 690,
+     "left": 391
+    },
+    {
+     "sel": "aside#dock > div.dock-head:nth-of-type(1) > span.dock-title",
+     "right": 491,
+     "left": 395
+    },
+    {
+     "sel": "button#dock-close",
+     "right": 686,
+     "left": 647
+    },
+    {
+     "sel": "div#dock-body",
+     "right": 690,
+     "left": 391
+    },
+    {
+     "sel": "form#dock-form",
+     "right": 690,
+     "left": 391
+    },
+    {
+     "sel": "input#dock-input",
+     "right": 650,
+     "left": 395
+    },
+    {
+     "sel": "button#dock-send",
+     "right": 686,
+     "left": 652
+    }
+   ],
+   "postDispatch": {},
+   "receiptWidest": [],
+   "commandBar": {
+    "sel": "form#command-form",
+    "bottom": 831.3,
+    "bottomGapPx": 12.7
+   },
+   "contentOver544": []
+  },
+  {
+   "scenario": "scene 390x844 model-reply+stages",
+   "viewport": "390x844",
+   "scrollWidth": 390,
+   "scrollHeight": 844,
+   "walkCountedOverflow": [],
+   "postDispatch": {
+    "reply": {
+     "sel": "#scene-reply",
+     "width": 94,
+     "height": 17,
+     "maxWidth": "40%"
+    },
+    "stages": {
+     "sel": "#scene-stages",
+     "width": 125,
+     "height": 94,
+     "maxWidth": "none"
+    }
+   },
+   "receiptWidest": [],
+   "commandBar": {
+    "sel": "form#scene-command",
+    "bottom": 844,
+    "bottomGapPx": 0
+   },
+   "contentOver544": []
+  },
+  {
+   "scenario": "scene 390x844 privacy",
+   "viewport": "390x844",
+   "scrollWidth": 390,
+   "scrollHeight": 844,
+   "walkCountedOverflow": [],
+   "postDispatch": {
+    "reply": {
+     "sel": "#scene-reply",
+     "width": 116,
+     "height": 17,
+     "maxWidth": "40%"
+    },
+    "stages": {
+     "sel": "#scene-stages",
+     "width": 107,
+     "height": 132,
+     "maxWidth": "none"
+    }
+   },
+   "receiptWidest": [],
+   "commandBar": {
+    "sel": "form#scene-command",
+    "bottom": 844,
+    "bottomGapPx": 0
+   },
+   "contentOver544": []
+  },
+  {
+   "scenario": "scene 390x844 failing",
+   "viewport": "390x844",
+   "scrollWidth": 390,
+   "scrollHeight": 844,
+   "walkCountedOverflow": [],
+   "postDispatch": {
+    "reply": {
+     "sel": "#scene-reply",
+     "width": 146,
+     "height": 17,
+     "maxWidth": "40%"
+    },
+    "stages": {
+     "sel": "#scene-stages",
+     "width": 84,
+     "height": 151,
+     "maxWidth": "none"
+    }
+   },
+   "receiptWidest": [],
+   "commandBar": {
+    "sel": "form#scene-command",
+    "bottom": 844,
+    "bottomGapPx": 0
+   },
+   "contentOver544": []
+  }
+ ],
+ "after": [
+  {
+   "scenario": "deck 1600x900 fresh",
+   "viewport": "1600x900",
+   "scrollWidth": 1600,
+   "scrollHeight": 900,
+   "walkCountedOverflow": [],
+   "postDispatch": {},
+   "receiptWidest": [],
+   "commandBar": {
+    "sel": "div.shell:nth-of-type(7) > section.command-bar",
+    "bottom": 900,
+    "bottomGapPx": 0
+   },
+   "contentOver544": []
+  },
+  {
+   "scenario": "deck 1600x900 model-reply",
+   "viewport": "1600x900",
+   "scrollWidth": 1600,
+   "scrollHeight": 900,
+   "walkCountedOverflow": [],
+   "postDispatch": {
+    "receipt": {
+     "sel": "#dispatch-receipt",
+     "width": 544,
+     "height": 353,
+     "maxWidth": "544px"
+    }
+   },
+   "receiptWidest": [
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(1)",
+     "width": 544
+    },
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(2)",
+     "width": 544
+    },
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(3)",
+     "width": 544
+    },
+    {
+     "sel": "dl#dispatch-receipt > dt:nth-of-type(4)",
+     "width": 544
+    }
+   ],
+   "commandBar": {
+    "sel": "div.shell:nth-of-type(7) > section.command-bar",
+    "bottom": 900,
+    "bottomGapPx": 0
+   },
+   "contentOver544": []
+  },
+  {
+   "scenario": "scene 1600x900 fresh",
+   "viewport": "1600x900",
+   "scrollWidth": 1600,
+   "scrollHeight": 900,
+   "walkCountedOverflow": [],
+   "postDispatch": {},
+   "receiptWidest": [],
+   "commandBar": {
+    "sel": "form#scene-command",
+    "bottom": 892,
+    "bottomGapPx": 8
+   },
+   "contentOver544": []
+  },
+  {
+   "scenario": "scene 1600x900 model-reply+stages",
+   "viewport": "1600x900",
+   "scrollWidth": 1600,
+   "scrollHeight": 900,
+   "walkCountedOverflow": [],
+   "postDispatch": {
+    "reply": {
+     "sel": "#scene-reply",
+     "width": 391,
+     "height": 17,
+     "maxWidth": "min(40%, 544px)"
+    },
+    "stages": {
+     "sel": "#scene-stages",
+     "width": 544,
+     "height": 38,
+     "maxWidth": "544px"
+    }
+   },
+   "receiptWidest": [],
+   "commandBar": {
+    "sel": "form#scene-command",
+    "bottom": 892,
+    "bottomGapPx": 8
+   },
+   "contentOver544": []
+  },
+  {
+   "scenario": "desk 390x844 fresh (no dispatch)",
+   "viewport": "390x844",
+   "scrollWidth": 390,
+   "scrollHeight": 844,
+   "walkCountedOverflow": [
+    {
+     "sel": "aside#dock > div.dock-head:nth-of-type(1)",
+     "right": 690,
+     "left": 391
+    },
+    {
+     "sel": "aside#dock > div.dock-head:nth-of-type(1) > span.dock-title",
+     "right": 491,
+     "left": 395
+    },
+    {
+     "sel": "button#dock-close",
+     "right": 686,
+     "left": 647
+    },
+    {
+     "sel": "div#dock-body",
+     "right": 690,
+     "left": 391
+    },
+    {
+     "sel": "form#dock-form",
+     "right": 690,
+     "left": 391
+    },
+    {
+     "sel": "input#dock-input",
+     "right": 650,
+     "left": 395
+    },
+    {
+     "sel": "button#dock-send",
+     "right": 686,
+     "left": 652
+    }
+   ],
+   "postDispatch": {},
+   "receiptWidest": [],
+   "commandBar": {
+    "sel": "form#command-form",
+    "bottom": 831.3,
+    "bottomGapPx": 12.7
+   },
+   "contentOver544": []
+  },
+  {
+   "scenario": "scene 390x844 model-reply+stages",
+   "viewport": "390x844",
+   "scrollWidth": 390,
+   "scrollHeight": 844,
+   "walkCountedOverflow": [],
+   "postDispatch": {
+    "reply": {
+     "sel": "#scene-reply",
+     "width": 94,
+     "height": 120,
+     "maxWidth": "min(40%, 544px)"
+    },
+    "stages": {
+     "sel": "#scene-stages",
+     "width": 125,
+     "height": 94,
+     "maxWidth": "544px"
+    }
+   },
+   "receiptWidest": [],
+   "commandBar": {
+    "sel": "form#scene-command",
+    "bottom": 836,
+    "bottomGapPx": 8
+   },
+   "contentOver544": []
+  },
+  {
+   "scenario": "scene 390x844 privacy",
+   "viewport": "390x844",
+   "scrollWidth": 390,
+   "scrollHeight": 844,
+   "walkCountedOverflow": [],
+   "postDispatch": {
+    "reply": {
+     "sel": "#scene-reply",
+     "width": 117,
+     "height": 103,
+     "maxWidth": "min(40%, 544px)"
+    },
+    "stages": {
+     "sel": "#scene-stages",
+     "width": 106,
+     "height": 132,
+     "maxWidth": "544px"
+    }
+   },
+   "receiptWidest": [],
+   "commandBar": {
+    "sel": "form#scene-command",
+    "bottom": 836,
+    "bottomGapPx": 8
+   },
+   "contentOver544": []
+  },
+  {
+   "scenario": "scene 390x844 failing",
+   "viewport": "390x844",
+   "scrollWidth": 390,
+   "scrollHeight": 844,
+   "walkCountedOverflow": [],
+   "postDispatch": {
+    "reply": {
+     "sel": "#scene-reply",
+     "width": 146,
+     "height": 275,
+     "maxWidth": "min(40%, 544px)"
+    },
+    "stages": {
+     "sel": "#scene-stages",
+     "width": 84,
+     "height": 151,
+     "maxWidth": "544px"
+    }
+   },
+   "receiptWidest": [],
+   "commandBar": {
+    "sel": "form#scene-command",
+    "bottom": 836,
+    "bottomGapPx": 8
+   },
+   "contentOver544": []
+  }
+ ]
+}

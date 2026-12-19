@@ -11,8 +11,16 @@ import { Outcome } from '../src/outcomes.js';
 import { shortId } from '../src/util.js';
 import { makeTempDataDir, cleanup } from './helpers.js';
 
+// T-46 STEP A item 1 (2026-12-01): the clock is pinned. Before this, the file built an app with no
+// `now`, so the deadline below was compared against the REAL clock. The test still passed - goalAdd does
+// not validate that a deadline is in the future - but its semantic intent ("a goal with a future
+// deadline") silently inverted on 2026-12-31, and any later attention or horizon logic in this file
+// would have started measuring a different thing on a date nobody chose. Addendum item 6 requires an
+// injected clock for time logic; this is that, made explicit.
+const NOW = '2026-11-15T12:00:00.000Z';
+
 async function appIn(dir) {
-  return createApp({ dataDir: dir, experienceCapture: CAPTURE_OFF });
+  return createApp({ dataDir: dir, experienceCapture: CAPTURE_OFF, now: () => new Date(NOW) });
 }
 
 function goalIdOf(res) {

@@ -1164,7 +1164,11 @@ describe('AA-7 privacy, provenance, and read-only operation', () => {
     }
   });
 
-  test('§8 the CLI, status and diagnose recommend no local inference server', async () => {
+  // T-52 REVIEW item e (the owner's inference authorization): the §8 rule is now - the CLI, status,
+  // diagnose and experience surfaces recommend no local inference server, and exact model-pull lines
+  // are allowed ONLY from the explicit `apex doctor model` command the owner runs on purpose. The scan
+  // below stays exactly as it was; the authorized boundary is asserted on both sides.
+  test('§8 the CLI, status and diagnose recommend no local inference server; exact model-pull lines print only in the explicit doctor model command', async () => {
     const dir = tempDir();
     const env = envFor(dir);
     const runs = await Promise.all([
@@ -1188,6 +1192,11 @@ describe('AA-7 privacy, provenance, and read-only operation', () => {
     // model: no instruction to install, start, pull or download one appears anywhere above.
     assert.match(runs[2].stdout, /Model: not configured \(non-model functions are available\)/);
     assert.match(runs[4].stdout, /Model backend: none configured\. Non-model functions are available\./);
+    // The authorized side of the boundary: the one explicit command prints the exact pull lines. This
+    // is the owner's inference authorization in executable form - `ollama pull` appears ONLY here.
+    const doctor = await runCli(['doctor', 'model'], env);
+    assert.equal(doctor.code, 0, `${doctor.stdout}${doctor.stderr}`);
+    assert.match(doctor.stdout, /ollama pull /, 'the explicit doctor model command prints the exact model-pull lines');
   });
 });
 

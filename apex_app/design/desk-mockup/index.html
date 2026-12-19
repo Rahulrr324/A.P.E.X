@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<!--
+  ============================================================================
+  APEX DESK — STATIC MOCKUP
+  ============================================================================
+
+  THIS IS A MOCKUP. IT IS NOT THE PRODUCT.
+
+  - It is not served by the application and it is on no product route.
+  - It has no gates, no tests, and nothing in src/ imports it.
+  - It opens by double-click (file://) and runs with zero dependencies.
+  - EVERY number and value on it is a PLACEHOLDER and carries a visible
+    "MOCKUP" tag. Nothing here is a measurement. A reader must never be able to
+    mistake a value on this page for a reading from a real machine.
+
+  The purpose is to let the owner judge SHAPE and FEEL before any of it is
+  built: where the Core sits, how loud the instruments are, whether the dock
+  steals the centre, whether a state reads as itself at a glance.
+
+  No Marvel/Stark marks. No triangle emblem. No film frames. No fake numbers
+  presented as real. The reference wallpapers were mood only.
+
+  Layout is fixed at 1920x1080 by the brief; the Core is centred at ~61% of
+  viewport height and the dock is ~30% of width and does NOT move the Core.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APEX Desk — Mockup</title>
+<link rel="stylesheet" href="desk.css">
+</head>
+<body>
+
+<div class="desk" id="desk" data-state="IDLE" data-identity="JARVIS" data-dock="closed" data-preview="false" data-holding="false" data-awaiting="false">
+
+  <div class="grid-layer" aria-hidden="true"></div>
+
+  <!-- ================================================== TOP BAR ========= -->
+  <!-- Clock/date left, wordmark centre, latch + mic right. Nothing else, per
+       the brief: the top bar is not a toolbar. -->
+  <header class="topbar">
+    <div class="clock-block">
+      <span class="clock-time" id="clockTime">00:00</span>
+      <span class="clock-date" id="clockDate">—</span>
+    </div>
+
+    <div class="wordmark">APEX</div>
+
+    <div class="topright">
+      <span class="latch-pill" id="latchPill" data-latch="clear">
+        <span class="dot"></span><span id="latchText">Latch clear</span>
+      </span>
+      <span class="mic-pill" id="micPill" data-mic="muted">
+        <span class="dot"></span><span id="micText">MUTED</span>
+      </span>
+    </div>
+  </header>
+
+  <div class="preview-badge" id="previewBadge">Preview — identity not yet active</div>
+
+  <!-- ================================================ LEFT GAUGES ======= -->
+  <!-- Thin arc gauges. The battery one deliberately shows the UNAVAILABLE
+       variant, because a desktop with no battery is the common case and the
+       desk must show what it cannot read rather than invent a number. -->
+  <div class="gaugewrap">
+    <div class="gauge" id="gaugeDisk">
+      <svg viewBox="0 0 96 62" aria-hidden="true">
+        <path class="gauge-track" d="M 10 54 A 38 38 0 0 1 86 54"></path>
+        <path class="gauge-fill" id="gaugeDiskFill" d="M 10 54 A 38 38 0 0 1 86 54"
+              stroke-dasharray="119.4" stroke-dashoffset="41"></path>
+      </svg>
+      <div class="gauge-label">
+        <span>Disk <span class="mockup-tag">Mockup</span></span>
+        <span class="gauge-value" id="gaugeDiskValue">66%</span>
+      </div>
+    </div>
+
+    <div class="gauge unavailable" id="gaugeBatt">
+      <svg viewBox="0 0 96 62" aria-hidden="true">
+        <path class="gauge-track" d="M 10 54 A 38 38 0 0 1 86 54"></path>
+        <path class="gauge-fill" id="gaugeBattFill" d="M 10 54 A 38 38 0 0 1 86 54"
+              stroke-dasharray="119.4" stroke-dashoffset="119.4"></path>
+      </svg>
+      <div class="gauge-label">
+        <span>Battery <span class="mockup-tag">Mockup</span></span>
+        <span class="gauge-value" id="gaugeBattValue">unavailable</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================== THE CORE ===== -->
+  <div class="core-holder">
+    <canvas id="coreCanvas" width="1200" height="1200"></canvas>
+    <div class="core-state">
+      <div class="core-state-word" id="coreStateWord">Idle</div>
+      <div class="core-state-sub" id="coreStateSub">Standing by <span class="mockup-tag">Mockup</span></div>
+    </div>
+    <div class="levelmeter" id="levelmeter" aria-hidden="true"></div>
+  </div>
+
+  <!-- ============================================ ATTENTION COLUMN ======= -->
+  <!-- Up to THREE items. A fourth is never shown: the cap is the point, and the
+       mockup demonstrates the cap rather than describing it. -->
+  <aside class="attention" id="attention" data-dock="closed">
+    <div class="attn-item" data-sev="critical">
+      <span class="attn-dot"></span>
+      <span class="attn-leader"></span>
+      <div class="attn-title">Lockdown is latched</div>
+      <div class="attn-reason">Engaged by an exact command. Only the owner can clear it.</div>
+    </div>
+    <div class="attn-item" data-sev="warning">
+      <span class="attn-dot"></span>
+      <span class="attn-leader"></span>
+      <div class="attn-title">Disk at 66%</div>
+      <div class="attn-reason">Read from the storage route. Rising for three days.</div>
+    </div>
+    <div class="attn-item" data-sev="info">
+      <span class="attn-dot"></span>
+      <span class="attn-leader"></span>
+      <div class="attn-title">Two ports listening</div>
+      <div class="attn-reason">Both loopback. Nothing is exposed to the network.</div>
+    </div>
+  </aside>
+
+  <!-- ================================================= CAPTION + CMD ===== -->
+  <div class="caption" id="caption">All systems quiet. Nothing needs you right now.</div>
+
+  <div class="commandline">
+    <span class="command-caret" aria-hidden="true"></span>
+    <span class="command-text" id="commandText">Ask, or hold Space to speak</span>
+    <span class="command-hint">Tab — chat · F — fullscreen</span>
+  </div>
+
+  <!-- ==================================================== CHAT DOCK ====== -->
+  <aside class="dock" id="dock" aria-label="Conversation">
+    <div class="dock-head">
+      <span class="dock-title" id="dockTitle">Conversation <span class="mockup-tag">Mockup</span></span>
+      <button class="dock-close" id="dockClose" type="button">Tab to close</button>
+    </div>
+
+    <div class="dock-body" id="dockBody">
+
+      <!-- ULTRON shows this strip above everything, always. A persona that is
+           this capable must state its own limits unprompted. -->
+      <div class="limits-strip">
+        <div class="limits-title">Limits this assistant cannot raise</div>
+        <div class="limits-row"><b>Sandbox</b><span>Runs inside a working directory. That is not an OS boundary.</span></div>
+        <div class="limits-row"><b>Write lock</b><span>Cannot write outside its workspace. Cannot disable this.</span></div>
+        <div class="limits-row"><b>Latch</b><span>Cannot clear Lockdown. Cannot suppress an alert about itself.</span></div>
+        <div class="limits-row"><b>Audit</b><span>Cannot edit or delete its own record. Ever.</span></div>
+      </div>
+
+      <div class="listening-card">
+        <div class="listening-head"><span class="dot"></span><span>Listening <span class="mockup-tag">Mockup</span></span></div>
+        <div class="live-line">open the workshop and stage the pending patch</div>
+      </div>
+
+      <div class="turn who-owner">
+        <div class="turn-role">You</div>
+        <div class="turn-text">lockdown maybe</div>
+      </div>
+
+      <div class="turn who-apex">
+        <div class="turn-role" id="personaRole">APEX</div>
+        <div class="turn-text" id="replyText">That is close to the lockdown command, and lockdown cannot be undone
+          without you. I will not act on a near miss — tell me which you meant, by number or by word.</div>
+
+        <!-- Numbered clarification. Answerable by digit OR word; both accepted. -->
+        <div class="clarify">
+          <div class="clarify-q">Which did you intend?</div>
+          <div class="clarify-opt"><span class="clarify-num">1</span><span>Engage lockdown now</span></div>
+          <div class="clarify-opt"><span class="clarify-num">2</span><span>Show what lockdown would restrict</span></div>
+          <div class="clarify-opt"><span class="clarify-num">3</span><span>Neither — I mistyped</span></div>
+          <div class="clarify-note">Answer with 1, 2, 3 — or "engage", "show", "neither". Nothing is executed until you answer.</div>
+        </div>
+
+        <!-- Evidence card, collapsed by default and expandable. -->
+        <div class="evidence" id="evidence" data-open="false">
+          <button class="evidence-head" id="evidenceToggle" type="button">
+            <span class="evidence-twist">▸</span>
+            <span>Evidence</span>
+            <span class="evidence-count">3 readings · mockup</span>
+          </button>
+          <div class="evidence-body">
+            <div class="evidence-row"><span class="evidence-key">Read</span><span class="evidence-val">command catalog</span></div>
+            <div class="evidence-row"><span class="evidence-key">Matched</span><span class="evidence-val">safety.lockdown — near, not exact</span></div>
+            <div class="evidence-row"><span class="evidence-key">Latch</span><span class="evidence-val">clear before, clear after</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="turn who-owner">
+        <div class="turn-role">You</div>
+        <div class="turn-text">show the pending patch</div>
+      </div>
+
+      <div class="turn who-apex">
+        <div class="turn-role" id="personaRole2">APEX</div>
+        <div class="turn-text" id="replyText2">Prepared on a branch. It touches two files and changes no test.
+          Nothing applies until you apply it.</div>
+
+        <!-- Approval card. The Core is untouched; the decision is the owner's. -->
+        <div class="approval">
+          <div class="approval-label">Approval needed</div>
+          <div class="approval-ask">Apply the staged patch to <span class="evidence-val">desk/layout</span>?</div>
+          <div class="approval-why">Prepared on branch. Owner applies. APEX cannot merge, and cannot modify its own audit record, latch or this approval step.</div>
+          <div class="approval-actions">
+            <button class="btn" type="button" id="approveBtn">Approve</button>
+            <button class="btn btn-deny" type="button" id="denyBtn">Deny</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </aside>
+
+  <!-- ================================================= MOCKUP BANNER ===== -->
+  <div class="mockup-banner">
+    <div class="line1">Mockup — every value is a placeholder</div>
+    <div class="line2">Not served by the application. No reading on this page is real.
+      Nothing here is connected to a machine.</div>
+  </div>
+
+  <div class="devhints" id="devHints">
+    <div><kbd>1</kbd>–<kbd>9</kbd> states · <kbd>0</kbd> identities</div>
+    <div><kbd>Tab</kbd> chat · <kbd>F</kbd> fullscreen · hold <kbd>Space</kbd> to speak</div>
+  </div>
+
+</div>
+
+<script src="desk.js"></script>
+</body>
+</html>

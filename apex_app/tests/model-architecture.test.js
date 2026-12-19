@@ -93,7 +93,10 @@ describe('provider contract: declarations, not probes', () => {
     assert.match(renderProviderContract(contract), /none configured \(backend none\)/);
   });
 
-  test('the OpenAI-compatible and Ollama declarations name their transport and claim no streaming', () => {
+  // T-52 (ledger L-157): the streaming claim split per backend. The OpenAI-compatible backend now
+  // streams SSE deltas (ModelGateway.stream); the Ollama native backend still reads one complete
+  // response, and neither ever replays a finished answer as if it had streamed.
+  test('the OpenAI-compatible and Ollama declarations name their transport and state their streaming support honestly', () => {
     const openai = new OpenAICompatibleBackend({ baseUrl: 'http://127.0.0.1:8080', model: 'm' });
     const ollama = new OllamaBackend({ baseUrl: 'http://127.0.0.1:11434', model: 'llama3.2' });
     for (const backend of [openai, ollama]) {
@@ -103,7 +106,10 @@ describe('provider contract: declarations, not probes', () => {
       assert.match(contract.capabilities.chat.evidence, /chat/);
       assert.equal(contract.capabilities[ProviderCapability.MODEL_LIST].state, CapabilityState.SUPPORTED);
       assert.equal(contract.capabilities[ProviderCapability.USAGE_REPORTING].state, CapabilityState.WHEN_REPORTED);
-      assert.equal(contract.capabilities[ProviderCapability.STREAMING].state, CapabilityState.UNSUPPORTED);
+      assert.equal(
+        contract.capabilities[ProviderCapability.STREAMING].state,
+        backend instanceof OllamaBackend ? CapabilityState.UNSUPPORTED : CapabilityState.SUPPORTED,
+      );
       assert.equal(contract.capabilities[ProviderCapability.CANCELLATION].state, CapabilityState.SUPPORTED);
       assert.equal(contract.limits.requestTimeoutMs, 2500);
       assert.equal(contract.limits.maxOutputTokens, 300);
