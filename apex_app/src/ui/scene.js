@@ -737,7 +737,10 @@ body {
     linear-gradient(90deg, var(--line) 1px, transparent 1px);
   background-size: 64px 64px, 64px 64px;
   background-position: -1px -1px, -1px -1px;
-  min-height: 100vh;
+  /* T-52 REVIEW item a: the body is exactly one viewport tall - not min-height - so the flexible
+     main band absorbs the command bar's 8px clearance instead of the document growing past the
+     viewport. The rails scroll inside themselves (F-02), so nothing becomes unreachable. */
+  height: 100vh;
   display: flex;
   flex-direction: column;
 }
@@ -1030,10 +1033,14 @@ body[data-core-state="lockdown"] .core-word { color: var(--ink); text-shadow: 0 
 .scene-command {
   flex: 0 0 auto; display: flex; gap: .5rem; align-items: center;
   padding: .5rem .75rem; border-top: 1px solid var(--line); background: rgba(5, 8, 15, .92);
+  /* T-52 REVIEW item a: the command bar's bottom sits at least 8px inside the viewport. The body is a
+     min-height:100vh flex column, so this margin lets the flexible main band absorb the clearance -
+     the bar keeps its content height and the document never grows. */
+  margin-bottom: 8px;
 }
 .scene-command[data-delta="true"] { flex-wrap: wrap; }
 .scene-command[data-delta="true"] .scene-reply {
-  order: 3; flex: 1 0 100%; max-width: none; white-space: normal; overflow: visible;
+  order: 3; flex: 1 0 100%; max-width: 544px; white-space: normal; overflow: visible;
   text-overflow: clip; line-height: 1.3;
 }
 #scene-input {
@@ -1076,13 +1083,21 @@ body[data-core-state="lockdown"] .core-word { color: var(--ink); text-shadow: 0 
      t48's "ENGAGED renders ... with its limits shown", which asserts no horizontal overflow. */
   flex: 0 1 auto; min-width: 0; max-width: 34ch;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.scene-reply { flex: 0 1 auto; max-width: 40%; margin: 0; color: var(--muted); font-size: .74rem;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* T-52 REVIEW item a: no post-dispatch row may be wider than the Core (544px), and long text wraps
+   instead of being clamped. The reply keeps its share of the row (40%) but never exceeds the Core. */
+.scene-reply { flex: 0 1 auto; max-width: min(40%, 544px); margin: 0; color: var(--muted); font-size: .74rem;
+  white-space: normal; overflow-wrap: anywhere; }
+/* The stages row gets the same treatment: the same 544px cap, wrapping. */
+.scene-stages { max-width: 544px; overflow-wrap: anywhere; }
 
 /* A1.5: 48px desktop, 44px phone. The gate picks the threshold by viewport width, so the stylesheet has
    to change at the same boundary or the two disagree at exactly one width. */
 @media (max-width: 720px) {
   .scene-header { height: 44px; min-height: 44px; max-height: 44px; font-size: .66rem; gap: .35rem; }
+  /* T-52 REVIEW item c: on one 44px row every reading yields width (basis 0, shrink allowed,
+     clipped with an ellipsis) so no badge - however long its state text - can push the row past the
+     viewport. Nothing is hidden and the row never wraps; the t47 header gates are unchanged. */
+  .scene-header > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* The no-wrap header must fit without pushing controls beyond the viewport. On phones the owner label
      is redundant, and daemon/status readings are also available in the modules, so those three are omitted
      from the narrow strip. They remain in the DOM for wider layouts; they are not controls hidden from
@@ -1207,7 +1222,7 @@ body[data-core-state="lockdown"] .core-word { color: var(--ink); text-shadow: 0 
   .scene-core-region { grid-column: 1 / -1; grid-row: 1; }
   .scene-rail.left { grid-column: 1; grid-row: 2; }
   .scene-rail.right { grid-column: 2; grid-row: 2; }
-  .scene-tabs + .scene-command { margin: 0; }
+  .scene-tabs + .scene-command { margin: 0 0 8px; }
   .module { max-height: none; }
   .module-body { max-height: 84px; }
   /* The Core must also be free to be smaller than its column content if the viewport is narrow: the
