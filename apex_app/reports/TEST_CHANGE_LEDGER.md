@@ -2267,3 +2267,10 @@ invariant in its strongest form instead of a weaker one.
 | 2 | tests/model-architecture.test.js | The streaming claim splits per backend (T-52 item 4): the OpenAI-compatible backend now streams SSE deltas (ModelGateway.stream + streamComplete) and declares STREAMING supported; the Ollama native backend still reads one complete response and still declares unsupported. The test asserts each backend's claim honestly instead of a blanket 'no streaming'. complete() and its pinned call shape are untouched. |
 | 3 | tests/real-browser-harness.test.js | The frozen real-browser testMatch pin gains the new T-52 spec (t52-response-style.spec.mjs): a new e2e spec must be registered in playwright.config.mjs AND this pin, and the pin keeps the list exact. |
 | 4 | tests/e2e/t51-cloud-hud.spec.mjs | The desk reader in dispatchLine waits for the token-by-token reveal to SETTLE (the reply ends with its tier badge) before returning the turn text: T-52 reveals model replies chunk by chunk, and reading the interim text would return a half reply. The settled text is byte-identical to the previous captures. |
+
+## L-158 (T-52 REVIEW fixes, reviewer Claude)
+
+| # | File | Change and why |
+|---|------|----------------|
+| 1 | tests/experience-capture.test.js | §8 (review item e): the rule becomes the owner's inference authorization - exact model-pull lines may print ONLY in the explicit `apex doctor model` command the owner runs on purpose. The five-surface scan (help / status / diagnose / experience health / status --model) stays exactly as it was; the test now also asserts the authorized side (`doctor model` prints `ollama pull `), so the boundary is two-sided and executable. |
+| 2 | tests/e2e/t51-cloud-hud.spec.mjs | review item f: the T-51 settle-wait (L-157 row 4) is kept WITH the required byte-identity assertion. `dispatchLine` captures the dispatch response body (previously discarded) and asserts the settled reveal text is byte-identical to `nonStreamedText(body)`, which mirrors the desk's own composition (displaySummary + delta-sample row + ` [tier]`) exactly. No timing-only wait survives: if the reveal settles to anything else, the test names it. |

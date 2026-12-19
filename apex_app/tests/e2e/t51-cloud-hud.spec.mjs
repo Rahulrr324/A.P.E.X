@@ -85,6 +85,23 @@ async function ensureDeskDockClosed(page, surface) {
   }
 }
 
+// T-52 REVIEW item f: the non-streamed reply text, composed exactly as src/ui/desk.js composes
+// finalText (displaySummary + the delta-sample row + ' [tier]'). The reveal must settle to THIS -
+// byte-identical - so the T-51 settle-wait stays honest instead of a timing trick.
+function nonStreamedText(body) {
+  let text = String(body.summary || '(no summary)');
+  const result = body.result && typeof body.result === 'object' ? body.result : {};
+  const deltaIntent = ['changes.since_baseline', 'changes.since_morning', 'changes.since_last_visit'].indexOf(result.intent) >= 0;
+  if (deltaIntent && Array.isArray(result.changes) && result.changes.length) {
+    const samples = result.changes.slice(0, 3).map((change) =>
+      String(change.summary || 'recorded change') + (change.source ? ' [' + String(change.source) + ']' : ''));
+    if (result.changes.length > samples.length) samples.push('+' + (result.changes.length - samples.length) + ' more');
+    text += ' \u2014 ' + samples.join(' \u00b7 ');
+  }
+  const tier = (body.tier === 'local' || body.tier === 'cloud') ? body.tier : 'deterministic';
+  return text + ' [' + tier + ']';
+}
+
 async function dispatchLine(page, surface, phrase, { expectThinking = false } = {}) {
   const input = page.locator(surface === 'scene' ? '#scene-input' : '#command-input');
   await input.fill(phrase);
@@ -97,7 +114,9 @@ async function dispatchLine(page, surface, phrase, { expectThinking = false } = 
     const pending = page.locator(surface === 'scene' ? '#scene-reply' : '#dock-pending');
     await expect(pending).toContainText('thinking', { timeout: 5_000 });
   }
-  await dispatchResponsePromise;
+  // T-52 REVIEW item f: the response body is the non-streamed reply's source of truth. It used to be
+  // discarded here; now it feeds the byte-identity assertion at the end of the desk path.
+  const dispatchResponse = await dispatchResponsePromise;
   if (surface === 'scene') {
     const reply = page.locator('#scene-reply');
     await expect.poll(async () => page.locator('#scene-input').inputValue()).toBe('');
@@ -114,8 +133,14 @@ async function dispatchLine(page, surface, phrase, { expectThinking = false } = 
   await expect(apexTurn).not.toContainText('pending, not complete', { timeout: 15_000 });
   // T-52 (ledger L-157): model-derived replies are revealed token by token; read the SETTLED text
   // (every reply ends with its tier badge "]"), never the half-revealed interim text.
+  // T-52 REVIEW item f: the settle-wait is kept ONLY with this assertion - the final reveal text must
+  // be BYTE-IDENTICAL to the non-streamed reply text (nonStreamedText mirrors desk.js exactly).
   await expect.poll(async () => (await apexTurn.innerText()).trim(), { timeout: 10_000 }).toMatch(/\]$/);
-  return (await apexTurn.innerText()).trim();
+  const settled = (await apexTurn.innerText()).trim();
+  const body = dispatchResponse.ok() ? await dispatchResponse.json().catch(() => null) : null;
+  expect(body, 'the dispatch response body is captured, not discarded').toBeTruthy();
+  expect(settled, 'the revealed text is byte-identical to the non-streamed reply text').toBe(nonStreamedText(body));
+  return settled;
 }
 
 for (const viewport of VIEWPORTS) {

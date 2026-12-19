@@ -47,12 +47,13 @@ Reviewer: Claude. Branch `arena/c4691a2f-a-p-e-x`. Order a→g; checkpoint after
 
 ### Checkpoint log
 - `baad383` a+c (scene.js + reports) — t46+t47+t49 43/43.
-- next: b (desk.js), d (assets.js), then e/f.
+- `05b2851` b (desk.js) — same run.
+- `bef08fe` a+d (assets.js) — same run; pushed ffccd47..bef08fe.
+- e+f done: §8 authorization boundary two-sided (experience-capture 29/29); t51 settle-wait kept WITH
+  the byte-identity assertion vs nonStreamedText(body) (t51 2/2). Ledger L-158 rows 1-2.
 
 ## Next
 
-- e. §8 charter rule → owner's inference authorization (`ollama pull` only from `doctor model`), ledger row.
-- f. t51 settle-wait + byte-identity assertion vs the non-streamed text, ledger row.
 - g. Inline-style audit (none introduced; all styling is class rules in template style blocks).
 - Full node (`--experimental-vm-modules`) + browser suites; final probe output; review REPORT + PR #5
   merge plan prepared (not executed) for the owner.
