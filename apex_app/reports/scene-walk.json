@@ -1,6 +1,6 @@
 {
   "schema": "apex.scene-walk/1",
-  "startedAt": "2026-12-19T02:03:32.173Z",
+  "startedAt": "2026-12-19T03:37:48.640Z",
   "head": "unknown",
   "runId": "local",
   "viewports": [
@@ -258,7 +258,7 @@
         "ringLayers": 5,
         "ticks": 72,
         "blocks": 20,
-        "fps": 52,
+        "fps": 42,
         "minFps": 40,
         "failures": []
       },
@@ -614,7 +614,7 @@
           "readyState": 1,
           "degraded": false,
           "seq": 6,
-          "lastFrameAt": 1797645813827,
+          "lastFrameAt": 1797651470540,
           "staleAfterMs": 1500
         },
         "modules": {
@@ -633,7 +633,7 @@
         "seq": 6,
         "degraded": false,
         "reading": {
-          "at": "2026-12-19T02:03:33.827Z",
+          "at": "2026-12-19T03:37:50.540Z",
           "hasResources": true,
           "cpuAvailable": true,
           "memoryAvailable": true,
@@ -671,11 +671,11 @@
         "headroomToCeilingPx": 36
       },
       "boot": {
-        "elapsedMs": 1037.9,
+        "elapsedMs": 1086.2,
         "clock": "performance.now",
         "budgetMs": 4000,
         "overBudget": false,
-        "attrMs": "1037.9",
+        "attrMs": "1086.2",
         "attrClock": "performance.now"
       },
       "sceneGolden": {
@@ -954,7 +954,7 @@
         "ringLayers": 5,
         "ticks": 72,
         "blocks": 20,
-        "fps": 58,
+        "fps": 56,
         "minFps": 40,
         "failures": []
       },
@@ -1310,7 +1310,7 @@
           "readyState": 1,
           "degraded": false,
           "seq": 12,
-          "lastFrameAt": 1797645815328,
+          "lastFrameAt": 1797651472001,
           "staleAfterMs": 1500
         },
         "modules": {
@@ -1329,7 +1329,7 @@
         "seq": 12,
         "degraded": false,
         "reading": {
-          "at": "2026-12-19T02:03:35.327Z",
+          "at": "2026-12-19T03:37:52.001Z",
           "hasResources": true,
           "cpuAvailable": true,
           "memoryAvailable": true,
@@ -1367,11 +1367,11 @@
         "headroomToCeilingPx": 29
       },
       "boot": {
-        "elapsedMs": 1096.7,
+        "elapsedMs": 1106,
         "clock": "performance.now",
         "budgetMs": 4000,
         "overBudget": false,
-        "attrMs": "1096.7",
+        "attrMs": "1106",
         "attrClock": "performance.now"
       },
       "sceneGolden": {
@@ -1646,7 +1646,7 @@
         "ringLayers": 5,
         "ticks": 72,
         "blocks": 20,
-        "fps": 57,
+        "fps": 59,
         "minFps": 40,
         "failures": []
       },
@@ -2002,7 +2002,7 @@
           "readyState": 1,
           "degraded": false,
           "seq": 17,
-          "lastFrameAt": 1797645816618,
+          "lastFrameAt": 1797651473365,
           "staleAfterMs": 1500
         },
         "modules": {
@@ -2021,7 +2021,7 @@
         "seq": 17,
         "degraded": false,
         "reading": {
-          "at": "2026-12-19T02:03:36.597Z",
+          "at": "2026-12-19T03:37:53.365Z",
           "hasResources": true,
           "cpuAvailable": true,
           "memoryAvailable": true,
@@ -2059,11 +2059,11 @@
         "headroomToCeilingPx": 42
       },
       "boot": {
-        "elapsedMs": 1003.5,
+        "elapsedMs": 1069.9,
         "clock": "performance.now",
         "budgetMs": 4000,
         "overBudget": false,
-        "attrMs": "1003.5",
+        "attrMs": "1069.9",
         "attrClock": "performance.now"
       },
       "sceneGolden": {
@@ -2092,7 +2092,7 @@
   "gates": {},
   "failures": [],
   "measurementsError": null,
-  "measurementsBytes": 12508,
+  "measurementsBytes": 12506,
   "measurementsFirstLine": "# STAGE A (scene) — MEASUREMENTS (generated from the run, never hand-typed)",
   "measurementsHead": "unknown",
   "measurementsRunId": "local",
@@ -2110,7 +2110,7 @@
     {
       "name": "the file has content",
       "ok": true,
-      "detail": "12508 bytes"
+      "detail": "12506 bytes"
     },
     {
       "name": "the file begins with the scene header",
