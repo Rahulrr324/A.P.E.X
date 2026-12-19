@@ -1409,7 +1409,7 @@ h3 { margin: .8rem 0 .4rem; font-size: .85rem; color: var(--gold); }
 .deck pre { white-space: pre-wrap; }
 /* The Core's caption keeps its own tighter cap (the Core's fit), above the blanket 544px cap: a
    blanket must never LOOSEN what an element's own rule bounded. */
-.deck .core-caption { max-width: min(32rem, 544px, calc(var(--core-fit, 24rem) * 1px)); }
+#core-caption { max-width: min(32rem, 544px, calc(var(--core-fit, 24rem) * 1px)); }
 
 /* The dispatch receipt - the post-dispatch rows the review names (reply, stages, receipt, tier row) -
    is rendered inside the command bar's form, not the deck, so it gets the same 544px cap and wrap. */

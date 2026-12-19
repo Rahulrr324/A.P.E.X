@@ -75,15 +75,22 @@ function baseRoutes() {
 }
 
 describe('T-46 STEP 1: the shell', () => {
-  test('the document is one viewport tall and the shell is the only scroll region', () => {
+  test('the document is one viewport tall and the workspace band is the only scroll region', () => {
     assert.match(UI_CSS, /html, body \{ height: 100%; overflow: hidden; \}/,
       'the document is not a scroll container');
-    assert.match(UI_CSS, /\.shell, \.workspace \{[^}]*overflow-y: auto/,
-      'the shell carries the scroll instead');
-    // The one legitimate overflow:hidden on the body is safe only because the shell scrolls: this
-    // asserts BOTH halves, so a later change cannot keep the first and drop the second.
-    const shellRule = UI_CSS.slice(UI_CSS.indexOf('.shell, .workspace {'));
-    assert.ok(shellRule.indexOf('overflow-y: auto') > -1, 'the scroll region exists');
+    // T-52 REVIEW item d: the scroll region is the workspace BAND - exactly what the shell's own
+    // design note says ("the workspace band between them is the one scroll container"). The shell
+    // itself never scrolls, so the command strip is its last flex child and is docked by construction
+    // at every content height; when the shell scrolled instead, the bar left its dock under load.
+    // Both halves are still asserted, so a later change cannot keep one and drop the other.
+    assert.match(UI_CSS, /\.shell \{[^}]*overflow: hidden/,
+      'the shell itself never scrolls');
+    assert.match(UI_CSS, /\.shell > \.deck \{[^}]*overflow-y: auto/,
+      'the workspace band carries the scroll');
+    assert.match(UI_CSS, /\.workspace \{[^}]*overflow-y: auto/,
+      'the workspace views keep their own scroll');
+    const bandRule = UI_CSS.slice(UI_CSS.indexOf('.shell > .deck {'));
+    assert.ok(bandRule.indexOf('overflow-y: auto') > -1, 'the scroll region exists');
   });
 
   test('the header is one 64px band and everything in it is a reading', () => {
@@ -306,7 +313,11 @@ describe('T-46 STEP 1: the Core leads', () => {
     // The bound is the Core's own fit: a character count alone measured 526px on a laptop whose reticle
     // is 425px, so the panel's message line was still wider than the Core.
     assert.match(UI_CSS, /#exec-comms-panel, #exec-comms-panel p, #exec-comms-panel \.exec-comms-line \{[^}]*max-width: min\(46ch, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
-    assert.match(UI_CSS, /#conversation-panel, #conversation-panel p \{[^}]*max-width: min\(66ch, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
+    // T-52 REVIEW item a: the 544px term is the Core's PAINTED width. --core-fit is the stage room
+    // (595 at 1600x900), so min(66ch, --core-fit) alone still let the panel's meta line render 550px
+    // under a 544px Core - the hosted run's "p 550 vs 544" finding. The bound is now the tighter of
+    // the readable measure, the Core's painted width, and the measured fit.
+    assert.match(UI_CSS, /#conversation-panel, #conversation-panel p \{[^}]*max-width: min\(66ch, 544px, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
     // And the caption is bounded by the Core it captions: at a flat 34rem it was 526px of paragraph
     // under a 425px reticle on a laptop, so the widest thing in the deck was the sentence about the Core.
     assert.match(UI_CSS, /\.core-caption \{[^}]*max-width: min\(32rem, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
