@@ -1395,6 +1395,29 @@ h3 { margin: .8rem 0 .4rem; font-size: .85rem; color: var(--gold); }
 .item .title { font-weight: 600; word-break: break-word; }
 .item .meta { color: var(--muted); font-size: .8rem; margin-top: .25rem; }
 .turns { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .65rem; max-height: 42vh; overflow-y: auto; }
+
+/* T-52 REVIEW item a: no post-dispatch row - reply, stages, receipt, tier row - is wider than the
+   Core's painted 544px, and long text wraps instead of widening the row. Grid children also get
+   min-width: 0 so a long nowrap row can never blow its track out (that is what stretched the receipt
+   to 668px and nudged the whole deck). */
+.deck > * { min-width: 0; }
+.deck p, .deck pre, .deck dd, .deck dt, .deck li > span, .deck li > strong, .deck li > em,
+.deck span.value, .deck table {
+  max-width: 544px;
+  overflow-wrap: anywhere;
+}
+.deck pre { white-space: pre-wrap; }
+/* The Core's caption keeps its own tighter cap (the Core's fit), above the blanket 544px cap: a
+   blanket must never LOOSEN what an element's own rule bounded. */
+.deck .core-caption { max-width: min(32rem, 544px, calc(var(--core-fit, 24rem) * 1px)); }
+
+/* The dispatch receipt - the post-dispatch rows the review names (reply, stages, receipt, tier row) -
+   is rendered inside the command bar's form, not the deck, so it gets the same 544px cap and wrap. */
+#dispatch-receipt, #dispatch-receipt dt, #dispatch-receipt dd, #dispatch-receipt p,
+#dispatch-receipt span.value {
+  max-width: 544px;
+  overflow-wrap: anywhere;
+}
 .turn { border-left: 3px solid var(--line); padding: .3rem 0 .3rem .7rem; }
 .turn.user { border-left-color: var(--cyan); }
 .turn.apex { border-left-color: var(--gold); }
@@ -1635,12 +1658,32 @@ body { display: flex; flex-direction: column; min-height: 0; }
 .shell > nav.nav { order: 1; }
 .shell > .deck { order: 2; }
 .shell > .command-bar { order: 3; }
-.shell, .workspace {
+/* T-52 REVIEW item d: the command strip must sit FLUSH against the viewport bottom at every content
+   height. It did not: the shell scrolled and the deck was content-sized, so short content left a
+   fractional gap under the bar and tall content pushed it past the fold. The fix is structural - the
+   shell never scrolls and the workspace band (the deck) is the one scroll container - so the bar is
+   the shell's last flex child and is docked by construction, not by pixel luck. */
+.shell {
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+}
+.workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.shell > .deck {
+  order: 2;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
 }
@@ -1769,7 +1812,10 @@ body { display: flex; flex-direction: column; min-height: 0; }
 #exec-comms-panel, #exec-comms-panel p, #exec-comms-panel .exec-comms-line {
   max-width: min(46ch, calc(var(--core-fit, 24rem) * 1px));
 }
-#conversation-panel, #conversation-panel p { max-width: min(66ch, calc(var(--core-fit, 24rem) * 1px)); }
+/* T-52 REVIEW item a: the conversation column follows the Core's fit, but the fit variable resolves
+   slightly over the Core's painted 544px, which made this panel's meta line the widest content in the
+   deck. The Core's width is the hard contract: never wider than 544px. */
+#conversation-panel, #conversation-panel p { max-width: min(66ch, 544px, calc(var(--core-fit, 24rem) * 1px)); }
 
 /* The rails are columns of panels beside the Core. Each panel scrolls inside itself, so a rail never
    grows the band and never hides its last row. */
@@ -2220,6 +2266,16 @@ body[data-motion="reduced"] .core, body[data-motion="reduced"] .core-halo { anim
 [data-depth-plane="z1"] { transform: translate3d(calc(var(--parallax-z1) * var(--parallax-x)), calc(var(--parallax-z1) * var(--parallax-y)), 0); }
 [data-depth-plane="z3"] { transform: translate3d(calc(var(--parallax-z3) * var(--parallax-x)), calc(var(--parallax-z3) * var(--parallax-y)), 0); }
 [data-depth-plane="z4"] { transform: translate3d(calc(var(--parallax-z4) * var(--parallax-x)), calc(var(--parallax-z4) * var(--parallax-y)), 0); }
+/* T-52 REVIEW item d: the command strip is a docked control surface, not scenery. The z1 depth-plane
+   parallax translated it up to a couple of pixels off its dock - the whole "2.1px inside the
+   viewport" finding was this transform, not a layout gap (the flex layout is flush). The strip keeps
+   its depth-plane z-index (the z0 < z1 < z2 < z3 < z4 order t32 pins) and opts out of the movement. */
+.command-bar[data-depth-plane] { transform: none; }
+/* The Core and its stage are the DEPTH ANCHOR: they must not drift under the pointer either. A
+   translate3d on the reticle also made its measured box 543.9999389648438 instead of 544 - the
+   depth-plane matrix math rounds through float32 - which tripped the "Core is the widest" gate on
+   the Core's OWN sample. With the anchor out of the parallax its box measures exactly. */
+.stage[data-depth-plane], #core-reticle[data-depth-plane] { transform: none; }
 /* Stage 1: bloom. The token itself is zeroed on the element that carries the stage (the body, which
    the whole deck inherits from), so anything reading the effective value sees the dropped one rather
    than only the elements this rule happens to cover. The drop-shadow and the halo are the multi-tier
