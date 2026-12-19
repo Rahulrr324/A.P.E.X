@@ -52,11 +52,15 @@ Reviewer: Claude. Branch `arena/c4691a2f-a-p-e-x`. Order a→g; checkpoint after
 - e+f done: §8 authorization boundary two-sided (experience-capture 29/29); t51 settle-wait kept WITH
   the byte-identity assertion vs nonStreamedText(body) (t51 2/2). Ledger L-158 rows 1-2.
 
-## Next
+## DONE — all seven review items
 
-- g. Inline-style audit (none introduced; all styling is class rules in template style blocks).
-- Full node (`--experimental-vm-modules`) + browser suites; final probe output; review REPORT + PR #5
-  merge plan prepared (not executed) for the owner.
+- g. Inline-style audit: my diff adds ZERO `style="` attributes (git diff count 0); all styling is
+  class/id rules in template <style> blocks. scene.js:689's `style="outline:..."` is the TEST-ONLY
+  CSP probe switch (scenePageWith({probe: CSP_VIOLATION_PROBE})), never served.
+- Full node (`--experimental-vm-modules`): 5022 tests / 759 suites / 5020 pass / 0 fail / 2 skipped.
+- Full browser (chromium /tmp/bin/chromium): 89 passed / 0 failed (6.5m).
+- Final probe: reports/t52-layout-probe.json (before + after) — ALL-OK (see the review report).
+- Review REPORT + PR #5 merge plan: reports/T52_REVIEW_FIX_REPORT.md (prepared, NOT executed).
 
 ## Test evidence so far
 
