@@ -91,6 +91,98 @@ function discoverNotepadWindows() {
   return { ok: parsed.ok === true, candidates: Array.isArray(parsed.candidates) ? parsed.candidates : [], reason: parsed.ok ? null : 'no window matched process name notepad + class/title Notepad' };
 }
 
+// Independent proof surface for runners that cannot expose a real Notepad desktop. This proves only
+// the SendInput + UIA chain; it never upgrades the real-Notepad result from UNVERIFIED.
+const WINFORMS_TITLE = 'APEX UIA Proof TextBox';
+const WINFORMS_HOST_SCRIPT = `
+Add-Type -AssemblyName System.Windows.Forms
+$form = New-Object System.Windows.Forms.Form
+$form.Text = '${WINFORMS_TITLE}'
+$form.Size = New-Object System.Drawing.Size(520, 180)
+$box = New-Object System.Windows.Forms.TextBox
+$box.Multiline = $true
+$box.Dock = 'Fill'
+$form.Controls.Add($box)
+$form.Show()
+$until = [DateTime]::UtcNow.AddSeconds(60)
+while ([DateTime]::UtcNow -lt $until) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 80 }
+$form.Close()
+`;
+const WINFORMS_PROOF_SCRIPT = `
+Add-Type -AssemblyName UIAutomationClient
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class ApexProofInput {
+  [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public U union; }
+  [StructLayout(LayoutKind.Explicit)] public struct U { [FieldOffset(0)] public KEYBDINPUT ki; }
+  [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort vk; public ushort scan; public uint flags; public uint time; public IntPtr extra; }
+  [DllImport("user32.dll", SetLastError=true)] public static extern uint SendInput(uint n, INPUT[] input, int size);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  public static uint TypeText(string text) {
+    uint sent = 0;
+    foreach (char ch in text) {
+      INPUT[] pair = new INPUT[2];
+      pair[0].type=1; pair[0].union.ki.scan=ch; pair[0].union.ki.flags=0x0004;
+      pair[1].type=1; pair[1].union.ki.scan=ch; pair[1].union.ki.flags=0x0004|0x0002;
+      sent += SendInput(2, pair, Marshal.SizeOf(typeof(INPUT)));
+    }
+    return sent;
+  }
+}
+'@
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+$windows = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+$win = $null
+foreach ($w in $windows) {
+  try { $p = Get-Process -Id ([int]$w.Current.ProcessId) -ErrorAction Stop } catch { continue }
+  if ($p.ProcessName -ine 'powershell') { continue }
+  if ([string]$w.Current.Name -eq '${WINFORMS_TITLE}' -and [string]$w.Current.ClassName -like 'WindowsForms10*') { $win = $w; break }
+}
+if ($null -eq $win) { @{ok=$false;reason='UIA did not find PowerShell WinForms title/class'} | ConvertTo-Json -Compress; exit 0 }
+$handle = [IntPtr][int]$win.Current.NativeWindowHandle
+[void][ApexProofInput]::SetForegroundWindow($handle)
+Start-Sleep -Milliseconds 200
+$typed = 'APEX reply: Hello from APEX'
+$sent = [ApexProofInput]::TypeText($typed)
+Start-Sleep -Milliseconds 300
+$edit = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+$box = $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $edit)
+$text = $null; $pattern = $null
+if ($null -ne $box -and $box.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) { $text = $pattern.DocumentRange.GetText(-1) }
+elseif ($null -ne $box -and $box.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) { $text = $pattern.Current.Value }
+@{ok=($null -ne $text);text=$text;sent=$sent;className=[string]$win.Current.ClassName} | ConvertTo-Json -Compress
+`;
+
+async function runWinFormsProof() {
+  const hostPath = path.join(tmpDir, 'winforms-host.ps1');
+  fs.writeFileSync(hostPath, WINFORMS_HOST_SCRIPT);
+  const host = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-STA', '-File', hostPath], { stdio: 'ignore', windowsHide: false });
+  const discover = `
+Add-Type -AssemblyName UIAutomationClient
+$root=[System.Windows.Automation.AutomationElement]::RootElement
+$windows=$root.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition)
+$found=@()
+foreach($w in $windows){try{$p=Get-Process -Id ([int]$w.Current.ProcessId) -ErrorAction Stop}catch{continue};if($p.ProcessName -ieq 'powershell' -and [string]$w.Current.Name -eq '${WINFORMS_TITLE}' -and [string]$w.Current.ClassName -like 'WindowsForms10*'){$found+=@{pid=$p.Id;title=[string]$w.Current.Name;className=[string]$w.Current.ClassName}}}
+@{candidates=@($found)}|ConvertTo-Json -Compress -Depth 4
+`;
+  let selected = null;
+  const deadline = Date.now() + 15000;
+  while (!selected && Date.now() < deadline) {
+    const result = spawnSync('powershell.exe', ['-NoLogo','-NoProfile','-NonInteractive','-Command',discover], {encoding:'utf8',timeout:5000,windowsHide:true});
+    try { const data=JSON.parse((result.stdout||'').trim()); selected=(data.candidates||[]).find(x=>Number(x.pid)===host.pid) || null; } catch {}
+    if (!selected) await new Promise(resolve=>setTimeout(resolve,250));
+  }
+  if (!selected) { try { process.kill(host.pid); } catch {} return {verified:false,reason:'UIA did not discover the PowerShell WinForms window by process name, title and class',selected:null,readback:null}; }
+  const result = spawnSync('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',WINFORMS_PROOF_SCRIPT],{encoding:'utf8',timeout:20000,windowsHide:true});
+  try { process.kill(host.pid); } catch {}
+  let parsed=null; try { parsed=JSON.parse((result.stdout||'').trim()); } catch {}
+  const testString='APEX reply: Hello from APEX';
+  const readback=parsed ? {ok:parsed.ok===true,text:parsed.text??null,sent:parsed.sent??null,className:parsed.className??null} : {ok:false,reason:`proof helper exit ${result.status}`};
+  const verified=!!(parsed?.ok===true && String(parsed.text||'').includes(testString));
+  return {verified,reason:verified?'SendInput + UIA TextPattern/ValuePattern readback verified against the WinForms TextBox':'WinForms UIA readback did not contain the exact typed text',selected,readback,typed:testString,discovery:'uia-process-name-title-winforms-class'};
+}
+
 try {
   child = spawn('notepad.exe', [], { stdio: 'ignore', windowsHide: false });
   if (!child.pid) throw new Error('UNVERIFIED: failed to spawn isolated notepad.exe');
@@ -177,7 +269,13 @@ if ($el.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [
     emit('warning', `UNVERIFIED: UI Automation readback did not contain expected test string (got ${String(parsed.text || '').length} chars)`);
   }
 } catch (error) {
-  emit('notice', String(error?.message ?? error).startsWith('UNVERIFIED:') ? String(error.message) : `UNVERIFIED: integration harness error (${error?.message ?? error})`);
+  const notepadReason = String(error?.message ?? error).startsWith('UNVERIFIED:') ? String(error.message) : `UNVERIFIED: integration harness error (${error?.message ?? error})`;
+  let winformsProof;
+  try { winformsProof = await runWinFormsProof(); }
+  catch (proofError) { winformsProof = { verified: false, reason: `WinForms proof harness error (${proofError?.message ?? proofError})` }; }
+  saveReadback({ winformsProof });
+  if (winformsProof.verified) emit('notice', `VERIFIED: ${winformsProof.reason}; real Notepad remains UNVERIFIED — ${notepadReason}`);
+  else emit('notice', `${notepadReason}; WinForms TextBox proof incomplete — ${winformsProof.reason}`);
 } finally {
   if (child?.pid) {
     spawnSync('taskkill', ['/PID', String(child.pid), '/F'], { encoding: 'utf8', timeout: 5_000, windowsHide: true });

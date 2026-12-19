@@ -2268,6 +2268,16 @@ invariant in its strongest form instead of a weaker one.
 | 3 | tests/real-browser-harness.test.js | The frozen real-browser testMatch pin gains the new T-52 spec (t52-response-style.spec.mjs): a new e2e spec must be registered in playwright.config.mjs AND this pin, and the pin keeps the list exact. |
 | 4 | tests/e2e/t51-cloud-hud.spec.mjs | The desk reader in dispatchLine waits for the token-by-token reveal to SETTLE (the reply ends with its tier badge) before returning the turn text: T-52 reveals model replies chunk by chunk, and reading the interim text would return a half reply. The settled text is byte-identical to the previous captures. |
 
+## L-159 · MERGE follow-up item 2 (T-51 overdue): daemon-race receipt, /desk stage mapping, WinForms UIA proof
+
+**Date:** 2026-12-19 · **Branch:** `arena/8cc53870-a-p-e-x` (from `12089b2`)
+
+| # | File | Change and why |
+|---|---|---|
+| 1 | `tests/p3-daemon-optin-pushes.test.js` (unchanged); `src/daemon/daemon.js` | The existing stop condition requires both the pid-file state to be clear and `!isAlive(state.pid)`, preventing a false “stopped” receipt while the process remains alive. The supplied patch records a pre-fix mutation reproduction (8/8 stale reports), post-fix 0/8, and 50/50 untouched lifecycle test. These supplied historical measurements are not measurements from this session; the current-session rerun status is reported separately. No assertion was rewritten or weakened. |
+| 2 | `src/ui/server.js` | ECP `allow` maps to owner-facing `approve: done`; `deny` maps to `approve: refused`; `not_applicable`, `unknown`, or absent maps to `approve: not-needed`. This corrects an impossible comparison against `authorized` without changing ECP authority. No test was rewritten or weakened. |
+| 3 | `tools/windows-sendinput-check.mjs` | Added an independent PowerShell WinForms TextBox proof surface: UIA discovery by PowerShell process name plus title and `WindowsForms10*` class; user32 `SendInput`; UIA TextPattern/ValuePattern readback; saved `winformsProof` evidence. It never claims the proof is real Notepad verification. Windows execution remains unverified unless a Windows run proves it. No test was rewritten or weakened. |
+
 ## L-158 (T-52 REVIEW fixes, reviewer Claude)
 
 | # | File | Change and why |
