@@ -435,7 +435,7 @@ html, body {
   background: rgba(var(--critical-rgb), 0.12); border-radius: var(--radius); padding: 1px 6px; white-space: nowrap;
 }
 .persona-status[data-status=""] { display: none; }
-.topright { display: flex; align-items: center; justify-content: flex-end; gap: 0.7vw; }
+.topright { display: flex; align-items: center; justify-content: flex-end; gap: 0.7vw; min-width: 0; }
 
 .latch-pill {
   display: inline-flex; align-items: center; gap: 0.4vw;
@@ -460,6 +460,9 @@ html, body {
 .cloud-pill[data-cloud="unknown"] { border-color: rgba(var(--warn-rgb), 0.55); background: rgba(var(--warn-rgb), 0.10); color: var(--text); }
 
 .turn-stages { display: block; white-space: normal; word-break: break-word; margin-top: 2px; }
+/* T-52 REVIEW item a: the same Core-width contract as the deck - reply, stages and tier row never
+   exceed 544px and wrap long text. */
+.turn-text, .turn-stages, .turn-meta { max-width: 544px; overflow-wrap: anywhere; }
 .provisional-badge {
   font-size: clamp(6px, 0.8vh, 8px); letter-spacing: 0.18em; text-transform: uppercase;
   color: var(--text-faint); border: 1px solid rgba(127,163,199,0.22); border-radius: var(--radius); padding: 1px 5px;
@@ -679,6 +682,14 @@ html, body {
 }
 @media (max-width: 720px) {
   .topbar { padding: 0 8px; }
+  /* T-52 REVIEW item b: the top bar may never widen the page at 390px. The clock column and the
+     switches take content width and give it back (clipped with an ellipsis, never re-wrapped), the
+     date - a redundant reading at this size - drops out, and every grid child carries min-width: 0
+     so no badge can push the document past the viewport. */
+  .topbar { grid-template-columns: auto auto minmax(0, 1fr); }
+  .topbar > * { min-width: 0; }
+  .clock-block > *, .topright > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .clock-date { display: none; }
   .clock-block { gap: 4px; }
   .clock-time { font-size: 13px; }
   .clock-date { font-size: 8px; letter-spacing: 0.08em; }

@@ -45,6 +45,10 @@ Reviewer: Claude. Branch `arena/c4691a2f-a-p-e-x`. Order a→g; checkpoint after
   tripped "Core is the widest" on the Core's OWN sample).
 - Probe: deck bar bottomGap 0 fresh AND post-dispatch (was 2.1 / -1.4).
 
+### Checkpoint log
+- `baad383` a+c (scene.js + reports) — t46+t47+t49 43/43.
+- next: b (desk.js), d (assets.js), then e/f.
+
 ## Next
 
 - e. §8 charter rule → owner's inference authorization (`ollama pull` only from `doctor model`), ledger row.
