@@ -1,0 +1,13 @@
+{
+  "check": "T53-ITEM-2B",
+  "provenance": "historical probe supplied in the preserved patch; not rerun in this session",
+  "at": "2026-12-19T06:47:36.193Z",
+  "steps": [
+    {
+      "sel": "input#command-input",
+      "present": true
+    }
+  ],
+  "replyText": "Yougit status\n---\nAPEXRepository read: git: main @ 6e8be2b · 1 changed (verified) [deterministic]observed — verifiedack: done  ·  plan: done  ·  approve: done  ·  act: done  ·  verify: verified  ·  summary: done",
+  "verdict": "OK"
+}

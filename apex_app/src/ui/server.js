@@ -2817,12 +2817,14 @@ export function createUiServer({
         // needed -> act -> verify -> summary) derived from what the dispatch REALLY did, and the
         // reply text split into token chunks the HUD reveals one by one. Both are additive: the
         // receipt fields the browser gates pin are untouched.
+        const ecp = receipt.ecpDecision ?? 'not_applicable';
+        // ECP decisions are `allow` / `deny`; the stage vocabulary is owner-facing, not an
+        // authorization authority. Unknown or non-applicable decisions must not imply refusal.
+        const approveStatus = ecp === 'allow' ? 'done' : ecp === 'deny' ? 'refused' : 'not-needed';
         const stageList = [
           { stage: 'ack', status: 'done' },
           { stage: 'plan', status: 'done', detail: receipt.routeKind ?? null },
-          receipt.ecpDecision
-            ? { stage: 'approve', status: receipt.ecpDecision === 'authorized' ? 'done' : 'refused', detail: String(receipt.ecpDecision) }
-            : { stage: 'approve', status: 'not-needed', detail: null },
+          { stage: 'approve', status: approveStatus, detail: approveStatus === 'not-needed' ? null : String(ecp) },
           { stage: 'act', status: receipt.actionInvoked ? (receipt.verified === true ? 'done' : 'attempted') : 'none', detail: receipt.actionInvoked ?? null },
           { stage: 'verify', status: receipt.verified === true ? 'verified' : (receipt.verified === false ? 'failed' : 'not-run'), detail: null },
           { stage: 'summary', status: 'done', detail: null },
