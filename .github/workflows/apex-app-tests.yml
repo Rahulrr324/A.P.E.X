@@ -313,6 +313,13 @@ jobs:
                   parts.append('T53-6 beam-origin readings=' + json.dumps(compact, separators=(',', ':')))
               except Exception as error:
                   parts.append(f'T53-6 readings could not be parsed: {error}')
+          t537_match = re.search(r'^\s*T53_7_COMMAND_RECEIPTS (.+)$', text, re.M)
+          if t537_match:
+              try:
+                  t537_receipts = json.loads(t537_match.group(1))
+                  parts.append('T53-7 command receipts=' + json.dumps(t537_receipts, separators=(',', ':')))
+              except Exception as error:
+                  parts.append(f'T53-7 receipts could not be parsed: {error}')
           desk_annotations = []
           level = 'notice'
           if not match:

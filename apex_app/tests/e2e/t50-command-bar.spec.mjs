@@ -1,6 +1,7 @@
 // T-50 Step 2 browser parity: the real command bars on /scene and provisional /desk share the router.
 // Browser dimensions are the task's exact desktop and mobile gates; all records live in a temp fixture.
 import { test, expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { startT44Ui } from './t44-fixtures.mjs';
 import { resolveBrowser, noBrowserDiagnostic } from '../../src/ui/browser-binary.js';
@@ -122,3 +123,113 @@ for (const viewport of VIEWPORTS) {
     }
   });
 }
+
+test('T53-7: exact git, unsupported, and owner-approval phrases return truthful receipts on both command bars', async ({}, testInfo) => {
+  test.setTimeout(90_000);
+  test.skip(!resolution.executable, noBrowserDiagnostic(resolution));
+  const viewportCases = [
+    { name: '1280x720', width: 1280, height: 720 },
+    { name: '768x1024', width: 768, height: 1024 },
+  ];
+  const phrases = ['git status', 'make me a sandwich', 'type this in notepad hello'];
+  const captures = { browserVersion: browser.version(), fixture: 'T44 temporary Git repository only', results: [] };
+
+  for (const viewport of viewportCases) {
+    const context = await browser.newContext({
+      viewport: { width: viewport.width, height: viewport.height },
+      extraHTTPHeaders: fixture.headers,
+    });
+    try {
+      for (const [surface, route] of [['scene', '/scene'], ['desk', '/desk']]) {
+        const page = await context.newPage();
+        await page.goto(`${fixture.base}${route}`, { waitUntil: 'domcontentloaded' });
+        const input = page.locator(surface === 'scene' ? '#scene-input' : '#command-input');
+        await expect(input).toBeVisible();
+        const phraseResults = [];
+
+        for (const phrase of phrases) {
+          const ledgerBefore = fixture.operationLedger().length;
+          await input.fill(phrase);
+          const responsePromise = page.waitForResponse((response) =>
+            response.url().includes('/api/command/dispatch')
+              && response.request().method() === 'POST'
+              && response.request().postDataJSON()?.line === phrase);
+          await input.press('Enter');
+          const response = await responsePromise;
+          expect(response.status(), `${surface} ${viewport.name} ${phrase}: dispatch status`).toBe(200);
+          const receipt = await response.json();
+          expect(receipt.schema).toBe('apex.command.receipt/1');
+
+          let fixtureGitRead = null;
+          if (phrase === 'git status') {
+            let realGitReadVerified = false;
+            try {
+              fixtureGitRead = execFileSync('git', ['status', '--porcelain=v1'], {
+                cwd: fixture.repo.root,
+                encoding: 'utf8',
+                shell: false,
+                timeout: 10_000,
+                env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+              });
+              expect(fixtureGitRead).toContain('src/phase.js');
+              realGitReadVerified = true;
+            } catch (error) {
+              fixtureGitRead = `Git fixture read failed: ${String(error?.message ?? error)}`;
+            }
+            expect(receipt.routeKind).toBe('git');
+            expect(receipt.actionInvoked).toBe('git.status_detailed');
+            expect(receipt.authorizesExecution).toBe(false);
+            expect(receipt.verified, 'verified must agree with the independent real Git read').toBe(realGitReadVerified);
+            expect(receipt.verified).toBe(true);
+          } else if (phrase === 'make me a sandwich') {
+            expect(receipt).toMatchObject({
+              routeKind: 'unsupported', actionInvoked: null, verified: false, authorizesExecution: false,
+            });
+            expect(fixture.operationLedger().length, 'unsupported command must not write an action receipt').toBe(ledgerBefore);
+            expect(receipt.summary).not.toMatch(/\b(?:complete(?:d)?|done|success(?:fully)?|finished)\b/i);
+          } else {
+            expect(receipt).toMatchObject({
+              routeKind: 'unsupported', actionInvoked: null, ecpDecision: 'not_applicable',
+              verified: false, authorizesExecution: false,
+              result: { completed: false, status: 'approval_required' },
+            });
+            expect(receipt.summary).toContain('active owner-confirmed Notepad approval');
+            expect(receipt.summary).toContain('No text was sent');
+            expect(receipt.summary).not.toMatch(/\b(?:complete(?:d)?|done|success(?:fully)?|finished)\b/i);
+            expect(fixture.operationLedger().length, 'unapproved typing must invoke no action').toBe(ledgerBefore);
+          }
+
+          let visibleReply;
+          if (surface === 'scene') {
+            const expected = `${receipt.summary} (${receipt.routeKind}) [${receipt.tier || 'deterministic'}]`;
+            const reply = page.locator('#scene-reply');
+            await expect(reply).toHaveText(expected, { timeout: 15_000 });
+            visibleReply = (await reply.innerText()).trim();
+          } else {
+            const receiptPanel = page.locator('#dispatch-receipt');
+            await expect(receiptPanel).toBeVisible();
+            const field = (name) => receiptPanel.locator('dt').filter({ hasText: name }).locator('xpath=following-sibling::dd[1]');
+            await expect(field('Capability')).toHaveText(String(receipt.actionInvoked || receipt.route || 'none'));
+            await expect(field('Verified')).toHaveText(receipt.verified === true ? 'yes' : 'no');
+            await expect(field('Result')).toHaveText(String(receipt.summary || ''));
+            visibleReply = String(await field('Result').innerText()).trim();
+          }
+          expect(visibleReply).toContain(String(receipt.summary || ''));
+          if (phrase === 'make me a sandwich') {
+            expect(visibleReply).not.toMatch(/\b(?:complete(?:d)?|done|success(?:fully)?|finished)\b/i);
+          }
+          phraseResults.push({ phrase, receipt, fixtureGitRead, visibleReply });
+        }
+        captures.results.push({ surface, viewport, phrases: phraseResults });
+        await page.close();
+      }
+    } finally {
+      await context.close();
+    }
+  }
+  await testInfo.attach('t53-7-command-receipts.json', {
+    body: JSON.stringify(captures, null, 2),
+    contentType: 'application/json',
+  });
+  console.log(`T53_7_COMMAND_RECEIPTS ${JSON.stringify(captures)}`);
+});
