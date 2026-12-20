@@ -35,3 +35,14 @@ The Windows native-adapter job passed, but Notepad focus/UIA exact-text readback
 ## Stop point
 
 T-53 Step 1 is complete. **Do not merge PR #6 or begin Step 2** without reviewer go-ahead. No further scope is requested.
+
+## Additive served task-store progress regression (T-53 Step 1 follow-up)
+
+**Record date:** 2026-12-11 UTC (authoritative project record date; GitHub timestamps remain unreconciled).
+**Scope:** Add `tests/e2e/t53-task-progress.spec.mjs` to the existing Playwright `chromium` project through `playwright.config.mjs`. This is additive: existing direct-renderer `T53-4` in `t47-scene.spec.mjs` is unchanged; T-38/T-39/T-41 tests and reports are untouched.
+
+The new browser case is **T53-5 integration: task-store progress reaches the served `/scene` arc, with idle and unavailable states**. It uses `startT35Ui()`'s established harness: real app/UI server, isolated temporary data directory, local test token, and cleanup in `finally`. Test-only task ID, task goal, step descriptions, transition reasons, operation IDs, and invalid log line are explicitly labeled `TEST ONLY`; the fixture performs only task-store transitions, configures no model backend, and does not represent production work or telemetry. It reads the served `/api/state`, invokes the served scene's normal `refresh()`, and inspects the SVG blocks/owner-facing note. It never calls `window.__apexScene.setProgress`.
+
+Assertions cover the idle/no-active-task state and active task-store values `{completedSteps,totalSteps}` of `{0,2}`, `{1,2}`, `{2,2}`, checking displayed ratios `0`, `0.5`, `1` and active blocks `0`, `10`, `20` of 20. A deliberately invalid line in the disposable test task log checks explicit `n/a`, the propagated reason, and zero active blocks rather than a numeric/completed reading.
+
+**Local validation on the current working head before push:** focused Node suites `tests/tasks.test.js`, `tests/task-lifecycle.test.js`, and `tests/ui-server.test.js`: **101 passed, 0 failed**. The focused Playwright command collected one test but skipped it because no Chromium-family binary is installed in this sandbox; browser version and all four browser probe outputs are therefore **UNVERIFIED locally**. The test's CI run and any browser probe artifact are pending; do not treat the skip as a browser pass. The checked-in screenshot manifest remains `AUTOMATED_CAPTURED_IN_CI; VISUAL_REVIEW_UNVERIFIED` with `imagesViewed: false`; this follow-up makes no visual-acceptance claim.
