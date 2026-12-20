@@ -1188,6 +1188,10 @@ body[data-core-state="engaged"] .core-word { color: var(--accent-secondary); tex
   .scene-rail { max-height: min(100%, 64vw); }
 }
 @media (max-width: 900px) and (min-width: 721px) {
+  /* Tablet columns are narrow, so preserve a little line separation without wasting the scroll viewport. */
+  .module { gap: .28rem; }
+  .module-body li { padding: .22rem 0; }
+  .hud-row { padding: .2em 0; }
   /* Keep the single-row HUD inside tablet widths without clipping an enabled control. */
   .scene-header { gap: .25rem; padding-inline: .35rem; }
   .scene-header > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
