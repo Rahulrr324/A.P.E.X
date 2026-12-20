@@ -40,6 +40,7 @@ import { RING_LAYERS, BOOT_BUDGET_MS, IDENTITIES, ACCENT_BY_IDENTITY, identitySt
 export const VIEWPORTS = Object.freeze([
   { name: 'desktop', width: 1600, height: 900 },
   { name: 'laptop', width: 1280, height: 720 },
+  { name: 'tablet', width: 768, height: 1024 },
   { name: 'phone', width: 390, height: 844 },
 ]);
 
@@ -800,7 +801,7 @@ export async function walkScene({
       url.searchParams.set('token', token);
       await page.goto(url.href, { waitUntil: 'load' });
       // Assert we are ON the scene before measuring it. Without this, the `//scene` bug above produced
-      // three viewports of confident, precise, entirely wrong measurements of a different page.
+      // four viewports of confident, precise, entirely wrong measurements of a different page.
       const sceneIdentity = await page.evaluate(() => ({
         scene: document.body?.getAttribute('data-scene') ?? null,
         hasCore: !!document.getElementById('core-stage'),
@@ -821,7 +822,7 @@ export async function walkScene({
       // middle of its own start-up measures the start-up.
       //
       // The wait is bounded and the failure is a THROW rather than a silent continue: a boot that never
-      // settles must fail the walk by name, not produce three viewports of geometry for a page that
+      // settles must fail the walk by name, not produce four viewports of geometry for a page that
       // never finished loading. A held boot (a failed readiness check) also throws here - the overlay is
       // deliberately still up in that case, and reporting it as a layout failure would name the wrong
       // thing.
@@ -1018,7 +1019,7 @@ export async function walkScene({
           failures.push(`${viewport.name}: ${name} FAILED - ${detail}`);
         }
       }
-      // A2's state word must be one of the seven, and the attribute must agree with the text.
+      // A2's state word must be one of the eight, and the attribute must agree with the text.
       const expectedAttr = String(measured.stateWord ?? '').toLowerCase().replace(/ /g, '-');
       if (!measured.stateWord) failures.push(`${viewport.name}: the Core has no state word`);
       if (measured.stateAttr !== expectedAttr) {

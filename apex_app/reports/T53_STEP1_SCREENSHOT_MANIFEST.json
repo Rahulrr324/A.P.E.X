@@ -1,0 +1,59 @@
+{
+  "schema": "apex.t53.step1.screenshot-manifest/1",
+  "branch": "arena/8cc53870-a-p-e-x",
+  "sourceHeadBeforeStep1Checkpoint": "2a0fdbd5dde91d86887613db3b4bf9252d161631",
+  "status": "UNVERIFIED",
+  "imagesViewed": false,
+  "reason": "No real browser ran locally; do not treat the historical T-52 screenshots or measurements as current evidence.",
+  "targets": [
+    {
+      "surface": "/scene",
+      "viewport": { "name": "desktop", "width": 1600, "height": 900 },
+      "expectedPath": "reports/screens/stage-a-scene/desktop.jpg",
+      "status": "NOT_CAPTURED"
+    },
+    {
+      "surface": "/scene",
+      "viewport": { "name": "laptop", "width": 1280, "height": 720 },
+      "expectedPath": "reports/screens/stage-a-scene/laptop.jpg",
+      "status": "NOT_CAPTURED"
+    },
+    {
+      "surface": "/scene",
+      "viewport": { "name": "tablet", "width": 768, "height": 1024 },
+      "expectedPath": "reports/screens/stage-a-scene/tablet.jpg",
+      "status": "NOT_CAPTURED"
+    },
+    {
+      "surface": "/scene",
+      "viewport": { "name": "phone", "width": 390, "height": 844 },
+      "expectedPath": "reports/screens/stage-a-scene/phone.jpg",
+      "status": "NOT_CAPTURED"
+    },
+    {
+      "surface": "/desk",
+      "viewport": { "name": "desktop", "width": 1600, "height": 900 },
+      "expectedPath": "reports/screenshots/desk-parity/desk-parity-desktop-1600x900.png",
+      "status": "NOT_CAPTURED"
+    },
+    {
+      "surface": "/desk",
+      "viewport": { "name": "laptop", "width": 1280, "height": 720 },
+      "expectedPath": "reports/screenshots/desk-parity/desk-parity-laptop-1280x720.png",
+      "status": "NOT_CAPTURED"
+    },
+    {
+      "surface": "/desk",
+      "viewport": { "name": "tablet", "width": 768, "height": 1024 },
+      "expectedPath": "reports/screenshots/desk-parity/desk-parity-tablet-768x1024.png",
+      "status": "NOT_CAPTURED"
+    },
+    {
+      "surface": "/desk",
+      "viewport": { "name": "phone", "width": 390, "height": 844 },
+      "expectedPath": "reports/screenshots/desk-parity/desk-parity-phone-390x844.png",
+      "status": "NOT_CAPTURED"
+    }
+  ],
+  "note": "The /desk browser test also captures unavailable-state variants; those are not listed as successful evidence here because no test execution occurred."
+}

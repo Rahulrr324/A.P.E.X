@@ -80,7 +80,7 @@ test.afterAll(async () => {
 /**
  * One walk, run once, shared by every gate test below.
  *
- * The walk is expensive (three viewports, a real browser, a second of frame counting each) and running
+ * The walk is expensive (four viewports, a real browser, a second of frame counting each) and running
  * it once means every gate judges the SAME measurements. Three walks would let the Core be inside the
  * viewport for one gate and outside it for the next.
  */
@@ -863,7 +863,7 @@ test('A-REV 3: content coverage is published as a fraction, before and after', a
 
   // The measured BEFORE figure must also be non-zero now that the walk computes it correctly.
   //
-  // Run 47784536563 printed "before 0.0%" on all three viewports because the before-pass emptied the list
+  // Run 47784536563 printed "before 0.0%" on all four viewports because the before-pass emptied the list
   // it then measured - the array was spliced into itself. A 0.0% before is not a small number, it is the
   // signature of that bug, so the walk's own figure is asserted from the row rather than trusted.
   const walked = await walk();
@@ -1244,7 +1244,7 @@ test('B1: at least eight modules are visible on desktop, and each declares its s
   const { page, close } = await liveScene();
   try {
   await waitForLive(page);
-  // The walk measures all three viewports; this asserts the DESKTOP floor B1 asks for, on the page itself.
+  // The walk measures all four viewports; this asserts the DESKTOP floor B1 asks for, on the page itself.
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.waitForTimeout(300);
   const result = await page.evaluate(() => {
@@ -1270,7 +1270,7 @@ test('B1: at least eight modules are visible on desktop, and each declares its s
 
   expect(result.visible.length, `desktop must show at least 8 modules; shown: ${result.visible.map((m) => m.id).join(', ')}`)
     .toBeGreaterThanOrEqual(8);
-  // EVERY visible module declares all three, or it is not a live module - it is a decoration with a heading.
+  // EVERY visible module declares all four, or it is not a live module - it is a decoration with a heading.
   for (const module of result.visible) {
     expect(module.source, `${module.id} must declare a source endpoint`).toBeTruthy();
     expect(module.tier, `${module.id} must declare an evidence tier`).toBeTruthy();

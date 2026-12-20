@@ -1700,25 +1700,33 @@ export function createUiServer({
   // timestamp on the reading says when it was actually taken, which is what the module's age stamp
   // reports - a cached git reading shown as "20s ago" is honest, and one shown as "now" would not be.
   var SLOW_SAMPLE_MS = 2000;
-  var slowCache = { processes: null, git: null, at: null };
+  var slowCache = { processes: null, ports: null, git: null, at: null };
 
   function refreshSlowTelemetry() {
     try {
-      slowCache.processes = app.processInspector && typeof app.processInspector.inspect === 'function'
-        ? (() => {
-          const inspected = app.processInspector.inspect({ limit: 8 });
-          const inner = inspected.processes ?? {};
-          return {
-            available: true,
-            platform: inspected.platform ?? null,
-            inspectedAt: inspected.inspectedAt ?? null,
-            top: Array.isArray(inner.topProcesses) ? inner.topProcesses.slice(0, 8) : [],
-            loadAverage: inner.loadAverage ?? null,
-          };
-        })()
-        : { available: false, reason: 'NO_PROCESS_INSPECTOR' };
+      if (app.processInspector && typeof app.processInspector.inspect === 'function') {
+        const inspected = app.processInspector.inspect({ limit: 8 });
+        const inner = inspected.processes ?? {};
+        slowCache.processes = {
+          available: true,
+          platform: inspected.platform ?? null,
+          inspectedAt: inspected.inspectedAt ?? null,
+          top: Array.isArray(inner.topProcesses) ? inner.topProcesses.slice(0, 8) : [],
+          loadAverage: inner.loadAverage ?? null,
+        };
+        const portReading = inspected.ports ?? null;
+        slowCache.ports = {
+          available: !!(portReading && portReading.verified === true && Array.isArray(portReading.ports)),
+          inspectedAt: portReading && portReading.inspectedAt ? portReading.inspectedAt : (inspected.inspectedAt ?? null),
+          top: portReading && Array.isArray(portReading.ports) ? portReading.ports.slice(0, 8) : [],
+        };
+      } else {
+        slowCache.processes = { available: false, reason: 'NO_PROCESS_INSPECTOR' };
+        slowCache.ports = { available: false, reason: 'NO_PROCESS_INSPECTOR' };
+      }
     } catch (err) {
       slowCache.processes = { available: false, reason: singleLine(err.message, 160) };
+      slowCache.ports = { available: false, reason: singleLine(err.message, 160) };
     }
     try {
       const root = app.workspaceRoot ?? app.workspaces?.defaultRoot ?? app.perception?.workspaceRoot ?? null;
@@ -1750,6 +1758,7 @@ export function createUiServer({
     // Both of these come from the slow cache rather than a fresh read, because both shell out
     // synchronously. See refreshSlowTelemetry for why that distinction is load-bearing.
     reading.processes = slowCache.processes ?? { available: false, reason: 'NOT_YET_SAMPLED' };
+    reading.ports = slowCache.ports ?? { available: false, reason: 'NOT_YET_SAMPLED' };
     reading.git = slowCache.git ?? { available: false, reason: 'NOT_YET_SAMPLED' };
     return reading;
   }

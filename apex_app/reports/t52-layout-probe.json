@@ -577,5 +577,59 @@
    },
    "contentOver544": []
   }
- ]
+ ],
+ "t53Current": {"schema":"apex.t53.step1.layout-probe/1","capturedAtUtc":"2026-12-19","branch":"arena/8cc53870-a-p-e-x","sourceHeadBeforeStep1Checkpoint":"2a0fdbd5dde91d86887613db3b4bf9252d161631","status":"UNVERIFIED","browser":{"available":false,"reason":"The local Chromium binary could not launch because NSS/NSPR libraries are absent; the prior Playwright CDN download failed with ECONNRESET. No browser measurements or screenshots were taken in this session."},"viewports":[{"name":"desktop","width":1600,"height":900,"measurements":null,"status":"UNVERIFIED"},{"name":"laptop","width":1280,"height":720,"measurements":null,"status":"UNVERIFIED"},{"name":"tablet","width":768,"height":1024,"measurements":null,"status":"UNVERIFIED"},{"name":"phone","width":390,"height":844,"measurements":null,"status":"UNVERIFIED"}],"gates":{"bootUnder4Seconds":"UNVERIFIED","fpsAtLeast60Or30OnWeakHardware":"UNVERIFIED","loadStepDown":"UNVERIFIED","reducedMotion":"UNVERIFIED","keyboardNavigation":"UNVERIFIED","computedContrastAtLeast4_5To1":"UNVERIFIED","zeroConsoleErrors":"UNVERIFIED","noHorizontalOverflowOrPageScroll":"UNVERIFIED","screenshots":"NOT_CAPTURED"},"evidenceNote":"The pre-existing top-level before/after rows remain the historical T-52 review probe and are not current T-53 measurements. This nested record is the current Step 1 status; it deliberately contains null measurements rather than fabricated numbers."},
+ "t53Current": {
+  "schema": "apex.t53.step1.layout-probe/1",
+  "capturedAtUtc": "2026-12-19",
+  "branch": "arena/8cc53870-a-p-e-x",
+  "sourceHeadBeforeStep1Checkpoint": "2a0fdbd5dde91d86887613db3b4bf9252d161631",
+  "status": "UNVERIFIED",
+  "browser": {
+   "available": false,
+   "reason": "The local Chromium binary could not launch because NSS/NSPR libraries are absent; the prior Playwright CDN download failed with ECONNRESET. No browser measurements or screenshots were taken in this session."
+  },
+  "viewports": [
+   {
+    "name": "desktop",
+    "width": 1600,
+    "height": 900,
+    "measurements": null,
+    "status": "UNVERIFIED"
+   },
+   {
+    "name": "laptop",
+    "width": 1280,
+    "height": 720,
+    "measurements": null,
+    "status": "UNVERIFIED"
+   },
+   {
+    "name": "tablet",
+    "width": 768,
+    "height": 1024,
+    "measurements": null,
+    "status": "UNVERIFIED"
+   },
+   {
+    "name": "phone",
+    "width": 390,
+    "height": 844,
+    "measurements": null,
+    "status": "UNVERIFIED"
+   }
+  ],
+  "gates": {
+   "bootUnder4Seconds": "UNVERIFIED",
+   "fpsAtLeast60Or30OnWeakHardware": "UNVERIFIED",
+   "loadStepDown": "UNVERIFIED",
+   "reducedMotion": "UNVERIFIED",
+   "keyboardNavigation": "UNVERIFIED",
+   "computedContrastAtLeast4_5To1": "UNVERIFIED",
+   "zeroConsoleErrors": "UNVERIFIED",
+   "noHorizontalOverflowOrPageScroll": "UNVERIFIED",
+   "screenshots": "NOT_CAPTURED"
+  },
+  "evidenceNote": "The pre-existing top-level before/after rows remain the historical T-52 review probe and are not current T-53 measurements. This nested record is the current Step 1 status; it deliberately contains null measurements rather than fabricated numbers."
+ }
 }

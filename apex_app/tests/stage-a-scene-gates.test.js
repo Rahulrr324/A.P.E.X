@@ -31,6 +31,10 @@ import {
   stateWordFor,
   TICK_COUNT,
   PROGRESS_BLOCKS,
+  CELL_RING_MIN_COUNT,
+  CORE_STATE_LABELS,
+  identitySignalsFrom,
+  resolveIdentityWithSignals,
   SCENE_PAGE,
   SCENE_CSS,
   SCENE_CLIENT,
@@ -220,9 +224,75 @@ test('A2: 72 ticks at distinct angles, and 20 progress blocks', () => {
   assert.equal(angles.size, TICK_COUNT, 'every tick must be at a distinct angle');
 });
 
-test('A2: the seven state words are present and mapped from data', () => {
+test('T53: the Core anatomy, state-label ring, palette and real identity signals meet the Step 1 floor', () => {
+  assert.ok(CELL_RING_MIN_COUNT >= 24);
+  assert.equal(CORE_STATE_LABELS.length, 8);
+  assert.deepEqual(CORE_STATE_LABELS, ['IDLE', 'THINKING', 'EXECUTING', 'AWAITING APPROVAL', 'DEGRADED', 'LOCKDOWN', 'INITIALIZING', 'ENGAGED']);
+  assert.match(SCENE_PAGE, /class="cell-ring"/);
+  assert.match(SCENE_PAGE, /class="dotted-ring"/);
+  assert.match(SCENE_PAGE, /class="core-label-ring"/);
+  assert.match(SCENE_PAGE, /id="core-word"[^>]*>INITIALIZING/);
+  assert.match(SCENE_PAGE, /id="scene-workshop-canvas"[^>]*role="img"/);
+  assert.match(SCENE_PAGE, /Evidence tier: unavailable/);
+  assert.match(SCENE_CLIENT, /\/api\/workshop\/artifact\?artifactId=/);
+  assert.match(SCENE_CLIENT, /Array\.isArray\(artifact\.components\)[\s\S]*Array\.isArray\(artifact\.connections\)/);
+  assert.match(SCENE_CLIENT, /not executed/);
+  assert.match(SCENE_CLIENT, /ArrowLeft|ArrowRight/);
+  assert.equal(IDENTITIES.find((entry) => entry.id === 'ultron').framing,
+    'a recorded standing-order routine is active; ECP remains the sole control-plane authority, with no added capability');
+  assert.match(SCENE_CLIENT, /stateTag\.setAttribute\('aria-label', why\)/,
+    'the complete ULTRON limitation remains accessible when the narrow header truncates visually');
+  assert.match(DESK_CLIENT, /document\.documentElement\.setAttribute\('data-identity'/,
+    '/desk palette must follow the resolver on the root used by its canvas');
+  assert.match(DESK_CSS, /html\[data-identity="tactical"\].*--accent: #FF8A24/);
+  assert.match(DESK_CLIENT, /getComputedStyle\(document\.documentElement\)/);
+  const sceneWalkSource = readFileSync(join(appRoot, 'tests', 'e2e', 'scene-walk.mjs'), 'utf8');
+  assert.match(sceneWalkSource, /name: 'desktop', width: 1600, height: 900/);
+  assert.match(sceneWalkSource, /name: 'laptop', width: 1280, height: 720/);
+  assert.match(sceneWalkSource, /name: 'tablet', width: 768, height: 1024/);
+  assert.match(sceneWalkSource, /name: 'phone', width: 390, height: 844/);
+  const serverSource = readFileSync(join(appRoot, 'src', 'ui', 'server.js'), 'utf8');
+  assert.match(serverSource, /const portReading = inspected\.ports/);
+  assert.match(serverSource, /top: portReading && Array\.isArray\(portReading\.ports\)/);
+  assert.equal((SCENE_PAGE.match(/class="core-cell"/g) || []).length, CELL_RING_MIN_COUNT);
+  for (const shape of Object.values(SHAPE_BY_IDENTITY)) {
+    assert.ok(shape.ringCount >= 5);
+    assert.ok(shape.tickCount >= 60);
+    assert.ok(shape.blockCount >= 20);
+    assert.ok(shape.cellCount >= 24);
+  }
+  assert.match(SCENE_CSS, /--bg: #05080F/);
+  assert.match(SCENE_CSS, /--cyan: #00E5FF/);
+  assert.match(SCENE_CSS, /--amber: #FFB000/);
+  assert.match(SCENE_CSS, /--red: #E10600/);
+  assert.match(SCENE_CSS, /--green: #2BFF88/);
+  assert.match(SCENE_CSS, /--ink: #DCEBFF/);
+  assert.match(SCENE_CSS, /--muted: #7FA3C7/);
+  assert.deepEqual(ACCENT_BY_IDENTITY, {
+    classic: 'cyan', tactical: 'orange', overwatch: 'edith', synthesis: 'vision',
+    quiet: 'cyan', ultron: 'ultron', engaged: 'engaged',
+  }, 'persona aliases and state accents are pinned to the owner palette');
+  for (const accent of ['orange', 'edith', 'vision', 'ultron', 'engaged', 'unavailable']) {
+    assert.match(SCENE_CSS, new RegExp(`html\\[data-accent="${accent}"\\]`));
+  }
+  const clientModeSignals = identitySignalsFrom({ state: { runtime: { presentationMode: 'tactical' } } });
+  assert.equal(Object.hasOwn(clientModeSignals, 'runtimeMode'), false,
+    'client-shaped presentationMode is not a resolver signal');
+  assert.equal(resolveIdentityWithSignals({ signals: clientModeSignals }).id, null,
+    'without an authoritative identity signal, no persona is invented');
+  const historicalRun = identitySignalsFrom({ standingOrders: { orders: [{ enabled: true, runnable: true, runCount: 4 }] } });
+  assert.equal(historicalRun.standingOrderRunning, false, 'a past runCount is not evidence of a routine running now');
+  assert.equal(resolveIdentityWithSignals({ signals: historicalRun }).id, null);
+  const activeRun = identitySignalsFrom({ standingOrders: { orders: [{ enabled: true, runnable: true, running: true, runCount: 4 }] } });
+  assert.equal(activeRun.standingOrderRunning, true);
+  assert.equal(resolveIdentityWithSignals({ signals: activeRun }).id, 'ultron');
+  const incidentSignals = identitySignalsFrom({ state: { perception: { advisories: [{ critical: true, summary: 'critical incident' }] } } });
+  assert.equal(resolveIdentityWithSignals({ signals: incidentSignals }).id, 'engaged');
+});
+
+test('A2: the eight state words are present and mapped from data', () => {
   assert.deepEqual(STATE_WORDS.map((entry) => entry.word), [
-    'INITIALIZING', 'LOCKDOWN', 'DEGRADED', 'EXECUTING', 'THINKING', 'AWAITING APPROVAL', 'IDLE',
+    'INITIALIZING', 'LOCKDOWN', 'ENGAGED', 'DEGRADED', 'EXECUTING', 'THINKING', 'AWAITING APPROVAL', 'IDLE',
   ]);
   assert.equal(stateWordFor({}), 'IDLE');
   assert.equal(stateWordFor({ waiting: 0 }), 'IDLE');
@@ -231,6 +301,7 @@ test('A2: the seven state words are present and mapped from data', () => {
   assert.equal(stateWordFor({ executing: true }), 'EXECUTING');
   assert.equal(stateWordFor({ degraded: true }), 'DEGRADED');
   assert.equal(stateWordFor({ lockdown: true }), 'LOCKDOWN');
+  assert.equal(stateWordFor({ incident: true }), 'ENGAGED');
   assert.equal(stateWordFor({ boot: true }), 'INITIALIZING');
 });
 
@@ -696,13 +767,15 @@ test('A5: the phone modules keep a REAL scroller (F-02), not a clip', () => {
 });
 
 test('P4-P6 review contract: exact shared palette, centered marks, and 2px geometry', () => {
-  const expected = ['#05080F', '#00E5FF', '#FFB000', '#E10600', '#2BFF88', '#DCEBFF', '#7FA3C7'];
+  const expected = ['#05080F', '#00E5FF', '#FFB000', '#E10600', '#2BFF88', '#DCEBFF', '#7FA3C7',
+    '#9A7BFF', '#56616D', '#FF4D27', '#FF8A24'];
   for (const [name, css] of [['/scene', SCENE_CSS], ['/desk', DESK_CSS]]) {
     const activeCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
     const found = [...new Set(activeCss.match(/#[0-9a-fA-F]{6}/g) || [])].map((color) => color.toUpperCase()).sort();
     assert.deepEqual(found, [...expected].sort(), `${name} uses only the exact palette`);
     const allowedRgb = new Set(['5,8,15', '0,229,255', '255,176,0', '225,6,0',
-      '43,255,136', '220,235,255', '127,163,199']);
+      '43,255,136', '220,235,255', '127,163,199', '181,248,245', '154,123,255',
+      '86,97,109', '255,77,39', '255,138,36']);
     for (const match of activeCss.matchAll(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g)) {
       const channels = match.slice(1).join(',');
       assert.ok(allowedRgb.has(channels), `${name} has a non-palette RGB literal ${channels}`);
@@ -1208,7 +1281,7 @@ test('A-REV 0.b.1: the state word is asserted as RENDERED DOM TEXT, not as a mod
   // The element the walk reads must be the element the page paints.
   assert.match(SCENE_PAGE, /<p class="core-word" id="core-word"[^>]*>INITIALIZING<\/p>/);
   // The seven words are the documented mapping, and the rendered text must be one of them.
-  assert.equal(STATE_WORDS.length, 7);
+  assert.equal(STATE_WORDS.length, 8);
   for (const entry of STATE_WORDS) assert.match(SCENE_PAGE + SCENE_CLIENT, new RegExp(entry.word.split(' ')[0]));
 });
 
@@ -1294,10 +1367,12 @@ test('A-REV 6: every pair of identities differs in at least two STRUCTURAL field
   assert.deepEqual(failures, [], 'every pair must differ structurally in at least two fields');
 });
 
-test('A-REV 6: the palette hash differs for every identity', () => {
-  const ids = IDENTITIES.map((entry) => entry.id);
-  const accents = ids.map((id) => ACCENT_BY_IDENTITY[id]);
-  assert.equal(new Set(accents).size, ids.length, 'no two identities may share an accent');
+test('A-REV 6: the five personas and ENGAGED signal use the specified identity accents', () => {
+  const personaIds = ['classic', 'tactical', 'overwatch', 'synthesis', 'ultron'];
+  const accents = personaIds.map((id) => ACCENT_BY_IDENTITY[id]);
+  assert.equal(new Set(accents).size, personaIds.length, 'the five named personas have distinct accents');
+  assert.equal(ACCENT_BY_IDENTITY.quiet, ACCENT_BY_IDENTITY.classic, 'quiet is the same JARVIS identity, not a sixth persona');
+  assert.equal(ACCENT_BY_IDENTITY.engaged, 'engaged', 'ENGAGED is an incident state, not a persona');
 });
 
 test('A-REV 6: FRIDAY is faster AND structurally different from JARVIS/classic', () => {
@@ -1312,12 +1387,16 @@ test('A-REV 6: FRIDAY is faster AND structurally different from JARVIS/classic',
   assert.notEqual(faster.tickCount, base.tickCount);
 });
 
-test('A-REV 6: VISION is calmer AND structurally different', () => {
+test('A-REV 6: EDITH and VISION are calmer AND structurally different', () => {
   const base = identityStructure('classic');
-  const calm = identityStructure('overwatch');
-  assert.ok(calm.speedMultiplier < base.speedMultiplier, 'overwatch is calmer than classic');
-  assert.notEqual(calm.ringCount, base.ringCount);
-  assert.notEqual(calm.tickCount, base.tickCount);
+  const edith = identityStructure('overwatch');
+  assert.ok(edith.speedMultiplier < base.speedMultiplier, 'EDITH/overwatch remains calmer than classic');
+  assert.notEqual(edith.ringCount, base.ringCount);
+  assert.notEqual(edith.tickCount, base.tickCount);
+  const vision = identityStructure('synthesis');
+  assert.ok(vision.speedMultiplier < base.speedMultiplier, 'VISION/synthesis is calmer than classic');
+  assert.notEqual(vision.ringCount, base.ringCount);
+  assert.notEqual(vision.tickCount, base.tickCount);
 });
 
 test('A-REV 6: the shape table is what the renderer reads, not a second copy', () => {
@@ -1357,7 +1436,7 @@ test('A-REV 1: every state word is renderable and the wordmark starts at INITIAL
   // first paint nothing has been read.
   assert.match(SCENE_PAGE, /id="core-word"[^>]*>INITIALIZING</);
   assert.deepEqual(STATE_WORDS.map((entry) => entry.word).sort(),
-    ['AWAITING APPROVAL', 'DEGRADED', 'EXECUTING', 'IDLE', 'INITIALIZING', 'LOCKDOWN', 'THINKING']);
+    ['AWAITING APPROVAL', 'DEGRADED', 'ENGAGED', 'EXECUTING', 'IDLE', 'INITIALIZING', 'LOCKDOWN', 'THINKING']);
 });
 
 test('A-REV 1: the progress arc is bound to verified task steps, and says idle or n/a honestly', () => {
@@ -1431,7 +1510,7 @@ test('B1: every module is wired to a widget, a source and a tier', () => {
   assert.doesNotMatch(SCENE_CLIENT, /function fillList/, 'the dump renderer is gone');
   // B1's eleven. Network and battery are new in Stage B: both read a real kernel source, and the battery
   // collapses on a machine that has none rather than reporting 0% of a battery that is not there.
-  const ids = ['clock', 'cpu', 'memory', 'disk', 'network', 'battery', 'processes', 'git', 'approvals', 'watchpoints', 'latch'];
+  const ids = ['clock', 'cpu', 'memory', 'disk', 'network', 'battery', 'processes', 'ports', 'git', 'approvals', 'watchpoints', 'missions', 'attention', 'latch'];
   for (const id of ids) {
     // Each module has markup with a source and a tier declared ON THE ELEMENT...
     assert.match(SCENE_PAGE, new RegExp(`id="module-${id}" data-source-endpoint="[^"]+" data-evidence-tier="(measured|derived|local)"`),
@@ -1449,9 +1528,8 @@ test('B1: every module is wired to a widget, a source and a tier', () => {
     const inModule = SCENE_PAGE.split(`id="module-${id}"`)[1]?.split('<section')[0] ?? '';
     assert.ok(inModule.includes(`id="${listId}"`), `module ${id}: listId "${listId}" must be inside module-${id}`);
   }
-  // Eleven modules: B1's floor of eight, plus the clock, plus network and battery. The floor is what
-  // matters - eleven declared modules that all mount is the target, and a machine with no battery shows ten.
-  assert.equal((SCENE_PAGE.match(/class="module"/g) ?? []).length, 11);
+  // The 15 live modules include machine and executive readings; empty optional modules collapse at runtime.
+  assert.equal((SCENE_PAGE.match(/class="module"/g) ?? []).length, 15);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1605,16 +1683,16 @@ test('A-REV 2: no gate can pass by measuring an empty collection', () => {
 // STAGE B. The nine modules, the stream, and the rules that keep a live page honest.
 // =============================================================================================
 
-test('B1: eleven modules, each declaring an endpoint and a tier, none reading a dead key', () => {
-  // B1's eleven. Network and battery are new in Stage B: both read a real kernel source, and the battery
-  // collapses on a machine that has none rather than reporting 0% of a battery that is not there.
-  const ids = ['clock', 'cpu', 'memory', 'disk', 'network', 'battery', 'processes', 'git', 'approvals', 'watchpoints', 'latch'];
-  assert.equal((SCENE_PAGE.match(/class="module"/g) ?? []).length, 11, 'eleven modules ship');
+test('B1: fifteen modules, each declaring an endpoint and a tier, none reading a dead key', () => {
+  // Ports are measured from the host inspector; missions and attention are real state projections.
+  // Workshop is a recorded topology viewer and intentionally has no execution path.
+  const ids = ['clock', 'cpu', 'memory', 'disk', 'network', 'battery', 'processes', 'ports', 'git', 'approvals', 'watchpoints', 'missions', 'attention', 'latch'];
+  assert.equal((SCENE_PAGE.match(/class="module"/g) ?? []).length, 15, 'fifteen modules ship');
   for (const id of ids) {
     const element = SCENE_PAGE.match(new RegExp(`<section class="module" id="module-${id}"[^>]*>`));
     assert.ok(element, `#module-${id} exists`);
     assert.match(element[0], /data-source-endpoint="[^"]+"/, `#module-${id} declares its endpoint`);
-    assert.match(element[0], /data-evidence-tier="(measured|derived|local)"/, `#module-${id} declares its tier`);
+    assert.match(element[0], /data-evidence-tier="(measured|derived|local|recorded)"/, `#module-${id} declares its tier`);
   }
 });
 

@@ -2285,3 +2285,60 @@ invariant in its strongest form instead of a weaker one.
 | 1 | tests/experience-capture.test.js | §8 (review item e): the rule becomes the owner's inference authorization - exact model-pull lines may print ONLY in the explicit `apex doctor model` command the owner runs on purpose. The five-surface scan (help / status / diagnose / experience health / status --model) stays exactly as it was; the test now also asserts the authorized side (`doctor model` prints `ollama pull `), so the boundary is two-sided and executable. |
 | 2 | tests/e2e/t51-cloud-hud.spec.mjs | review item f: the T-51 settle-wait (L-157 row 4) is kept WITH the required byte-identity assertion. `dispatchLine` captures the dispatch response body (previously discarded) and asserts the settled reveal text is byte-identical to `nonStreamedText(body)`, which mirrors the desk's own composition (displaySummary + delta-sample row + ` [tier]`) exactly. No timing-only wait survives: if the reveal settles to anything else, the test names it. |
 | 3 | tests/t46-experience-layout.test.js | review items a+d follow-through: two implementation-text pins move with the fixed layout at the SAME strength. (i) 'the shell is the only scroll region' becomes 'the workspace band is the only scroll region' - which is what the shell's own design note already said ("the workspace band between them is the one scroll container") - asserting html/body not a scroll container AND .shell overflow hidden AND .shell > .deck overflow-y auto AND .workspace keeps its scroll. (ii) the #conversation-panel prose bound gains a `544px` term in the min(): `--core-fit` is the stage room (595 at 1600x900), so the old formula let prose render 550px under a 544px Core (the review's p@550). The gate text ("prose cannot outgrow the Core") is unchanged and now actually enforced. NOTE for the reviewer: these are source pins of the implementation, not geometry gates - t46/t47/t49 browser gates are untouched ("fix the layout, not the gates"). |
+
+## L-160 · T-53 Step 1 scene/desk pass: new Core signals, identity mapping, live modules, and Workshop viewer
+
+**Date:** 2026-12-19 · **Branch:** `arena/8cc53870-a-p-e-x` · **Scope:** `/scene` then `/desk`; no Step 2 work.
+
+| # | File | Old assertion (verbatim) | New assertion (verbatim) | Reason and strength |
+|---|---|---|---|---|
+| 1 | `tests/stage-a-scene-gates.test.js` | `test('A2: the seven state words are present and mapped from data', () => {` and `['INITIALIZING', 'LOCKDOWN', 'DEGRADED', 'EXECUTING', 'THINKING', 'AWAITING APPROVAL', 'IDLE']` | `test('A2: the eight state words are present and mapped from data', () => {` and `['INITIALIZING', 'LOCKDOWN', 'ENGAGED', 'DEGRADED', 'EXECUTING', 'THINKING', 'AWAITING APPROVAL', 'IDLE']`; new additional assertion: `assert.equal(stateWordFor({ incident: true }), 'ENGAGED');` | ENGAGED is a newly surfaced real critical-incident state. The original seven cases remain; one data-driven mapping and one explicit real-signal case are added. Gate expanded. |
+| 2 | `tests/stage-a-scene-gates.test.js` | `assert.equal(STATE_WORDS.length, 7);` | `assert.equal(STATE_WORDS.length, 8);` | Keeps the exact-count gate synchronized with the added state word; it does not remove any existing word. Gate expanded to the product's eight declared words. |
+| 3 | `tests/stage-a-scene-gates.test.js` | `const expected = ['#05080F', '#00E5FF', '#FFB000', '#E10600', '#2BFF88', '#DCEBFF', '#7FA3C7'];` and allowed RGB set `new Set(['5,8,15', '0,229,255', '255,176,0', '225,6,0', '43,255,136', '220,235,255', '127,163,199'])` | `const expected = ['#05080F', '#00E5FF', '#FFB000', '#E10600', '#2BFF88', '#DCEBFF', '#7FA3C7', '#9A7BFF', '#56616D', '#FF4D27', '#FF8A24'];` and the RGB set additionally contains `181,248,245`, `154,123,255`, `86,97,109`, `255,77,39`, and `255,138,36` | The identity palette now includes the specified VISION violet, ULTRON gunmetal/red-orange, FRIDAY orange, and EDITH translucent teal/white signals. The test still rejects every unlisted hex/RGB literal and retains the 4.5:1 contrast checks. Gate expanded to exact approved identity colors. |
+| 4 | `tests/stage-a-scene-gates.test.js` | `test('A-REV 6: the palette hash differs for every identity', () => {` / `const ids = IDENTITIES.map((entry) => entry.id);` / `assert.equal(new Set(accents).size, ids.length, 'no two identities may share an accent');` | `test('A-REV 6: the five personas and ENGAGED signal use the specified identity accents', () => {` / `const personaIds = ['classic', 'tactical', 'overwatch', 'synthesis', 'ultron'];` / `assert.equal(new Set(accents).size, personaIds.length, 'the five named personas have distinct accents');` / `assert.equal(ACCENT_BY_IDENTITY.quiet, ACCENT_BY_IDENTITY.classic, 'quiet is the same JARVIS identity, not a sixth persona');` / `assert.equal(ACCENT_BY_IDENTITY.engaged, 'engaged', 'ENGAGED is an incident state, not a persona');` | The old test treated two JARVIS presentation aliases and a state signal as separate personas. The replacement pins the five named persona accents, the JARVIS alias, and ENGAGED's state-only classification. Exact per-id mapping is also asserted in the T53 anatomy test. Semantic coverage retained and clarified. |
+| 5 | `tests/stage-a-scene-gates.test.js` | `const calm = identityStructure('overwatch');` / `assert.ok(calm.speedMultiplier < base.speedMultiplier, 'overwatch is calmer than classic');` | The EDITH/overwatch checks are retained verbatim and VISION/synthesis adds `const vision = identityStructure('synthesis');`, `assert.ok(vision.speedMultiplier < base.speedMultiplier, 'VISION/synthesis is calmer than classic');`, and non-equal ring/tick assertions. | Corrected the mistaken VISION/EDITH alias without removing the existing EDITH requirement; both identities must now be calmer and structurally distinct from JARVIS. Gate expanded. |
+| 6 | `tests/stage-a-scene-gates.test.js` | The scene state-word list omitted ENGAGED: `['AWAITING APPROVAL', 'DEGRADED', 'EXECUTING', 'IDLE', 'INITIALIZING', 'LOCKDOWN', 'THINKING']` | `['AWAITING APPROVAL', 'DEGRADED', 'ENGAGED', 'EXECUTING', 'IDLE', 'INITIALIZING', 'LOCKDOWN', 'THINKING']` | The renderability gate now covers the added incident word while preserving all original words. Gate expanded. |
+| 7 | `tests/stage-a-scene-gates.test.js` | The B1 expected list contained 11 ids (`clock`, `cpu`, `memory`, `disk`, `network`, `battery`, `processes`, `git`, `approvals`, `watchpoints`, `latch`) and asserted `(SCENE_PAGE.match(/class="module"/g) ?? []).length, 11`. | The wired-module list adds `ports`, `missions`, and `attention` (Workshop has its separate stored-artifact viewer); the module count assertion is now `assert.equal((SCENE_PAGE.match(/class="module"/g) ?? []).length, 15);`. A second B1 gate likewise lists those three and asserts 15; it retains endpoint/tier checks for every listed module. | Adds the measured host listening-port module and data-derived executive modules. The existing endpoint, evidence-tier, and renderer/list-within-module checks remain; the gate now covers more live modules rather than reducing requirements. |
+| 8 | `tests/stage-a-scene-gates.test.js` | No T53 assertion existed for Core cell count, 8 state labels, real identity signal handling, identity palette map, four-viewport list, port-shape projection, or Workshop artifact topology. | New T53 assertions pin >=24 cells; the exact eight state labels; Core cell/dotted/label rings; initial state; every identity's 5/60/20/24 structural floor; exact palette mapping; rejection of client-shaped `presentationMode`; historical `runCount` not indicating active ULTRON; explicit `running: true` producing ULTRON; `/api/workshop/artifact?artifactId=` using stored components/connections and stating “not executed” with keyboard support; the `/desk` identity attribute on the root read by its canvas; verified nested port data; and desktop 1600x900, laptop 1280x720, tablet 768x1024, phone 390x844 in `scene-walk.mjs`. | New gates for Step 1; no prior assertion removed. Local static/unit evidence only; browser geometry, timing, interactions, and screenshot contents remain unverified until real browser evidence is captured. |
+
+**Run after these assertion changes:** `tests/stage-a-scene-gates.test.js` 157/157 passed; focused scene, desk, UI-server and process-port-inspector selection 266/266 passed; Workshop selection 23/23 passed. No test was weakened. The browser remains unavailable in this environment, so these are not browser measurements.
+
+### L-160 verbatim assertion additions and safety correction
+
+The compact table above names each changed gate. Verbatim old/new lines for the corrected active-run predicate and its test fixtures:
+
+| Source | Old text | New text |
+|---|---|---|
+| `src/ui/scene.js` signal predicate | `const ranOrders = orders.filter((order) => order && order.enabled === true`<br>`    && order.runnable !== false`<br>`    && Number(order.runCount) > 0);` | `const ranOrders = orders.filter((order) => order && order.running === true`<br>`    && order.enabled === true && order.runnable === true);` |
+| `tests/desk-1.test.js` first active-order fixture | `return { ...view, orders: [{ id: 'so_desk1', title: 'a real routine', enabled: true, runnable: true, runCount: 3 }] };` | `return { ...view, orders: [{ id: 'so_desk1', title: 'a real routine', enabled: true, runnable: true, running: true, runCount: 3 }] };` |
+| `tests/desk-1.test.js` second active-order fixture | `return { ...view, orders: [{ id: 'so_final', title: 'a real routine', enabled: true, runnable: true, runCount: 2 }] };` | `return { ...view, orders: [{ id: 'so_final', title: 'a real routine', enabled: true, runnable: true, running: true, runCount: 2 }] };` |
+| `tests/desk-1.test.js` first test name | `it('reports ULTRON only when a real standing-order routine has run', async () => {` | `it('reports ULTRON only when a real standing-order routine is explicitly active', async () => {` |
+| `tests/desk-1.test.js` second test name | `it('PS-ULTRON: only a real routine maps to ULTRON', async () => {` | `it('PS-ULTRON: only an explicit active-run signal maps to ULTRON', async () => {` |
+| `src/ui/desk.js` palette data target | `desk.setAttribute('data-identity', line && typeof line.id === 'string' ? line.id : 'unavailable');` | `document.documentElement.setAttribute('data-identity', line && typeof line.id === 'string' ? line.id : 'unavailable');` |
+
+**Reason:** `runCount` and `runnable` are historical/eligibility facts, not proof of an active execution. This UI now renders ULTRON only when the authoritative standing-order snapshot explicitly carries `running: true` and still says `enabled: true, runnable: true`. The current `StandingOrderService.list()` does not expose an active-run field, so ULTRON remains unavailable on that source until the owner-backed producer can truthfully supply it; the UI does not infer it from prior runs. The `/desk` root attribute is necessary because its canvas reads computed palette values from `document.documentElement`. These corrections make the reading more conservative; the new explicit-running fixtures retain the positive path.
+
+### Additional coverage addition
+
+`tests/e2e/scene-walk.mjs` was expanded (not weakened) to run the unchanged browser gates at one more required viewport. Old list:
+
+```js
+export const VIEWPORTS = Object.freeze([
+  { name: 'desktop', width: 1600, height: 900 },
+  { name: 'laptop', width: 1280, height: 720 },
+  { name: 'phone', width: 390, height: 844 },
+]);
+```
+
+New list:
+
+```js
+export const VIEWPORTS = Object.freeze([
+  { name: 'desktop', width: 1600, height: 900 },
+  { name: 'laptop', width: 1280, height: 720 },
+  { name: 'tablet', width: 768, height: 1024 },
+  { name: 'phone', width: 390, height: 844 },
+]);
+```
+
+The scene walk's per-viewport gates are unchanged; this adds the 768x1024 tablet coverage. The existing t47 browser suite automatically consumes `VIEWPORTS.length` and iterates all four targets.
