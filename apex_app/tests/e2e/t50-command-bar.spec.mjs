@@ -206,13 +206,11 @@ test('T53-7: exact git, unsupported, and owner-approval phrases return truthful 
             await expect(reply).toHaveText(expected, { timeout: 15_000 });
             visibleReply = (await reply.innerText()).trim();
           } else {
-            const receiptPanel = page.locator('#dispatch-receipt');
-            await expect(receiptPanel).toBeVisible();
-            const field = (name) => receiptPanel.locator('dt').filter({ hasText: name }).locator('xpath=following-sibling::dd[1]');
-            await expect(field('Capability')).toHaveText(String(receipt.actionInvoked || receipt.route || 'none'));
-            await expect(field('Verified')).toHaveText(receipt.verified === true ? 'yes' : 'no');
-            await expect(field('Result')).toHaveText(String(receipt.summary || ''));
-            visibleReply = String(await field('Result').innerText()).trim();
+            const apexTurn = page.locator('#turns .turn[data-who="apex"] .turn-text').last();
+            const replyTier = receipt.tier === 'local' || receipt.tier === 'cloud' ? receipt.tier : 'deterministic';
+            const expected = `${receipt.summary} [${replyTier}]`;
+            await expect(apexTurn).toHaveText(expected, { timeout: 15_000 });
+            visibleReply = (await apexTurn.innerText()).trim();
           }
           expect(visibleReply).toContain(String(receipt.summary || ''));
           if (phrase === 'make me a sandwich') {
