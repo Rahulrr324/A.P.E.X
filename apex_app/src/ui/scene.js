@@ -1190,6 +1190,7 @@ body[data-core-state="engaged"] .core-word { color: var(--accent-secondary); tex
 @media (max-width: 900px) and (min-width: 721px) {
   /* Tablet columns are narrow, so preserve a little line separation without wasting the scroll viewport. */
   .module { gap: .28rem; }
+  .module-body { min-height: 3rem; }
   .module-body li { padding: .22rem 0; }
   .hud-row { padding: .2em 0; }
   /* Keep the single-row HUD inside tablet widths without clipping an enabled control. */

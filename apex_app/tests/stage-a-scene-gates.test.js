@@ -2607,6 +2607,8 @@ test('T53 Step 1 visual fixes: cyan unavailable Core, line-art lower rails, spac
     'live rails use the available lower scene band');
   assert.match(SCENE_CSS, /\.module-body > li \+ li \{ margin-top: \.12rem; \}/,
     'left-rail rows retain separation');
+  assert.match(SCENE_CSS, /\.module-body \{ min-height: 3rem; \}/,
+    'tablet panels retain enough height for a full row and their own scroll contract');
   assert.match(SCENE_CSS, /\.hud-spark \{ width: 100%; height: 44px/,
     'CPU and memory histories have larger line-art plots');
   assert.match(SCENE_CSS, /\.beam-band \.beam-live \{ stroke: var\(--accent\)/,
