@@ -202,10 +202,10 @@ async function stageWithTest(page, { relativePath, content, test, rationale }) {
   await expect(page.locator('#ws-stage-status')).toContainText('Staged', { timeout: 20_000 });
   await expect(page.locator('#ws-stage-status')).toContainText('sandbox test');
 
-  const newest = page.locator('#ws-candidates li').first();
+  const newest = page.locator('#ws-candidates > li').first();
   const id = await newest.locator('[data-candidate-id]').first().getAttribute('data-candidate-id');
   expect(id).toBeTruthy();
-  const candidate = page.locator('#ws-candidates li', { has: page.locator(`[data-candidate-id="${id}"]`) });
+  const candidate = page.locator('#ws-candidates > li', { has: page.locator(`[data-candidate-id="${id}"]`) });
   await expect(candidate.locator('.badge').first()).toHaveText('not checked');
   return { candidate, candidateId: id };
 }
@@ -670,7 +670,7 @@ test('T-41: the governance boundary refuses, a failing sandbox test blocks the a
     expect(listedCandidate.sourceProposalId, '/api/workshop carries sourceProposalId').toBe(proposalId);
 
     // The card badge renders the provenance, in the browser.
-    const bridgedCard = page.locator('#ws-candidates li', { has: page.locator(`[data-candidate-id="${bridgedCandidateId}"]`) });
+    const bridgedCard = page.locator('#ws-candidates > li', { has: page.locator(`[data-candidate-id="${bridgedCandidateId}"]`) });
     await expect(bridgedCard.locator(`[data-source-proposal="${proposalId}"]`)).toBeVisible({ timeout: 30_000 });
 
     // Verify in the Workshop: the sandbox runs the companion test that travelled with the proposal.
