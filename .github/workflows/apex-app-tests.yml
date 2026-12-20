@@ -323,6 +323,7 @@ jobs:
                       'T53-7 command receipts: browser=' + str(t537_receipts.get('browserVersion'))
                       + f', outcomes={outcomes} (per-case records below)'
                   )
+                  by_phrase = {}
                   for group in t537_receipts.get('results', []):
                       viewport = group.get('viewport') or {}
                       dimensions = f"{viewport.get('width')}x{viewport.get('height')}"
@@ -331,7 +332,6 @@ jobs:
                           record = {
                               'surface': group.get('surface'),
                               'viewport': dimensions,
-                              'phrase': case.get('phrase'),
                               'routeKind': receipt.get('routeKind'),
                               'actionInvoked': receipt.get('actionInvoked'),
                               'ecpDecision': receipt.get('ecpDecision'),
@@ -342,7 +342,11 @@ jobs:
                               'summary': receipt.get('summary'),
                               'visibleReply': case.get('visibleReply'),
                           }
-                          t537_annotations.append(json.dumps(record, ensure_ascii=False, separators=(',', ':')))
+                          by_phrase.setdefault(case.get('phrase'), []).append(record)
+                  for phrase, records in by_phrase.items():
+                      t537_annotations.append(json.dumps(
+                          {'phrase': phrase, 'cases': records}, ensure_ascii=False, separators=(',', ':')
+                      ))
               except Exception as error:
                   parts.append(f'T53-7 receipts could not be parsed: {error}')
           desk_annotations = []
@@ -470,7 +474,7 @@ jobs:
               print('::notice title=desk-parity::' + detail)
           for detail in t537_annotations:
               detail = detail.replace('%', '%25').replace('\r', '').replace('\n', ' ')
-              print('::notice title=T53-7-command-receipt::' + detail)
+              print('::notice title=T53-7-command-receipts::' + detail)
           PY
       # T-32 Step 2 (2026-11-19): the HUD experience result. Reticle posture per Core state, the
       # plane ordering, the contrast audit totals, the focus traversal and the acknowledgement
