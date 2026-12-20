@@ -389,7 +389,7 @@ export const DEPTH_CURVE = Object.freeze([0, 1, 2, 3, 4].map((d) => Object.freez
   strokeWidth: Number((0.78 - d * 0.11).toFixed(2)),    // .78 .67 .56 .45 .34
   // The bloom is strongest on the nearest ring and falls off faster than the ring itself, which is what
   // makes the near edge read as lit rather than merely wider.
-  bloomOpacity: Number((0.34 - d * 0.065).toFixed(3)),  // .340 .275 .210 .145 .080
+  bloomOpacity: [0.52, 0.42, 0.32, 0.23, 0.15][d],      // bright cyan halo, tapering with depth
 })));
 
 export const TICK_COUNT = 72;
@@ -422,7 +422,7 @@ function ticksSvg(count) {
 /** The 20-block segmented arc, one path per block, each addressable by `data-block`. */
 function progressBlocksSvg(count) {
   const blocks = [];
-  const radius = 51.5;
+  const radius = 47.5;
   const gapDeg = 2.2;
   const span = 360 / PROGRESS_BLOCKS - gapDeg;
   const total = Number.isFinite(count) && count > 0 ? count : PROGRESS_BLOCKS;
@@ -519,7 +519,7 @@ ${/* STAGE A-REV item 5: the inline style="--dash:..." is gone. It was five CSP 
              filter that bleeds past the element box would also be invisible to every box gate. -->
         <defs>
           <filter id="core-bloom-filter" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="2.2"/>
+            <feGaussianBlur stdDeviation="2.8"/>
           </filter>
           <clipPath id="core-bloom-clip"><circle cx="50" cy="50" r="50"/></clipPath>
         </defs>
@@ -789,7 +789,8 @@ html[data-accent="orange"] { --accent: var(--orange); --accent-secondary: var(--
 html[data-accent="edith"] { --accent: var(--edith); --accent-secondary: rgba(0, 229, 255, .62); }
 html[data-accent="vision"] { --accent: var(--violet); --accent-secondary: var(--amber); }
 html[data-accent="engaged"] { --accent: var(--red); --accent-secondary: var(--amber); }
-html[data-accent="unavailable"] { --accent: var(--muted); --accent-secondary: var(--muted); }
+/* No persona signal is still an honest unavailable identity, but the idle shell uses the approved JARVIS cyan palette. */
+html[data-accent="unavailable"] { --accent: var(--cyan); --accent-secondary: var(--cyan); }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); }
 body {
@@ -875,11 +876,14 @@ body {
   flex: 1 1 auto; min-height: 0;
   position: relative;
   display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr) minmax(180px, 1fr);
-  gap: .75rem; padding: .75rem; align-items: start;
+  gap: .75rem; padding: .75rem; align-items: stretch;
 }
-/* Rails are real internal scrollers at every viewport. Constraining the content boxes here lets the
-   Core remain the dominant visual surface and keeps a long module list from growing the page itself. */
+/* Rails fill the available scene band; desktop modules distribute down the column instead of clustering
+   at the top and leaving a dead lower third. Long live lists remain internally scrollable. */
 .scene-rail { min-height: 0; max-height: 100%; overflow-y: auto; }
+@media (min-width: 721px) {
+  .scene-rail { display: flex; flex-direction: column; justify-content: space-between; gap: .85rem; }
+}
 /* A-REV item 3: the beam layer spans the main region and sits BEHIND everything. It never takes a
    pointer event, so a module under a beam is still clickable, and it is aria-hidden so it is not
    announced. A beam is a line, not a box - the containment and card-free gates must not see it. */
@@ -940,21 +944,23 @@ body {
   position: absolute; inset: 0; overflow: hidden; z-index: 0; visibility: hidden;
 }
 .beam-band svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.beam-band .beam { stroke: rgba(127, 163, 199, .38); stroke-width: 1; fill: none; visibility: visible; }
-.beam-band .beam-live { stroke: rgba(255, 176, 0, .55); }
+.beam-band .beam { stroke: var(--accent); stroke-width: 1.15; fill: none; visibility: visible; opacity: .58; }
+.beam-band .beam-live { stroke: var(--accent); opacity: .82; filter: drop-shadow(0 0 1.2px var(--accent)); }
 .scene-rail, .scene-core-region { position: relative; z-index: 1; }
 
 /* A1: modules are borderless line-art, not cards. No border, no shadow, no background. This is exactly
    what the "no card box around the Core" gate measures, applied to the neighbours as well. */
-.module { border: 0; background: transparent; box-shadow: none; min-height: 0; display: flex; flex-direction: column; max-height: 100%; }
+.module { border: 0; background: transparent; box-shadow: none; min-height: 0; display: flex; flex-direction: column; gap: .42rem; max-height: 100%; }
 .module h2 {
-  margin: 0 0 .35rem; font-size: .68rem; letter-spacing: .18em; text-transform: uppercase;
+  display: flex; align-items: baseline; justify-content: space-between; gap: .65rem;
+  margin: 0; font-size: .68rem; line-height: 1.35; letter-spacing: .18em; text-transform: uppercase;
   color: var(--muted); font-weight: 600;
 }
 /* A1: panels scroll INSIDE. The A1 gate requires every overflow panel to declare a scroller and reach
    its last child; this is that declaration. */
 .module-body { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; max-height: 46vh; }
-.module-body li { padding: .18rem 0; border-bottom: 1px solid rgba(127,163,199,.08); color: var(--muted); }
+.module-body li { padding: .34rem 0; border-bottom: 1px solid rgba(127,163,199,.08); color: var(--muted); }
+.module-body > li + li { margin-top: .12rem; }
 .workshop-body { display: grid; gap: .18rem; }
 .workshop-label, .workshop-source, .workshop-help { color: var(--muted); font-size: .58rem; line-height: 1.25; letter-spacing: .03em; overflow-wrap: anywhere; }
 .workshop-choice { min-width: 0; max-width: 100%; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 2px; font: inherit; font-size: .62rem; }
@@ -966,7 +972,7 @@ body {
 /* STAGE B: the provenance stamp. It rides in the heading so a module cannot be read without it, and its
    tooltip carries the exact endpoint and instant. The visible part is the AGE, because "how old is this
    number" is the question a reader actually has; the tier is a word beside it. */
-.module-stamp { float: right; font-size: .58rem; letter-spacing: .06em; color: rgba(127, 163, 199,.62); font-weight: 400; text-transform: none; }
+.module-stamp { float: none; flex: 0 1 auto; min-width: 0; text-align: right; font-size: .58rem; line-height: 1.2; letter-spacing: .06em; color: rgba(127, 163, 199,.62); font-weight: 400; text-transform: none; }
 .module-stamp::before { content: attr(data-tier) " · "; }
 .module[data-evidence-tier="derived"] .module-stamp { color: rgba(255, 176, 0,.72); }
 .module[data-evidence-tier="measured"] .module-stamp { color: rgba(43, 255, 136,.7); }
@@ -986,8 +992,8 @@ body {
 
 /* STAGE B2: a graph cell. The SVG stretches; the LABEL says how many samples are behind the line, so a
    two-point line reads as a two-point line rather than as a trend. */
-.hud-graph { display: flex; flex-direction: column; gap: .1rem; padding: .2rem 0; }
-.hud-spark { width: 100%; height: 24px; display: block; color: rgba(127, 163, 199,.85); }
+.hud-graph { display: flex; flex-direction: column; gap: .28rem; padding: .3rem 0; }
+.hud-spark { width: 100%; height: 44px; display: block; color: var(--accent); }
 .hud-graph-label, .hud-graph-short {
   font-size: .58rem; letter-spacing: .08em; color: var(--muted);
 }
@@ -1025,7 +1031,7 @@ body {
   min-width: 0; min-height: 0;
 }
 .scene-wordmark {
-  margin: 0 0 .25rem; color: var(--ink); text-align: center;
+  margin: 0 0 .45rem; color: var(--ink); text-align: center;
   font-size: .72rem; font-weight: 600; letter-spacing: .48em; line-height: 1.2;
 }
 .core-stage {
@@ -1058,13 +1064,13 @@ body {
 /* The widest ring keeps its weight so the lens has a defined rim. */
 .core-ring.outer { stroke-width: .78; }
 /* The bloom: a blurred copy painted beneath, dimmer with distance, never over the state word. */
-.core-bloom { pointer-events: none; }
+.core-bloom { pointer-events: none; opacity: .9; }
 .bloom-ring { fill: none; stroke: var(--accent); }
-.bloom-ring.depth-0 { opacity: 0.34; stroke-width: 1.1; }
-.bloom-ring.depth-1 { opacity: 0.275; stroke-width: 0.95; }
-.bloom-ring.depth-2 { opacity: 0.21; stroke-width: 0.8; }
-.bloom-ring.depth-3 { opacity: 0.145; stroke-width: 0.7; }
-.bloom-ring.depth-4 { opacity: 0.08; stroke-width: 0.6; }
+.bloom-ring.depth-0 { opacity: 0.52; stroke-width: 1.35; }
+.bloom-ring.depth-1 { opacity: 0.42; stroke-width: 1.15; }
+.bloom-ring.depth-2 { opacity: 0.32; stroke-width: 1; }
+.bloom-ring.depth-3 { opacity: 0.23; stroke-width: 0.85; }
+.bloom-ring.depth-4 { opacity: 0.15; stroke-width: 0.7; }
 .tick { stroke: rgba(127, 163, 199, .55); stroke-width: .28; }
 .tick.major { stroke: rgba(220, 235, 255, .9); stroke-width: .5; }
 @keyframes ring-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
@@ -1080,16 +1086,16 @@ body {
   background: linear-gradient(90deg, rgba(127, 163, 199, .85), rgba(255, 176, 0, .9)); }
 ${BAR_FILL_RULES}
 .hud-bar-value { color: rgba(220, 235, 255, .9); font-size: .72em; font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; }
-.hud-spark { width: 100%; height: 22px; color: rgba(127, 163, 199, .8); display: block; padding: .3em 0 .1em; }
-.hud-row { display: flex; align-items: baseline; justify-content: space-between; gap: .6em; padding: .16em 0; border-bottom: 1px solid rgba(127, 163, 199, .1); }
+.hud-spark { width: 100%; height: 44px; color: var(--accent); display: block; padding: .3em 0 .1em; }
+.hud-row { display: flex; align-items: baseline; justify-content: space-between; gap: .75em; padding: .3em 0; border-bottom: 1px solid rgba(127, 163, 199, .1); }
 .hud-row-main { color: rgba(220, 235, 255, .92); font-size: .78em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hud-row-meta { color: rgba(127, 163, 199, .7); font-size: .7em; letter-spacing: .03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hud-row.risk-high .hud-row-meta, .hud-row.risk-critical .hud-row-meta { color: rgba(225, 6, 0, .95); }
 
 /* A collapsed module takes no box at all. Not "hidden but occupying space" - absent. */
 .module[data-empty="true"] { display: none !important; }
-.pblock { fill: none; stroke: rgba(127, 163, 199, .22); stroke-width: 1.1; }
-.pblock.on { stroke: var(--accent-secondary); filter: drop-shadow(0 0 1.2px var(--accent-secondary)); }
+.pblock { fill: none; stroke: rgba(127, 163, 199, .48); stroke-width: 1.7; }
+.pblock.on { stroke: var(--accent); stroke-width: 2.2; filter: drop-shadow(0 0 2px var(--accent)); }
 .core-glyph path { fill: none; stroke: var(--accent); stroke-width: .7; }
 .core-glyph circle { fill: var(--accent); }
 .core-sub { margin: .1rem 0 0; color: var(--muted); font-size: .74rem; text-align: center; }
@@ -1240,7 +1246,7 @@ body[data-core-state="engaged"] .core-word { color: var(--accent-secondary); tex
     box-sizing: border-box;
   }
   .scene-rail { min-width: 0; max-width: 100%; overflow-x: auto; }
-  .module h2 { font-size: .6rem; letter-spacing: .12em; margin-bottom: .25rem; }
+  .module h2 { font-size: .6rem; line-height: 1.35; letter-spacing: .12em; margin: 0; }
   .module-body { max-height: 84px; }
 
   /* B4: ON A PHONE THE MODULES ARE SWIPEABLE CARDS, NOT SQUEEZED DESKTOP PANELS.
@@ -1453,23 +1459,25 @@ export const SCENE_CLIENT = `'use strict';
     // identity changes, so a cached array would keep painting nodes that are no longer in the document -
     // the arc would go blank on identity change and nothing would report it.
     var live = document.querySelectorAll('.progress-arc .pblock');
-    lastProgress = value === null || value === undefined ? null : value;
+    var progressValue = typeof value === 'number' && Number.isFinite(value)
+      ? Math.max(0, Math.min(1, value)) : null;
+    lastProgress = progressValue;
     var list = [];
     for (var index = 0; index < live.length; index += 1) list.push(live[index]);
     var total = list.length || 1;
-    var filled = value === null || value === undefined ? 0 : Math.round(value * total);
+    var filled = progressValue === null ? 0 : Math.round(progressValue * total);
     for (var i = 0; i < list.length; i += 1) {
       if (i < filled) list[i].classList.add('on'); else list[i].classList.remove('on');
     }
     document.documentElement.setAttribute('data-progress',
-      value === null || value === undefined ? 'n/a' : String(value));
+      progressValue === null ? 'n/a' : String(progressValue));
     // A2: the arc says which of the two it is. An empty arc with no explanation is indistinguishable
     // from an arc that failed to bind, so the reason is written next to it.
     var note = document.getElementById('core-progress-note');
     if (note) {
-      note.textContent = value === null || value === undefined
+      note.textContent = progressValue === null
         ? 'progress n/a — ' + (unavailableReason || 'task progress unavailable')
-        : filled + '/' + total + ' blocks — ' + Math.round(value * 100) + '% of active task steps completed';
+        : filled + '/' + total + ' blocks — ' + Math.round(progressValue * 100) + '% of active task steps completed';
     }
     return filled;
   }
@@ -2023,7 +2031,7 @@ export const SCENE_CLIENT = `'use strict';
       noteEl.className = 'hud-graph-short';
       var svgEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svgEl.setAttribute('class', 'hud-spark');
-      svgEl.setAttribute('viewBox', '0 0 ' + w + ' 24');
+      svgEl.setAttribute('viewBox', '0 0 ' + w + ' 40');
       svgEl.setAttribute('preserveAspectRatio', 'none');
       svgEl.setAttribute('aria-hidden', 'true');
       var polyEl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
@@ -2048,7 +2056,7 @@ export const SCENE_CLIENT = `'use strict';
     note.hidden = wantsLine;
     svg.hidden = !wantsLine;
     if (wantsLine) {
-      poly.setAttribute('points', sparkPoints(samples, w, 24));
+      poly.setAttribute('points', sparkPoints(samples, w, 40));
     } else {
       note.textContent = samples.length === 1 ? '1 sample - no line yet' : 'no samples yet';
     }
@@ -2302,7 +2310,9 @@ export const SCENE_CLIENT = `'use strict';
   // --- 6. WORKSPACE (git) -----------------------------------------------------------------------
   defineModule({
     id: 'git', listId: 'scene-git', source: '/api/state git (workspace sensor)', tier: 'measured',
-    has: function (reading) { return !!(reading && reading.git && reading.git.available === true); },
+    // Keep the workspace row present when the sensor explicitly says unavailable, but never invent a
+    // branch or digest. A visible n/a state is more useful than a blank third column.
+    has: function (reading) { return !!reading; },
     mount: function (reading, list) {
       var branch = hudRow('', '');
       var head = hudRow('', '');
@@ -2311,10 +2321,16 @@ export const SCENE_CLIENT = `'use strict';
       return { branch: branch, head: head, dirty: dirty };
     },
     update: function (view, reading) {
-      var git = reading.git;
+      var git = reading && reading.git;
       function set(row, left, right) {
         row.querySelector('.hud-row-main').textContent = left;
         row.querySelector('.hud-row-meta').textContent = right;
+      }
+      if (!git || git.available !== true) {
+        set(view.branch, 'workspace status n/a', 'sensor');
+        set(view.head, git && git.reason ? git.reason : 'workspace reading unavailable', 'source');
+        set(view.dirty, 'no Git counts claimed', 'n/a');
+        return;
       }
       set(view.branch, git.branch || 'detached', 'branch');
       set(view.head, git.head || '--', 'HEAD');
@@ -2359,7 +2375,7 @@ export const SCENE_CLIENT = `'use strict';
   // --- 7b. MISSIONS -----------------------------------------------------------------------------
   defineModule({
     id: 'missions', listId: 'scene-missions', source: '/api/state tasks', tier: 'derived',
-    has: function (reading) { return !!(reading && reading.executive && reading.executive.available === true && Array.isArray(reading.executive.missionItems) && reading.executive.missionItems.length > 0); },
+    has: function (reading) { return !!(reading && reading.executive && reading.executive.available === true && Array.isArray(reading.executive.missionItems)); },
     mount: function (_reading, list) {
       var rows = [];
       for (var i = 0; i < 4; i += 1) { var row = hudRow('', ''); list.appendChild(row); rows.push({ row: row, main: row.querySelector('.hud-row-main'), meta: row.querySelector('.hud-row-meta') }); }
@@ -2367,8 +2383,15 @@ export const SCENE_CLIENT = `'use strict';
     },
     update: function (view, reading) {
       var items = reading.executive.missionItems.slice(0, view.rows.length);
+      if (items.length === 0) {
+        view.rows[0].row.hidden = false;
+        view.rows[0].main.textContent = 'no active missions';
+        view.rows[0].meta.textContent = 'idle';
+      }
       view.rows.forEach(function (cell, index) {
-        var item = items[index]; cell.row.hidden = !item;
+        var item = items[index];
+        if (items.length === 0 && index === 0) return;
+        cell.row.hidden = !item;
         if (item) { cell.main.textContent = item.title; cell.meta.textContent = item.status; }
       });
     },
@@ -3361,8 +3384,8 @@ export const SCENE_CLIENT = `'use strict';
     if (arc) {
       while (arc.firstChild) arc.removeChild(arc.firstChild);
       var blocks = shape.blockCount;
-      var span = 360 / blocks - 2.4;
-      var radius = 12.5;
+      var span = 360 / blocks - 2.2;
+      var radius = 47.5;
       for (var b = 0; b < blocks; b += 1) {
         var from = -90 + (b * 360) / blocks;
         var to = from + span;
@@ -3426,9 +3449,9 @@ export const SCENE_CLIENT = `'use strict';
 
     // The Core's own edge, not its centre: the beam starts where the Core stops, so no line crosses the
     // glyph. A module to the left of the Core is reached from the Core's left edge, and vice versa.
-    var edgeLeft = hub.left - host.left;
-    var edgeRight = hub.right - host.left;
-    var edgeY = hub.top - host.top + hub.height / 2;
+    var hubCenterX = hub.left - host.left + hub.width / 2;
+    var hubCenterY = hub.top - host.top + hub.height / 2;
+    var ringRadius = Math.min(hub.width, hub.height) * 0.485;
 
     var drawn = [];
     var modules = document.querySelectorAll('.module');
@@ -3447,10 +3470,17 @@ export const SCENE_CLIENT = `'use strict';
       var boxRight = box.right - host.left;
       var boxTop = box.top - host.top;
       var boxBottom = box.bottom - host.top;
-      var endX = Math.max(boxLeft, Math.min(edgeLeft, boxRight));
-      if (!isLeft) endX = Math.max(boxLeft, Math.min(edgeRight, boxRight));
-      var endY = Math.max(boxTop, Math.min(edgeY, boxBottom));
-      var startX = isLeft ? edgeLeft : edgeRight;
+      var endX = isLeft ? boxRight : boxLeft;
+      var endY = Math.max(boxTop, Math.min(hubCenterY, boxBottom));
+      var targetX = endX;
+      var targetY = endY;
+      var targetDx = targetX - hubCenterX;
+      var targetDy = targetY - hubCenterY;
+      var targetLength = Math.sqrt(targetDx * targetDx + targetDy * targetDy) || 1;
+      // Start exactly at the Core's circular ring edge in the direction of the module, not at the
+      // rectangular stage bounds. The beam therefore never slices across Core labels or glyphs.
+      var startX = hubCenterX + (targetDx / targetLength) * ringRadius;
+      var startY = hubCenterY + (targetDy / targetLength) * ringRadius;
 
       // HOST COORDINATES THROUGHOUT.
       //
@@ -3477,8 +3507,8 @@ export const SCENE_CLIENT = `'use strict';
         svg.appendChild(path);
       }
       var midX = (startX + endX) / 2;
-      path.setAttribute('d', 'M' + startX.toFixed(1) + ' ' + edgeY.toFixed(1)
-        + ' C' + midX.toFixed(1) + ' ' + edgeY.toFixed(1)
+      path.setAttribute('d', 'M' + startX.toFixed(1) + ' ' + startY.toFixed(1)
+        + ' C' + midX.toFixed(1) + ' ' + startY.toFixed(1)
         + ' ' + midX.toFixed(1) + ' ' + endY.toFixed(1)
         + ' ' + endX.toFixed(1) + ' ' + endY.toFixed(1));
       // The band's own offset, so the path lands where the host-coordinate maths says it should.

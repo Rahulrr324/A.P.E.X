@@ -316,7 +316,7 @@ test('A2 BROKEN FIXTURE: lockdown outranks every other busy state', () => {
 test('A2: the progress arc is bound to a value or is absent - never invented', () => {
   // The client exposes setProgress(null) for "n/a". A gate, not a promise: the served client must
   // contain the null path and must not contain a default percentage.
-  assert.match(SCENE_CLIENT, /value === null \|\| value === undefined \? 'n\/a'/);
+  assert.match(SCENE_CLIENT, /var progressValue = typeof value === 'number' && Number\.isFinite\(value\)[\s\S]{0,100}Math\.max\(0, Math\.min\(1, value\)\)/);
   assert.doesNotMatch(SCENE_CLIENT, /setProgress\(0\.\d+\)/, 'no hard-coded progress value may be painted at start-up');
 });
 
@@ -436,7 +436,7 @@ test('P4: authoritative progress readings become real arc values or explicit una
     'the tested data-to-render mapper is the one served to the page');
   assert.match(SCENE_CLIENT, /setProgress\(progressView\.value, progressView\.reason\)/,
     'the mapped reading reaches the renderer without an invented default');
-  assert.match(SCENE_CLIENT, /value === null \|\| value === undefined \? 'n\/a'/);
+  assert.match(SCENE_CLIENT, /var progressValue = typeof value === 'number' && Number\.isFinite\(value\)[\s\S]{0,100}Math\.max\(0, Math\.min\(1, value\)\)/);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1598,7 +1598,9 @@ test('A-REV 3: the beam container cannot be hit-tested, overflow, or clip its ow
   assert.match(SCENE_CSS, /\.beam-band \{[^}]*inset: 0[^}]*overflow: hidden/);
   // A beam starts at a Core EDGE, never at its centre: a line through the glyph would cross the thing it
   // is meant to connect from.
-  assert.match(SCENE_CLIENT, /var startX = isLeft \? edgeLeft : edgeRight/);
+  assert.match(SCENE_CLIENT, /var ringRadius = Math\.min\(hub\.width, hub\.height\) \* 0\.485/);
+  assert.match(SCENE_CLIENT, /var startX = hubCenterX \+ \(targetDx \/ targetLength\) \* ringRadius/);
+  assert.match(SCENE_CLIENT, /var startY = hubCenterY \+ \(targetDy \/ targetLength\) \* ringRadius/);
   // And exactly ONE container, because two were an artefact of the zero-width-strip design.
   assert.equal((SCENE_PAGE.match(/class="beam-band"/g) ?? []).length, 1);
 });
@@ -2079,7 +2081,7 @@ test('B2: "drawn" means visible, and the gate distinguishes it from "present"', 
   assert.match(SCENE_CLIENT, /svg\.hidden = !wantsLine;/);
   assert.match(SCENE_CLIENT, /var wantsLine = samples\.length >= 2;/);
   // An undrawn line carries no geometry: the polyline is never written unless there are two samples.
-  assert.match(SCENE_CLIENT, /if \(wantsLine\) \{\n      poly\.setAttribute\('points', sparkPoints\(samples, w, 24\)\);/);
+  assert.match(SCENE_CLIENT, /if \(wantsLine\) \{\n      poly\.setAttribute\('points', sparkPoints\(samples, w, 40\)\);/);
   const spec = readFileSync(join(appRoot, 'tests', 'e2e', 't47-scene.spec.mjs'), 'utf8');
   assert.match(spec, /const isVisible = \(node\) => \{/);
   assert.match(spec, /expect\(cell\.lineVisible !== cell\.noteVisible,/);
@@ -2591,4 +2593,35 @@ test('A-REV 5 BROKEN FIXTURE: an inverted depth curve FAILS the monotonicity che
     if (!(byDepth[i].r < byDepth[i - 1].r)) { threw = true; break; }
   }
   assert.equal(threw, true, 'the monotonicity predicate must reject an inverted lens');
+});
+
+test('T53 Step 1 visual fixes: cyan unavailable Core, line-art lower rails, spacing, progress geometry and beam accent', () => {
+  assert.match(SCENE_CSS, /html\[data-accent="unavailable"\] \{ --accent: var\(--cyan\); --accent-secondary: var\(--cyan\); \}/,
+    'honest unavailable identity uses JARVIS cyan, not muted grey');
+  assert.match(SCENE_CSS, /\.core-bloom \{[^}]*opacity: \.9/);
+  assert.match(SCENE_CSS, /\.bloom-ring\.depth-0 \{ opacity: 0\.52; stroke-width: 1\.35; \}/,
+    'default Core bloom must be visible');
+  assert.match(SCENE_CSS, /\.scene-rail \{ display: flex; flex-direction: column; justify-content: space-between/,
+    'desktop live modules distribute through the full column');
+  assert.match(SCENE_CSS, /\.module-body > li \+ li \{ margin-top: \.12rem; \}/,
+    'left-rail rows retain separation');
+  assert.match(SCENE_CSS, /\.hud-spark \{ width: 100%; height: 44px/,
+    'CPU and memory histories have larger line-art plots');
+  assert.match(SCENE_CSS, /\.beam-band \.beam-live \{ stroke: var\(--accent\)/,
+    'beam strokes follow the Core identity accent');
+  assert.doesNotMatch(SCENE_CSS.match(/\.beam-band \.beam-live \{[^}]+\}/)?.[0] ?? '', /255, 176, 0|#ffb000/i,
+    'beam lines must not use gold');
+  assert.match(SCENE_CLIENT, /workspace status n\/a/,
+    'the Git module states when its live reading is unavailable');
+  assert.match(SCENE_CLIENT, /no active missions/,
+    'the missions module retains a line-art idle state instead of collapsing');
+  assert.match(SCENE_CLIENT, /var radius = 47\.5;/,
+    'segmented blocks fit visibly inside the Core SVG');
+  assert.match(SCENE_CLIENT, /Math\.round\(progressValue \* total\)/,
+    'filled arc length remains bounded by the authoritative progress fraction');
+  const browserSpec = readFileSync(join(appRoot, 'tests', 'e2e', 't47-scene.spec.mjs'), 'utf8');
+  assert.match(browserSpec, /getTotalLength\(\)/,
+    'the browser test must measure actual SVG arc length');
+  assert.match(browserSpec, /measure\(0\.5\)/);
+  assert.match(browserSpec, /measure\(1\)/);
 });

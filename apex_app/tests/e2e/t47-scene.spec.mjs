@@ -918,6 +918,62 @@ test('A-REV 6: the rendered structure changes with the identity, not just the co
   }
 });
 
+test('T53-4: segmented progress arc is visible and its measured length follows 0, 0.5 and 1.0', async () => {
+  const { page, close } = await scenePage();
+  try {
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__apexScene && typeof window.__apexScene.setProgress === 'function', null, { timeout: 30_000 });
+    const readings = await page.evaluate(() => {
+      const measure = (value) => {
+        window.__apexScene.setProgress(value);
+        const blocks = Array.from(document.querySelectorAll('.progress-arc .pblock'));
+        const allLength = blocks.reduce((sum, path) => sum + path.getTotalLength(), 0);
+        const activeLength = blocks.filter((path) => path.classList.contains('on'))
+          .reduce((sum, path) => sum + path.getTotalLength(), 0);
+        return { blockCount: blocks.length, allLength, activeLength };
+      };
+      return { zero: measure(0), half: measure(0.5), full: measure(1) };
+    });
+    expect(readings.zero.blockCount).toBeGreaterThanOrEqual(20);
+    expect(readings.zero.activeLength).toBe(0);
+    expect(readings.half.activeLength).toBeGreaterThan(0);
+    expect(readings.half.activeLength / readings.half.allLength).toBeCloseTo(0.5, 1);
+    expect(readings.full.activeLength).toBeCloseTo(readings.full.allLength, 5);
+  } finally {
+    await close();
+  }
+});
+
+test('T53-1: unavailable persona keeps its honest chip but uses the JARVIS cyan Core palette and bloom', async () => {
+  const { page, close } = await scenePage();
+  try {
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__apexScene && typeof window.__apexScene.applyIdentity === 'function', null, { timeout: 30_000 });
+    const rendered = await page.evaluate(() => {
+      window.__apexScene.applyIdentity({ id: null, preview: false, locked: false, drivenBy: null });
+      const coreRing = document.querySelector('.core-ring');
+      const bloom = document.querySelector('.core-bloom');
+      const bloomRing = document.querySelector('.bloom-ring');
+      return {
+        chip: document.querySelector('#scene-mode')?.textContent ?? null,
+        identity: document.documentElement.getAttribute('data-identity'),
+        accentName: document.documentElement.getAttribute('data-accent'),
+        ringStroke: coreRing ? getComputedStyle(coreRing).stroke : null,
+        bloomStroke: bloomRing ? getComputedStyle(bloomRing).stroke : null,
+        bloomOpacity: bloom ? Number(getComputedStyle(bloom).opacity) : 0,
+        bloomFilter: bloom?.getAttribute('filter') ?? null,
+      };
+    });
+    expect(rendered).toMatchObject({
+      chip: 'PERSONA UNAVAILABLE', identity: 'unavailable', accentName: 'unavailable',
+      ringStroke: 'rgb(0, 229, 255)', bloomStroke: 'rgb(0, 229, 255)', bloomOpacity: 0.9,
+      bloomFilter: 'url(#core-bloom-filter)',
+    });
+  } finally {
+    await close();
+  }
+});
+
 // =================================================================================================
 // STAGE B3: LIVE UPDATES OVER THE EXISTING STREAM, WITH THE FOUR MEASUREMENTS THAT MAKE IT CREDIBLE.
 // =================================================================================================
