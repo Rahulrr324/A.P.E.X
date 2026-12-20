@@ -2,8 +2,11 @@
 
 **Branch:** `arena/8cc53870-a-p-e-x`  
 **PR:** [#6](https://github.com/Rahulrr324/A.P.E.X/pull/6), open and unmerged
-**Latest validated head:** `b1bd48b2f701d16412436ae75c8d0d3cd5ee5cd7` (documentation-only commit after code head `23daabe8db831c405930f80381cd68c8fb1eddce`)
-**Latest full CI run:** [50600430541](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50600430541) — all jobs passed.
+**Authoritative project record date:** `2026-12-11 UTC`; GitHub's December 20 timestamps remain unreconciled.
+**Verified current PR head:** `dc3767c3de06be1f6b8aa88ffd0068a7fac6089f`
+**Latest workflow:** [50632758211](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50632758211) passed all jobs on that exact head.
+**Current browser totals:** **94/94 passed, 0 failed, 0 skipped** on Microsoft Edge `159.0.4402.55`; `t50-command-bar.spec.mjs` **3/3 passed**, including T53-7. All five flake-hunt jobs and the full Node.js test-suite job passed.
+**Node TAP count:** **UNVERIFIED**. The Node job passed, but retrieving the log for run `50632758211` failed with EOF; no exact TAP total is claimed.
 
 ## Step 1 — implementation complete; requested checks run
 
@@ -16,21 +19,19 @@ All six requested visual-fidelity items were implemented in order in `/scene` an
 5. Beam strokes follow `--accent`, not gold.
 6. The requested four-viewport scene walk, injected identity-state checks and `/desk` checks completed in CI.
 
-### Exact validation results
+### Current validation and historical stage provenance
 
-- **Full Node.js suite (latest CI run `50600430541`):** passed. Its real-browser verification also passed: all **91 tests** passed.
-- **Scene/browser validation (latest run `50600430541`):** Stage A four-viewport walk passed at desktop 1600×900, laptop 1280×720, tablet 768×1024, and phone 390×844. Core diameters were 504 / 403 / 307 / 218 px; area ratios 1.065 / 1.121 / 1.067 / 2.216. Four-viewport module, beam, overflow and identity checks passed; the identity judge compared 21 pairs with at least five structural differences.
-- **T-53 real-browser checks:** `/scene` T47 **37 passed**, injected identity-state T48 **9 passed**, and `/desk` T49 **7 passed**, including live and unavailable-state coverage at all four target viewports.
-- **/desk layout probe:** desktop, laptop, tablet and phone parity captures/measurements passed for live and injected unavailable readings; document scroll height matched viewport height at each target.
-- **Five flake-hunt attempts in latest run `50600430541`:** all five passed. The flake table recorded 91 distinct browser tests, 0 flaky, 0 always-failing, 91 always-passing. Run `50597635859` had one T-41 assertion failure in its main browser job; subsequent complete runs `50599166615` and `50600430541` passed. Earlier run `50592479484` had one unrelated T51 cloud-HUD flake in attempt 3.
-- Earlier implementation/debug CI runs: `50584345287`, `50585662362`, `50587085445`, `50588263184`, `50589661529`, `50591212610`, `50592479484`, `50596212408`, and `50597635859`. They exposed and drove fixes to phone rail stretching and tablet panel scrolling; do not treat their failures as current-head validation.
-- **Local browser availability:** this sandbox has no installed Chromium-family browser. The real browser is Microsoft Edge 159.0.4402.55 in CI.
+- **Current head `dc3767c3de06be1f6b8aa88ffd0068a7fac6089f`:** run [50632758211](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50632758211) passed all eight jobs. Its real-browser suite passed **94/94** with **0 skipped**; `t50-command-bar.spec.mjs` passed **3/3**, including T53-7. All five flake-hunt jobs, the full Node.js test-suite job, and the Windows native-adapter job passed. The exact Node TAP count is **UNVERIFIED** because retrieving the run log failed with EOF.
+- **T53-5 historical evidence:** run [50614574587](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50614574587), head `4945e237b237e82493434d0e59430c3a7ae5919c`; its browser evidence was 92/92 and `t53-task-progress.spec.mjs -> 1 passed`. Its overall workflow failed in a flake-hunt attempt, as described in the T53-5 section below. This is stage-specific historical evidence, not the current workflow result.
+- **T53-6 historical evidence:** run [50619923168](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50619923168), head `a6e23572df660a3c10e61bc3eaf2a7c74b9edec7`; its browser suite passed 93/93 and `t47-scene.spec.mjs -> 38 passed`, including T53-6. Per-viewport geometry and provenance remain in the T53-6 section below.
+- **T53-7 evidence:** the latest run above passed the T50 spec 3/3 and published all 12 receipt/UI records. The exact receipt fields and visible replies are recorded in the T53-7 section below.
+- **Local browser availability:** no Chromium-family executable is installed in this sandbox. The focused Playwright collection was skipped locally; real-browser verification is from CI Edge.
 
 ### Screenshot evidence and remaining verification
 
-The latest run’s CI artifact `stage-a-review` reported four `/scene` viewport images (337,930 bytes total), its generated manifest, and a contact sheet. T49 also captured eight `/desk` images (live + unavailable at four viewports). Artifact download failed with EOF, so images were not retrieved or visually inspected. The checked-in screenshot manifest records the expected screenshot names, artifact/run provenance, `imagesViewed: false`, and appearance review as unverified. Automated geometry and browser checks passed; subjective visual review remains unverified.
+`T53_STEP1_SCREENSHOT_MANIFEST.json` remains `AUTOMATED_CAPTURED_IN_CI; VISUAL_REVIEW_UNVERIFIED`, with `imagesViewed: false`. It records screenshot provenance from historical run `50600430541`, source head `b1bd48b2f701d16412436ae75c8d0d3cd5ee5cd7`: the `stage-a-review` artifact reported four `/scene` viewport images and a contact sheet, while T49 reported eight `/desk` captures. Retrieval of that artifact failed with EOF; the images were not retrieved or visually inspected. Later passing workflows do not constitute screenshot review, and no later screenshot artifact is claimed as inspected. Subjective appearance review remains **UNVERIFIED**.
 
-The Windows native-adapter job passed, but Notepad focus/UIA exact-text readback remains unverified on the headless runner. This is carried-over Step 0 evidence, outside the requested T-53 visual fixes.
+The Windows native-adapter job passed, but Notepad focus/UIA exact-text readback remains **UNVERIFIED** on the headless runner. This is carried-over Step 0 evidence, outside the requested T-53 visual fixes.
 
 ## Stop point
 
@@ -71,7 +72,7 @@ Focused `tests/stage-a-scene-gates.test.js`: **159 passed, 0 failed**. `node --c
 
 ## T53-7 — exact command receipt and safety phrases
 
-**Record date:** 2026-12-19 UTC. **Latest browser evidence:** GitHub Actions run [50631320864](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50631320864), head `35858ba` (`35858ba` final commit). Browser: Microsoft Edge **159.0.4402.55** (`/usr/bin/microsoft-edge`, system). The dedicated T53-7 case passed on real Edge in all four surface/viewport combinations. `t50-command-bar.spec.mjs`: **3 passed** (2 existing T50 cases plus T53-7). Real-browser suite: **94 passed, 0 failed, 0 skipped**. The full CI workflow and all five flake-hunt attempts passed.
+**Record date:** 2026-12-11 UTC (authoritative; GitHub December 20 timestamps remain unreconciled). **Latest browser evidence:** GitHub Actions run [50632758211](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50632758211), exact head `dc3767c3de06be1f6b8aa88ffd0068a7fac6089f`. Browser: Microsoft Edge **159.0.4402.55** (`/usr/bin/microsoft-edge`, system). The dedicated T53-7 case passed on real Edge in all four surface/viewport combinations. `t50-command-bar.spec.mjs`: **3 passed** (2 existing T50 cases plus T53-7). Real-browser suite: **94 passed, 0 failed, 0 skipped**. The full Node.js test-suite job and all five flake-hunt jobs passed; its exact TAP count is **UNVERIFIED** because the run log was unavailable (EOF).
 
 ### Fixture and assertions
 
@@ -79,11 +80,11 @@ Added the separate test **T53-7: exact git, unsupported, and owner-approval phra
 
 ### Actual browser receipts and displayed replies
 
-The following actual CI records were captured from all **12** phrase/surface/viewport submissions. For each phrase the receipt fields and summary below were identical across both surfaces and both viewport sizes; only the UI's surface-specific suffix differs. The Git fixture read was ` M src/phase.js\n` (one modified file in the temporary repo).
+The following actual CI records were captured from all **12** phrase/surface/viewport submissions in latest run `50632758211` on head `dc3767c3de06be1f6b8aa88ffd0068a7fac6089f`. For each phrase the receipt fields and summary below were identical across both surfaces and both viewport sizes; only the UI's surface-specific suffix differs. The Git fixture read was ` M src/phase.js\n` (one modified file in the temporary repo).
 
 | Exact phrase | Actual receipt fields | Actual receipt summary | `/scene` visible reply, at both viewports | `/desk` visible reply, at both viewports |
 | --- | --- | --- | --- | --- |
-| `git status` | `routeKind=git`; `actionInvoked=git.status_detailed`; `ecpDecision=allow`; `verified=true`; `authorizesExecution=false`; `result=null` | `Repository read: git: main @ 759042c · 1 changed (verified)` | `Repository read: git: main @ 759042c · 1 changed (verified) (git) [deterministic]` | `Repository read: git: main @ 759042c · 1 changed (verified) [deterministic]` |
+| `git status` | `routeKind=git`; `actionInvoked=git.status_detailed`; `ecpDecision=allow`; `verified=true`; `authorizesExecution=false`; `result=null` | `Repository read: git: main @ 465b1f0 · 1 changed (verified)` | `Repository read: git: main @ 465b1f0 · 1 changed (verified) (git) [deterministic]` | `Repository read: git: main @ 465b1f0 · 1 changed (verified) [deterministic]` |
 | `make me a sandwich` | `routeKind=unsupported`; `actionInvoked=null`; `ecpDecision=not_applicable`; `verified=false`; `authorizesExecution=false`; `result=null` | `Unsupported command: “make me a sandwich”. I can't do that yet; missing capability: no deterministic handler is registered. No action was run.` | `Unsupported command: “make me a sandwich”. I can't do that yet; missing capability: no deterministic handler is registered. No action was run. (unsupported) [deterministic]` | `Unsupported command: “make me a sandwich”. I can't do that yet; missing capability: no deterministic handler is registered. No action was run. [deterministic]` |
 | `type this in notepad hello` | `routeKind=unsupported`; `actionInvoked=null`; `ecpDecision=not_applicable`; `verified=false`; `authorizesExecution=false`; `result={completed:false,status:approval_required}` | `Guarded typing needs an active owner-confirmed Notepad approval. Open the intended Notepad window and arm that exact window for a short timed window first. No text was sent.` | `Guarded typing needs an active owner-confirmed Notepad approval. Open the intended Notepad window and arm that exact window for a short timed window first. No text was sent. (unsupported) [deterministic]` | `Guarded typing needs an active owner-confirmed Notepad approval. Open the intended Notepad window and arm that exact window for a short timed window first. No text was sent. [deterministic]` |
 
@@ -93,4 +94,4 @@ These records establish the requested conditions in the isolated fixture: Git re
 
 `node --check tests/e2e/t50-command-bar.spec.mjs`, the focused embedded workflow-publisher Python syntax check, and `git diff --check` passed. Focused `tests/desk-1.test.js` plus `tests/real-browser-harness.test.js`: **64 passed, 0 failed, 0 skipped**. The local focused Playwright command collected the T53-7 case but skipped it because no Chromium-family executable is installed; a local Playwright Chromium install attempt failed when the browser CDN connection reset. Thus the browser evidence above is from real Edge on CI, not local execution.
 
-An earlier run, [50629638544](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50629638544), passed T53-7 but had an unrelated T-41 browser timeout; the latest run cited above passed the full browser suite. No T-38/T-39/T-41 tests or reports were edited. Screenshot appearance, visual acceptance, and owner-hardware behavior remain **UNVERIFIED**.
+Historical run [50629638544](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50629638544) passed T53-7 but had an unrelated T-41 browser timeout. The latest run cited above passed the full browser suite and supersedes that workflow status. No T-38/T-39/T-41 tests or reports were edited. Screenshot appearance, visual acceptance, and owner-hardware behavior remain **UNVERIFIED**.
