@@ -2,8 +2,8 @@
 
 **Branch:** `arena/8cc53870-a-p-e-x`  
 **PR:** [#6](https://github.com/Rahulrr324/A.P.E.X/pull/6), open and unmerged
-**Latest validated head:** `57849826a1b64c89e87b13b0a2a07330f0362336` (documentation-only commit after code head `23daabe8db831c405930f80381cd68c8fb1eddce`)
-**Latest full CI run:** [50599166615](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50599166615) — all jobs passed.
+**Latest validated head:** `b1bd48b2f701d16412436ae75c8d0d3cd5ee5cd7` (documentation-only commit after code head `23daabe8db831c405930f80381cd68c8fb1eddce`)
+**Latest full CI run:** [50600430541](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50600430541) — all jobs passed.
 
 ## Step 1 — implementation complete; requested checks run
 
@@ -18,17 +18,17 @@ All six requested visual-fidelity items were implemented in order in `/scene` an
 
 ### Exact validation results
 
-- **Full Node.js suite (latest CI run `50599166615`):** passed. Its real-browser verification also passed: all **91 tests** passed, including T-41 (which had a one-off assertion failure in the preceding run `50597635859`).
-- **Scene/browser validation (latest run `50599166615`):** Stage A four-viewport walk passed at desktop 1600×900, laptop 1280×720, tablet 768×1024, and phone 390×844. Core diameters were 504 / 403 / 307 / 218 px; area ratios 1.065 / 1.121 / 1.067 / 2.216. Four-viewport module, beam, overflow and identity checks passed; the identity judge compared 21 pairs with at least five structural differences.
+- **Full Node.js suite (latest CI run `50600430541`):** passed. Its real-browser verification also passed: all **91 tests** passed.
+- **Scene/browser validation (latest run `50600430541`):** Stage A four-viewport walk passed at desktop 1600×900, laptop 1280×720, tablet 768×1024, and phone 390×844. Core diameters were 504 / 403 / 307 / 218 px; area ratios 1.065 / 1.121 / 1.067 / 2.216. Four-viewport module, beam, overflow and identity checks passed; the identity judge compared 21 pairs with at least five structural differences.
 - **T-53 real-browser checks:** `/scene` T47 **37 passed**, injected identity-state T48 **9 passed**, and `/desk` T49 **7 passed**, including live and unavailable-state coverage at all four target viewports.
 - **/desk layout probe:** desktop, laptop, tablet and phone parity captures/measurements passed for live and injected unavailable readings; document scroll height matched viewport height at each target.
-- **Five flake-hunt attempts in latest run `50599166615`:** all five passed. The flake table recorded 91 distinct browser tests, 0 flaky, 0 always-failing, 91 always-passing. Run `50597635859` had one T-41 assertion failure in its main browser job; the subsequent complete run `50599166615` passed. Earlier run `50592479484` had one unrelated T51 cloud-HUD flake in attempt 3.
+- **Five flake-hunt attempts in latest run `50600430541`:** all five passed. The flake table recorded 91 distinct browser tests, 0 flaky, 0 always-failing, 91 always-passing. Run `50597635859` had one T-41 assertion failure in its main browser job; subsequent complete runs `50599166615` and `50600430541` passed. Earlier run `50592479484` had one unrelated T51 cloud-HUD flake in attempt 3.
 - Earlier implementation/debug CI runs: `50584345287`, `50585662362`, `50587085445`, `50588263184`, `50589661529`, `50591212610`, `50592479484`, `50596212408`, and `50597635859`. They exposed and drove fixes to phone rail stretching and tablet panel scrolling; do not treat their failures as current-head validation.
 - **Local browser availability:** this sandbox has no installed Chromium-family browser. The real browser is Microsoft Edge 159.0.4402.55 in CI.
 
 ### Screenshot evidence and remaining verification
 
-The latest run’s CI artifact `stage-a-review` reported four `/scene` viewport images (337,447 bytes total), its generated manifest, and a contact sheet. T49 also captured eight `/desk` images (live + unavailable at four viewports). Artifact download failed with EOF, so images were not retrieved or visually inspected. The checked-in screenshot manifest records the expected screenshot names, artifact/run provenance, `imagesViewed: false`, and appearance review as unverified. Automated geometry and browser checks passed; subjective visual review remains unverified.
+The latest run’s CI artifact `stage-a-review` reported four `/scene` viewport images (337,930 bytes total), its generated manifest, and a contact sheet. T49 also captured eight `/desk` images (live + unavailable at four viewports). Artifact download failed with EOF, so images were not retrieved or visually inspected. The checked-in screenshot manifest records the expected screenshot names, artifact/run provenance, `imagesViewed: false`, and appearance review as unverified. Automated geometry and browser checks passed; subjective visual review remains unverified.
 
 The Windows native-adapter job passed, but Notepad focus/UIA exact-text readback remains unverified on the headless runner. This is carried-over Step 0 evidence, outside the requested T-53 visual fixes.
 
