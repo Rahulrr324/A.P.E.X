@@ -56,6 +56,7 @@ import {
 } from '../src/ui/scene.js';
 import { VISUAL_STAGES } from '../src/ui/hud.js';
 import { DESK_CLIENT, DESK_CSS, DESK_PAGE } from '../src/ui/desk.js';
+import { judgeIdentityStructure } from './e2e/scene-walk.mjs';
 
 import {
   goldenSnapshot,
@@ -1365,6 +1366,12 @@ test('A-REV 6: every pair of identities differs in at least two STRUCTURAL field
     }
   }
   assert.deepEqual(failures, [], 'every pair must differ structurally in at least two fields');
+});
+
+test('T53: the scene-walk identity judge honors JARVIS quiet as an alias, not a duplicate persona', () => {
+  const result = judgeIdentityStructure();
+  assert.equal(result.ok, true, result.detail);
+  assert.equal(result.pairsChecked, 21, 'all seven rendered identities remain structurally compared pairwise');
 });
 
 test('A-REV 6: the five personas and ENGAGED signal use the specified identity accents', () => {

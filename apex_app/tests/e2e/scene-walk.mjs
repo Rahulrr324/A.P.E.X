@@ -642,7 +642,10 @@ async function measureScene(page) {
  */
 export function judgeIdentityStructure() {
   const ids = IDENTITIES.map((entry) => entry.id);
-  const accents = ids.map((id) => ACCENT_BY_IDENTITY[id] ?? null);
+  // `quiet` is the calmer presentation of JARVIS/classic, not another identity. All five persona
+  // accents plus the two state signals stay distinct; the deliberate classic/quiet alias is exempt.
+  const accentIds = ids.filter((id) => id !== 'quiet');
+  const accents = accentIds.map((id) => ACCENT_BY_IDENTITY[id] ?? null);
   const FIELDS = ['ringCount', 'tickCount', 'blockCount', 'ringSpacing', 'density', 'speedMultiplier'];
   const structures = ids.map((id) => ({ id, structure: identityStructure(id) }));
   let pairsChecked = 0;
@@ -658,7 +661,7 @@ export function judgeIdentityStructure() {
       }
     }
   }
-  if (new Set(accents).size !== ids.length) problems.push('two identities share an accent');
+  if (new Set(accents).size !== accentIds.length) problems.push('two persona/state signals share an accent');
   const table = structures
     .map((entry) => `${entry.id}[rings ${entry.structure.ringCount}, ticks ${entry.structure.tickCount}, blocks ${entry.structure.blockCount}, spacing ${entry.structure.ringSpacing}]`)
     .join(' ');
