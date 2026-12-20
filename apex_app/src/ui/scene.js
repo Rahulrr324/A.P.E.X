@@ -181,13 +181,13 @@ export const SHAPE_BY_IDENTITY = Object.freeze({
   // twenty-four cells). Identity-specific counts/density remain visibly distinct and data-driven.
   classic: Object.freeze({ ringCount: 5, tickCount: 72, blockCount: 20, cellCount: 24, ringSpacing: 1 }),
   tactical: Object.freeze({ ringCount: 6, tickCount: 60, blockCount: 24, cellCount: 28, ringSpacing: 0.92 }),
-  overwatch: Object.freeze({ ringCount: 6, tickCount: 96, blockCount: 24, cellCount: 32, ringSpacing: 1.08 }),
+  overwatch: Object.freeze({ ringCount: 6, tickCount: 96, blockCount: 26, cellCount: 32, ringSpacing: 1.08 }),
   synthesis: Object.freeze({ ringCount: 7, tickCount: 84, blockCount: 28, cellCount: 36, ringSpacing: 0.88 }),
   quiet: Object.freeze({ ringCount: 5, tickCount: 84, blockCount: 24, cellCount: 26, ringSpacing: 1.16 }),
   // ULTRON is only resolved while a real standing-order routine is running. Its limits are stated beside
   // the identity; the structure is denser, but it never owns authorization.
   ultron: Object.freeze({ ringCount: 8, tickCount: 108, blockCount: 32, cellCount: 40, ringSpacing: 0.94 }),
-  engaged: Object.freeze({ ringCount: 5, tickCount: 72, blockCount: 28, cellCount: 24, ringSpacing: 1.04 }),
+  engaged: Object.freeze({ ringCount: 5, tickCount: 96, blockCount: 28, cellCount: 24, ringSpacing: 1.04 }),
 });
 
 /** A stable string form, so six fingerprints can be compared for uniqueness without object identity. */
@@ -877,6 +877,9 @@ body {
   display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr) minmax(180px, 1fr);
   gap: .75rem; padding: .75rem; align-items: start;
 }
+/* Rails are real internal scrollers at every viewport. Constraining the content boxes here lets the
+   Core remain the dominant visual surface and keeps a long module list from growing the page itself. */
+.scene-rail { min-height: 0; max-height: 100%; overflow-y: auto; }
 /* A-REV item 3: the beam layer spans the main region and sits BEHIND everything. It never takes a
    pointer event, so a module under a beam is still clickable, and it is aria-hidden so it is not
    announced. A beam is a line, not a box - the containment and card-free gates must not see it. */
@@ -1169,6 +1172,17 @@ body[data-core-state="engaged"] .core-word { color: var(--accent-secondary); tex
 
 /* A1.5: 48px desktop, 44px phone. The gate picks the threshold by viewport width, so the stylesheet has
    to change at the same boundary or the two disagree at exactly one width. */
+@media (min-width: 721px) {
+  /* Fix the single desktop/tablet grid row to the flex-allocated main band; long rails scroll internally. */
+  .scene-main { grid-template-rows: minmax(0, 1fr); }
+}
+@media (max-width: 900px) and (min-width: 721px) {
+  /* Keep the single-row HUD inside tablet widths without clipping an enabled control. */
+  .scene-header { gap: .25rem; padding-inline: .35rem; }
+  .scene-header > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #owner-badge, #scene-daemon, #scene-status { display: none; }
+  .scene-header #scene-sound { flex: 0 0 auto; }
+}
 @media (max-width: 720px) {
   .scene-header { height: 44px; min-height: 44px; max-height: 44px; font-size: .66rem; gap: .35rem; }
   /* T-52 REVIEW item c: on one 44px row every reading yields width (basis 0, shrink allowed,

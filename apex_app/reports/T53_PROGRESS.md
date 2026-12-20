@@ -2,7 +2,7 @@
 
 **Branch:** `arena/8cc53870-a-p-e-x`  
 **Base:** `12089b27db1369888efeee865797bb18203c7c92`
-**PR:** #6 is open; last reported merge state `CLEAN`. No merge performed.
+**PR:** #6 is open. No merge performed.
 
 ## Step 0 — preserved follow-up patches
 
@@ -17,18 +17,20 @@
 
 ## Step 1 — Iron Man Look
 
-**Status: implementation in progress; not yet checkpointed.** `/scene` received the first pass; `/desk` now reads persona identity on the document root so the canvas and inherited palette share the resolver's real signal. `/desk` otherwise remains largely its existing DESK-1 design pending the browser gates/review.
+**Status: implementation checkpoint pushed, not review-ready.** Commit `d803c65560f85d230add87704196a086b592e213` is on the branch and PR #6 remains open. `/scene` received the first pass; `/desk` now reads persona identity on the document root so the canvas and inherited palette share the resolver's real signal. CI exposed real-browser failures after that checkpoint; corrective working-tree changes are in progress and this is not ready to merge.
 
 - `/scene`: added identity palette/structure mappings and live per-identity ring speeds, Core state-label/cell rings, a real active-run-only ULTRON signal, listening-ports + mission + attention modules, and a stored-Workshop topology viewer with pointer/keyboard controls. Missing or historical-only signals do not invent a persona; past `runCount` is not treated as a currently running routine.
 - `/desk`: palette CSS consumes the authoritative identity on `<html>`; no manual identity selector was introduced.
 - Tests: updated only assertions whose accepted state/count/palette/module inventory changed; details and old/new assertion evidence are in L-160 of `reports/TEST_CHANGE_LEDGER.md`. Existing EDITH calmer/structure gate remains; VISION now has its own equivalent gate.
-- Syntax: `node --check` passed for 724 JS/MJS files; generated scene and desk clients parse. (A final syntax pass remains after the most recent contrast CSS adjustment.)
-- Focused checks: 296/296 scene, desk, UI-server, process-port, daemon mapping and Workshop tests passed.
-- Full suite: the first attempt found one regression (identity source surfaced client-shaped presentationMode); that signal path was removed and the explicit-running tests pass. The final full run passed **5,023 tests / 759 suites / 5,021 pass / 0 fail / 2 skipped** (duration 1,540,372 ms). This run includes the contrast-focused CSS adjustment.
+- Syntax: `node --check` passed for 724 JS/MJS files and generated scene/desk clients parsed before the checkpoint. Current corrective edits also pass `node --check` for touched JS/MJS files.
+- Focused checks before browser CI: 296/296 scene, desk, UI-server, process-port, daemon mapping and Workshop tests passed. After follow-up fixes, standing-order + scene gate + desk focused suites passed **236/236**; all identity pairs also passed a structural-difference check.
+- Full Node suite on checkpoint `d803c65`: **5,023 tests / 759 suites / 5,021 pass / 0 fail / 2 skipped** (duration 1,540,372 ms).
+- Post-correction local full Node suite exited 0: **5,024 tests / 760 suites / 5,022 pass / 0 fail / 2 skipped** (duration 1,546,902 ms). This includes the new live active-run regression test. The touched syntax checks and focused scene/standing-order tests also pass. Browser layout remains unverified locally.
 - Current four-target probe is recorded under `t53Current` in `reports/t52-layout-probe.json`; all real browser measurements are explicitly null/UNVERIFIED. `reports/T53_STEP1_SCREENSHOT_MANIFEST.json` lists eight expected `/scene` and `/desk` screenshots, all `NOT_CAPTURED`; no image was viewed.
 - Real-browser gates remain UNVERIFIED locally. Chromium cannot launch in this environment due missing NSS/NSPR libraries. No current `/scene` or `/desk` viewport measurements/screenshots have been made. Do not describe screenshots as viewed or treat the historical T-52 probe as current evidence.
-- Four-target `/scene` browser list is being expanded to desktop 1600x900, laptop 1280x720, tablet 768x1024, and phone 390x844. Any local/CI browser result must still be checked for load time, fps, overflow/page scroll, contrast, console errors, reduced motion, and screenshot production.
-- ULTRON currently requires an explicit `running: true` in the standing-order reading. The current `StandingOrderService.list()` does not expose an active-run field, so ULTRON can remain unavailable from that producer until it supplies a real signal; no inference from `runCount` is permitted.
+- Four-target `/scene` browser list is desktop 1600x900, laptop 1280x720, tablet 768x1024, and phone 390x844. Browser gate coverage includes load time, fps, overflow/page scroll, contrast, console errors, reduced motion, and screenshot production.
+- ULTRON requires explicit `running: true`; no inference from `runCount` is permitted. The checkpoint producer omitted that active-run field; the current corrective working tree adds in-memory active-run tracking to `StandingOrdersEngine.list()` and a deferred-execution regression test. The signal is false outside an in-flight invocation.
+- PR run `50569031300` is for checkpoint `d803c65`, not the current working tree. Five flake-hunt browser runs failed; recurring scene failures included laptop Core-to-rail area ratio `0.913`, laptop document height `782px/720px`, tablet `/scene` sound control at `x=778` in a 768px viewport, and insufficient identity structural differences (classic/engaged, tactical/overwatch). T48 also showed ULTRON unresolved because the producer had no live `running` field. The corrections now under test locally constrain the desktop/tablet grid and rails, compress the tablet header, differentiate pairwise structures, and report live run state. The hidden-module interaction gate now counts only enabled, tabbable controls with rendered boxes, rather than inert DOM descendants inside `display:none`. These changes still need real-browser verification; expected screenshots were not retrieved or viewed.
 
 ## Step 2 — Desktop shell
 
@@ -36,8 +38,8 @@
 
 ## Blockers / next steps
 
-1. Wait for the full Node suite; fix any failures and rerun affected tests. Do not commit unexecuted code.
-2. Confirm the four-viewport browser workflow on current code. Local browser is blocked by missing system libraries; if hosted CI does not provide usable measurements/artifacts, report UI UNVERIFIED rather than synthesizing values or screenshots.
-3. Save a current T-53 probe/screenshot manifest with explicit unavailable fields if browser evidence cannot be captured; preserve the historical T-52 probe rather than relabeling it.
-4. Complete the required report, commit and push only to `arena/8cc53870-a-p-e-x`, update this progress file, and stop before Step 2.
-5. Windows-only proof remains UNVERIFIED unless a real interactive Windows UIA/SendInput run proves it.
+1. Collect the post-correction full-suite result; fix any failures and rerun affected tests. The green 5,023-test result is from checkpoint `d803c65` and does not cover these latest edits.
+2. Get a new current-head real-browser CI run after corrective edits are checkpointed. Verify four viewport measurements and collect/view actual screenshots. Local browser remains blocked by missing NSS/NSPR libraries; if hosted artifacts cannot be retrieved/viewed, keep UI UNVERIFIED.
+3. Preserve `t53Current` probe and screenshot manifest as UNVERIFIED until actual current-head images and measurements exist; do not use T-52 evidence as a substitute.
+4. Keep PR #6 open and do not merge. Any further push is only to `arena/8cc53870-a-p-e-x`; Step 2 remains deferred until reviewer go-ahead.
+5. Windows-only proof remains UNVERIFIED unless real interactive Windows UIA/SendInput readback is available.

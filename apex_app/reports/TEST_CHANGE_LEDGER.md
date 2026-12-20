@@ -2316,7 +2316,7 @@ The compact table above names each changed gate. Verbatim old/new lines for the 
 | `tests/desk-1.test.js` second test name | `it('PS-ULTRON: only a real routine maps to ULTRON', async () => {` | `it('PS-ULTRON: only an explicit active-run signal maps to ULTRON', async () => {` |
 | `src/ui/desk.js` palette data target | `desk.setAttribute('data-identity', line && typeof line.id === 'string' ? line.id : 'unavailable');` | `document.documentElement.setAttribute('data-identity', line && typeof line.id === 'string' ? line.id : 'unavailable');` |
 
-**Reason:** `runCount` and `runnable` are historical/eligibility facts, not proof of an active execution. This UI now renders ULTRON only when the authoritative standing-order snapshot explicitly carries `running: true` and still says `enabled: true, runnable: true`. The current `StandingOrderService.list()` does not expose an active-run field, so ULTRON remains unavailable on that source until the owner-backed producer can truthfully supply it; the UI does not infer it from prior runs. The `/desk` root attribute is necessary because its canvas reads computed palette values from `document.documentElement`. These corrections make the reading more conservative; the new explicit-running fixtures retain the positive path.
+**Reason:** `runCount` and `runnable` are historical/eligibility facts, not proof of an active execution. This UI renders ULTRON only when the authoritative standing-order snapshot explicitly carries `running: true` and still says `enabled: true, runnable: true`. The checkpoint producer omitted that active-run field; the current corrective working tree adds in-memory active-run tracking to `StandingOrdersEngine.list()` and tests that it is true only during a pending invocation and false before/after. The UI does not infer activity from prior runs. The `/desk` root attribute is necessary because its canvas reads computed palette values from `document.documentElement`. These corrections make the reading more conservative; the positive path is supplied by an owner-backed producer.
 
 ### Additional coverage addition
 
@@ -2342,3 +2342,17 @@ export const VIEWPORTS = Object.freeze([
 ```
 
 The scene walk's per-viewport gates are unchanged; this adds the 768x1024 tablet coverage. The existing t47 browser suite automatically consumes `VIEWPORTS.length` and iterates all four targets.
+
+### L-160 post-checkpoint corrective coverage (2026-12-19)
+
+The PR browser run on checkpoint `d803c65` exposed concrete failures, so the working tree has additional product fixes and one live-status regression test:
+
+| File | Previous behavior | Current corrective behavior | Evidence / status |
+|---|---|---|---|
+| `src/executive/standing-orders.js` | `list()` projected stored order history and eligibility only; no active-run field existed. | In-process reference counts track currently executing runs; `list()` emits `running` from that live map, never from `runCount` or `lastRunAt`. A `finally` decrements even on rejection and supports concurrent invocations. | New `Standing Order live status` test holds an injected controller promise open and asserts false before, true in flight, false after; focused suites passed 236/236. |
+| `src/ui/scene.js` identity shape table | `classic`/`engaged` and `tactical`/`overwatch` rendered pairs differed in only one of ring/tick/block counts. | Revised ENGAGED tick count and EDITH/overwatch block count so every identity pair differs in at least two rendered structural fields. | Pairwise structural check passed for all identity pairs; current browser confirmation pending. |
+| `src/ui/scene.js` desktop/tablet layout | CI measured laptop document height 782px at 720px and Core-to-rail area ratio 0.913; tablet header's sound control reached x=778 in a 768px viewport. | Desktop/tablet grid uses a bounded single row; rails have an internal vertical scroller; tablet HUD reduces gaps/padding, permits flex shrink and removes redundant non-controls while retaining the sound control. | Corrections are not yet browser-verified. They are not a claim that the measured gates now pass. |
+| `tests/standing-orders.test.js` | No assertion covered whether an active run was exposed as live state. | Added a deferred-run test for `list().orders[].running` across before/during/after execution. | Focused suite passed; post-correction local full Node run exited 0 with 5,024 tests / 760 suites / 5,022 pass / 0 fail / 2 skipped. |
+| `tests/e2e/t47-scene.spec.mjs` | The hidden-module gate counted every descendant form control in the DOM, including controls with no rendered box that cannot be focused or clicked. | It now counts only enabled, tabbable controls that have a rendered box and are not visibility-hidden. | This checks actual user interactivity, not inert markup inside a `display:none` module; current real-browser re-verification remains pending. |
+
+These changes address failures reported by Actions run `50569031300` on the earlier pushed checkpoint. That CI run is not evidence for the current working tree. No current-head browser screenshots have been retrieved or viewed; current browser measurements remain UNVERIFIED.

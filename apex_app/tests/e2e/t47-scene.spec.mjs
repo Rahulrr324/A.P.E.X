@@ -735,7 +735,9 @@ test('A-REV 2: a module with no data is not visible and not interactive', async 
   // And a hidden module contributes no interactive elements.
   const interactiveInHidden = await page.evaluate(() => {
     const hidden = Array.from(document.querySelectorAll('.module')).filter((m) => m.hidden || getComputedStyle(m).display === 'none');
-    return hidden.reduce((total, module) => total + module.querySelectorAll('button, a[href], input, select, textarea').length, 0);
+    return hidden.reduce((total, module) => total + Array.from(module.querySelectorAll('button, a[href], input, select, textarea, [tabindex]'))
+      .filter((control) => !control.disabled && control.tabIndex >= 0 && control.getClientRects().length > 0
+        && getComputedStyle(control).visibility !== 'hidden').length, 0);
   });
   expect(interactiveInHidden).toBe(0);
   } finally {
