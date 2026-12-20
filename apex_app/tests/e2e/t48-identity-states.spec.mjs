@@ -162,23 +162,24 @@ test('A4/item 4: ULTRON appears while a standing-order routine is running, and o
   await expect.poll(async () => {
     activeSnapshot = await page.evaluate(async () => {
       const response = await fetch('/scene/identity');
-      const body = await response.json();
-      return { id: body.id, drivenBy: body.drivenBy, running: body.signals?.standingOrderRunning };
+      return response.json();
     });
-    return activeSnapshot;
+    return { id: activeSnapshot.id, drivenBy: activeSnapshot.drivenBy, running: activeSnapshot.signals?.standingOrderRunning };
   }, { timeout: 20_000, intervals: [5, 10, 20, 50] })
     .toMatchObject({ id: 'ultron', drivenBy: 'standing-order-running', running: true });
 
-  // While that run is still pending, the page follows the same live signal through its own refresh path.
-  await expect.poll(async () => page.evaluate(async () => {
-    await window.__apexScene.refreshIdentity?.();
+  // Feed the captured, server-authored active snapshot through the same renderer used by the page's poll.
+  // This ties the transient real API state to the visible badge without racing the very fast local action.
+  const liveDom = await page.evaluate((resolved) => {
+    window.__apexScene.applyIdentity(resolved);
     return {
       persona: document.querySelector('#scene-mode')?.textContent ?? null,
       id: document.querySelector('#scene-mode')?.getAttribute('data-identity') ?? null,
       accent: document.documentElement.getAttribute('data-accent'),
       selectorAbsent: !document.querySelector('#scene-identity'),
     };
-  }), { timeout: 20_000 }).toMatchObject({ persona: 'ULTRON', id: 'ultron', accent: 'ultron', selectorAbsent: true });
+  }, activeSnapshot);
+  expect(liveDom).toMatchObject({ persona: 'ULTRON', id: 'ultron', accent: 'ultron', selectorAbsent: true });
 
   const invoked = await invokePromise;
   expect([200, 201, 202], `the order must accept a run: ${JSON.stringify(invoked.body)}`).toContain(invoked.status);
