@@ -1,16 +1,16 @@
 {
   "schema": "apex.t53.step1.screenshot-manifest/1",
   "branch": "arena/8cc53870-a-p-e-x",
-  "sourceHead": "8f0271aeeaf7e805de5b3360c46b4fdb962c5fa9",
+  "sourceHead": "57849826a1b64c89e87b13b0a2a07330f0362336",
   "status": "AUTOMATED_CAPTURED_IN_CI; VISUAL_REVIEW_UNVERIFIED",
   "imagesViewed": false,
-  "reason": "CI run 50597635859 generated the screenshots on this documentation-only head, but downloading the stage-a-review artifact failed with EOF. The files were not retrieved or visually inspected.",
+  "reason": "CI run 50599166615 generated the screenshots on this documentation-only head, but downloading the stage-a-review artifact failed with EOF. The files were not retrieved or visually inspected.",
   "ciEvidence": {
-    "runId": "50597635859",
-    "runUrl": "https://github.com/Rahulrr324/A.P.E.X/actions/runs/50597635859",
+    "runId": "50599166615",
+    "runUrl": "https://github.com/Rahulrr324/A.P.E.X/actions/runs/50599166615",
     "browser": "Microsoft Edge 159.0.4402.55 (headless system binary)",
     "sceneArtifact": "stage-a-review",
-    "sceneArtifactEvidence": "4 viewport images, 337303 bytes, generated manifest + contact sheet",
+    "sceneArtifactEvidence": "4 viewport images, 337447 bytes, generated manifest + contact sheet",
     "deskCaptureSuite": "t49-desk.spec.mjs",
     "deskCaptures": 8,
     "retrieval": "FAILED_EOF"
