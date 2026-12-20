@@ -305,7 +305,7 @@ test('A1 scene: every panel with overflow has its own working scroller (F-02)', 
   const result = await walk();
   for (const row of result.rows) {
     const panels = row.scenePanels;
-    expect(panels.ok, `${row.viewport.name}: ${(panels.failures ?? []).join('; ')}`).toBe(true);
+    expect(panels.ok, `${row.viewport.name}: ${(panels.failed ?? []).map((item) => `${item.label}: ${item.reason}`).join('; ')}`).toBe(true);
   }
 });
 

@@ -1247,7 +1247,7 @@ body[data-core-state="engaged"] .core-word { color: var(--accent-secondary); tex
     padding: .4rem;
     box-sizing: border-box;
   }
-  .scene-rail { min-width: 0; max-width: 100%; overflow-x: auto; }
+  .scene-rail { align-self: start; min-width: 0; max-width: 100%; overflow-x: auto; }
   .module { gap: .24rem; }
   .module h2 { font-size: .6rem; line-height: 1.35; letter-spacing: .12em; margin: 0; }
   .module-body { max-height: 84px; }
