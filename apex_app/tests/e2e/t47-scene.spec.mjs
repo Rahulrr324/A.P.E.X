@@ -821,6 +821,124 @@ test('A-REV 3: every beam endpoint is within 20px of the module box it points at
   }
 });
 
+test('T53-6: rendered beam starts stay on the Core ring and paths clear the Core at four viewports', async ({}, testInfo) => {
+  const { page, close } = await scenePage();
+  const viewportCases = [
+    { name: 'desktop', width: 1600, height: 900 },
+    { name: 'laptop', width: 1280, height: 720 },
+    { name: 'tablet', width: 768, height: 1024 },
+    { name: 'phone', width: 390, height: 844 },
+  ];
+  const readings = [];
+  try {
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__apexScene
+      && typeof window.__apexScene.positionBeams === 'function'
+      && Array.isArray(window.__apexScene.beams), null, { timeout: 30_000 });
+
+    for (const viewport of viewportCases) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      // A resize drives the shipped positionBeams() path. Wait until non-empty module and actual path
+      // geometry agree and the measured layout/path data stays stable; the test never writes beam geometry.
+      await page.waitForFunction(({ width, height }) => {
+        const api = window.__apexScene;
+        const core = document.getElementById('core-stage');
+        const band = document.getElementById('beam-band');
+        if (!api || typeof api.positionBeams !== 'function' || !Array.isArray(api.beams) || !core || !band
+          || innerWidth !== width || innerHeight !== height) return false;
+        const paths = Array.from(band.querySelectorAll('svg.beam-svg path.beam'));
+        const modules = Array.from(document.querySelectorAll('.module'))
+          .filter((module) => !module.hidden && getComputedStyle(module).display !== 'none'
+            && module.querySelectorAll('.module-body > *').length > 0);
+        if (paths.length === 0 || api.beams.length !== paths.length || modules.length !== paths.length
+          || paths.some((path) => !path.getAttribute('d') || path.getTotalLength() <= 0)) return false;
+        const rect = (element) => {
+          const box = element.getBoundingClientRect();
+          return [box.left, box.top, box.width, box.height].map((value) => Math.round(value * 100) / 100);
+        };
+        const key = JSON.stringify({
+          core: rect(core),
+          modules: modules.map((module) => [module.id, rect(module)]),
+          paths: paths.map((path) => [path.getAttribute('data-beam'), path.getAttribute('d'), path.getAttribute('transform')]),
+        });
+        const now = Date.now();
+        if (window.__t536StableKey !== key) {
+          window.__t536StableKey = key;
+          window.__t536StableSince = now;
+          return false;
+        }
+        return now - window.__t536StableSince >= 300;
+      }, viewport, { timeout: 30_000 });
+
+      const reading = await page.evaluate(({ name, width, height }) => {
+        const core = document.getElementById('core-stage');
+        const box = core.getBoundingClientRect();
+        const center = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        // positionBeams defines its circular attachment ring as 48.5% of the measured Core-stage
+        // diameter. Derive the radius from this viewport's rendered box, not from source text or the
+        // scene's in-memory beam coordinates; getScreenCTM below measures the actual rendered paths.
+        const ringRadius = Math.min(box.width, box.height) * 0.485;
+        const paths = Array.from(document.querySelectorAll('#beam-band svg.beam-svg path.beam'));
+        const beams = paths.map((path) => {
+          const pathModule = path.getAttribute('data-beam');
+          const module = document.getElementById(pathModule);
+          const moduleBox = module.getBoundingClientRect();
+          const target = { x: moduleBox.left + moduleBox.width / 2, y: moduleBox.top + moduleBox.height / 2 };
+          const start = new DOMPoint(path.getPointAtLength(0).x, path.getPointAtLength(0).y)
+            .matrixTransform(path.getScreenCTM());
+          const dx = start.x - center.x;
+          const dy = start.y - center.y;
+          const distance = Math.hypot(dx, dy);
+          const targetDx = target.x - center.x;
+          const targetDy = target.y - center.y;
+          const facingDot = dx * targetDx + dy * targetDy;
+          const totalLength = path.getTotalLength();
+          let minAfterStartRadius = Infinity;
+          const samples = Math.max(512, Math.ceil(totalLength * 4));
+          for (let index = 1; index <= samples; index += 1) {
+            const local = path.getPointAtLength((totalLength * index) / samples);
+            const point = new DOMPoint(local.x, local.y).matrixTransform(path.getScreenCTM());
+            minAfterStartRadius = Math.min(minAfterStartRadius, Math.hypot(point.x - center.x, point.y - center.y));
+          }
+          return {
+            module: pathModule,
+            start: { x: Number(start.x.toFixed(3)), y: Number(start.y.toFixed(3)) },
+            startRadius: Number(distance.toFixed(3)),
+            startError: Number(Math.abs(distance - ringRadius).toFixed(3)),
+            facingTarget: facingDot > 0,
+            minAfterStartRadius: Number(minAfterStartRadius.toFixed(3)),
+            // Exclude t=0 itself, then test sampled rendered centerline points strictly against the ring.
+            interiorCrossing: minAfterStartRadius < ringRadius,
+          };
+        });
+        return {
+          viewport: { name, width, height },
+          beamCount: beams.length,
+          coreCenter: { x: Number(center.x.toFixed(3)), y: Number(center.y.toFixed(3)) },
+          ringRadius: Number(ringRadius.toFixed(3)),
+          maxStartError: Number(Math.max(...beams.map((beam) => beam.startError)).toFixed(3)),
+          interiorCrossing: beams.some((beam) => beam.interiorCrossing),
+          beams,
+        };
+      }, viewport);
+      readings.push(reading);
+      expect(reading.beamCount, `${viewport.name}: at least one rendered beam is required`).toBeGreaterThan(0);
+      expect(reading.maxStartError, `${viewport.name}: maximum rendered start-to-ring error`).toBeLessThanOrEqual(2);
+      for (const beam of reading.beams) {
+        expect(beam.facingTarget, `${viewport.name} ${beam.module}: beam start must face its target module`).toBe(true);
+        expect(beam.interiorCrossing, `${viewport.name} ${beam.module}: sampled rendered path entered the Core circle`).toBe(false);
+      }
+    }
+    await testInfo.attach('t53-6-beam-origin-readings.json', {
+      body: JSON.stringify({ schema: 'apex.t53-6-beam-origin/1', readings }, null, 2),
+      contentType: 'application/json',
+    });
+    console.log(`T53_6_BEAM_ORIGIN_SUMMARY ${JSON.stringify(readings)}`);
+  } finally {
+    await close();
+  }
+});
+
 test('A-REV 3: content coverage is published as a fraction, before and after', async () => {
   const { page, close } = await scenePage();
   try {
