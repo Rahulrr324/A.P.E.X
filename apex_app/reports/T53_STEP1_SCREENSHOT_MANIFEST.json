@@ -2,58 +2,67 @@
   "schema": "apex.t53.step1.screenshot-manifest/1",
   "branch": "arena/8cc53870-a-p-e-x",
   "sourceHeadBeforeStep1Checkpoint": "2a0fdbd5dde91d86887613db3b4bf9252d161631",
-  "status": "UNVERIFIED",
+  "status": "AUTOMATED_CAPTURED_IN_CI; VISUAL_REVIEW_UNVERIFIED",
   "imagesViewed": false,
-  "reason": "No real browser ran locally; do not treat the historical T-52 screenshots or measurements as current evidence.",
+  "reason": "Current-head real-browser CI generated the listed scene and desk screenshots. The Stage A review artifact download failed with EOF, so the images were not retrieved or visually reviewed; appearance remains unverified.",
+  "ciEvidence": {
+    "sourceHead": "6dd61a0d6436fbd2b6c57bf2542b904aa98f9a71",
+    "runId": "50578574106",
+    "runUrl": "https://github.com/Rahulrr324/A.P.E.X/actions/runs/50578574106",
+    "browser": "Microsoft Edge 159.0.4402.55 (headless system binary)",
+    "sceneArtifact": "stage-a-review",
+    "deskArtifact": "t31-t32-real-browser",
+    "retrieval": "FAILED_EOF"
+  },
   "targets": [
     {
       "surface": "/scene",
       "viewport": { "name": "desktop", "width": 1600, "height": 900 },
       "expectedPath": "reports/screens/stage-a-scene/desktop.jpg",
-      "status": "NOT_CAPTURED"
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
     },
     {
       "surface": "/scene",
       "viewport": { "name": "laptop", "width": 1280, "height": 720 },
       "expectedPath": "reports/screens/stage-a-scene/laptop.jpg",
-      "status": "NOT_CAPTURED"
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
     },
     {
       "surface": "/scene",
       "viewport": { "name": "tablet", "width": 768, "height": 1024 },
       "expectedPath": "reports/screens/stage-a-scene/tablet.jpg",
-      "status": "NOT_CAPTURED"
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
     },
     {
       "surface": "/scene",
       "viewport": { "name": "phone", "width": 390, "height": 844 },
       "expectedPath": "reports/screens/stage-a-scene/phone.jpg",
-      "status": "NOT_CAPTURED"
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
     },
     {
       "surface": "/desk",
       "viewport": { "name": "desktop", "width": 1600, "height": 900 },
       "expectedPath": "reports/screenshots/desk-parity/desk-parity-desktop-1600x900.png",
-      "status": "NOT_CAPTURED"
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
     },
     {
       "surface": "/desk",
       "viewport": { "name": "laptop", "width": 1280, "height": 720 },
       "expectedPath": "reports/screenshots/desk-parity/desk-parity-laptop-1280x720.png",
-      "status": "NOT_CAPTURED"
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
     },
     {
       "surface": "/desk",
       "viewport": { "name": "tablet", "width": 768, "height": 1024 },
       "expectedPath": "reports/screenshots/desk-parity/desk-parity-tablet-768x1024.png",
-      "status": "NOT_CAPTURED"
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
     },
     {
       "surface": "/desk",
       "viewport": { "name": "phone", "width": 390, "height": 844 },
       "expectedPath": "reports/screenshots/desk-parity/desk-parity-phone-390x844.png",
-      "status": "NOT_CAPTURED"
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
     }
   ],
-  "note": "The /desk browser test also captures unavailable-state variants; those are not listed as successful evidence here because no test execution occurred."
+  "note": "The /desk browser test also captured unavailable-state variants at all four viewports in the current CI run; those additional filenames are in the CI attachment and are not separate targets here. Captured files remain unreviewed because the artifact download failed."
 }
