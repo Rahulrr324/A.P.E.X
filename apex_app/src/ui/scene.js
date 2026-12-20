@@ -1183,9 +1183,9 @@ body[data-core-state="engaged"] .core-word { color: var(--accent-secondary); tex
 @media (min-width: 721px) {
   /* Fix the single desktop/tablet grid row to the flex-allocated main band; long rails scroll internally. */
   .scene-main { grid-template-rows: minmax(0, 1fr); }
-  /* The Core's area is its square diameter squared. A 46vw rail cap gives the live modules nearly the
-     full lower band while keeping each painted rail below the Core's area at the tablet widths. */
-  .scene-rail { max-height: min(100%, 46vw); }
+  /* The Core's area is its square diameter squared. The 64vw cap lets each live module retain enough
+     height for a readable row and its own scroll box; the main band still caps the rail to available space. */
+  .scene-rail { max-height: min(100%, 64vw); }
 }
 @media (max-width: 900px) and (min-width: 721px) {
   /* Keep the single-row HUD inside tablet widths without clipping an enabled control. */

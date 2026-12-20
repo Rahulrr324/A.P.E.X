@@ -2603,7 +2603,7 @@ test('T53 Step 1 visual fixes: cyan unavailable Core, line-art lower rails, spac
     'default Core bloom must be visible');
   assert.match(SCENE_CSS, /\.scene-rail \{ display: flex; flex-direction: column; justify-content: space-between/,
     'desktop live modules distribute through the full column');
-  assert.match(SCENE_CSS, /\.scene-rail \{ max-height: min\(100%, 46vw\); \}/,
+  assert.match(SCENE_CSS, /\.scene-rail \{ max-height: min\(100%, 64vw\); \}/,
     'live rails use the available lower scene band');
   assert.match(SCENE_CSS, /\.module-body > li \+ li \{ margin-top: \.12rem; \}/,
     'left-rail rows retain separation');
