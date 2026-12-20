@@ -883,6 +883,8 @@ body {
 .scene-rail { min-height: 0; max-height: 100%; overflow-y: auto; }
 @media (min-width: 721px) {
   .scene-rail { display: flex; flex-direction: column; justify-content: space-between; gap: .85rem; }
+  .scene-rail > .module { flex: 1 1 0; min-height: 0; }
+  .scene-rail > .module > .module-body { flex: 1 1 auto; }
 }
 /* A-REV item 3: the beam layer spans the main region and sits BEHIND everything. It never takes a
    pointer event, so a module under a beam is still clickable, and it is aria-hidden so it is not
@@ -1246,8 +1248,11 @@ body[data-core-state="engaged"] .core-word { color: var(--accent-secondary); tex
     box-sizing: border-box;
   }
   .scene-rail { min-width: 0; max-width: 100%; overflow-x: auto; }
+  .module { gap: .24rem; }
   .module h2 { font-size: .6rem; line-height: 1.35; letter-spacing: .12em; margin: 0; }
   .module-body { max-height: 84px; }
+  .module-body li { padding: .18rem 0; }
+  .module-body > li + li { margin-top: .04rem; }
 
   /* B4: ON A PHONE THE MODULES ARE SWIPEABLE CARDS, NOT SQUEEZED DESKTOP PANELS.
      A rail becomes a horizontal scroll-snap strip: one module per screen width, snapped, with the next
