@@ -4,9 +4,10 @@
 **PR:** [#6](https://github.com/Rahulrr324/A.P.E.X/pull/6), open and unmerged
 **Authoritative project record date:** `2026-12-11 UTC`; GitHub's December 20 timestamps remain unreconciled.
 **Earlier review task starting head:** `d9242fea9639f0fabacd725561feabb3a28d336b` on `arena/8cc53870-a-p-e-x`.
-**Latest verified PR head:** `36787af8725eb49ce2720804eebe0860952a60d7` on `arena/8cc53870-a-p-e-x` (PR #6 open, unmerged).
-**Latest workflow:** [50743538949](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50743538949) on that head. The Node.js test-suite job, main real-browser suite, scene walk, and Windows adapter job passed; the overall workflow failed because flake-hunt attempts 2 and 4 failed in parked T-38 and T-39. These are observed failures, not proven regressions; neither test nor its status was changed.
-**Latest totals:** browser suite **96 passed**; T47 **40 passed**; T41 **1 passed**. The Node.js test-suite job passed, but its exact TAP count is **UNVERIFIED** because the CI annotation does not expose it.
+**Implementation evidence head:** `36787af8725eb49ce2720804eebe0860952a60d7` on `arena/8cc53870-a-p-e-x` (PR #6 open, unmerged).
+**Implementation-evidence workflow:** [50743538949](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50743538949) on that head. The Node.js test-suite job, main real-browser suite, scene walk, and Windows adapter job passed; the overall workflow failed because flake-hunt attempts 2 and 4 failed in parked T-38 and T-39. These are observed failures, not proven regressions; neither test nor its status was changed.
+**Follow-on documentation workflow:** [50781796555](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50781796555) on documentation commit `2e990137adea6394aca85de9784b78fe598c4913` passed all jobs. This later pass does not prove the earlier T-38/T-39 timeouts fixed or establish their cause.
+**Implementation-run totals:** browser suite **96 passed**; T47 **40 passed**; T41 **1 passed**. The Node.js test-suite job passed, but its exact TAP count is **UNVERIFIED** because the CI annotation does not expose it.
 **Latest screenshot status:** CI generated four viewport images (339,428 bytes), a manifest, and a contact sheet. `imagesViewed: false`; screenshot appearance and owner visual acceptance remain **UNVERIFIED**.
 **Owner-hardware status:** owner-hardware behavior, interactive Notepad focus/UIA readback, and toast display remain **UNVERIFIED** on the headless runner, despite the Windows adapter job passing.
 
@@ -25,6 +26,8 @@ The latest rendered T53-6 viewport measurements from run [50743538949](https://g
 ### Latest workflow details and evidence limits
 
 The main browser suite passed **96/96**; T47 passed **40/40**, including its test-hook boundary coverage; T41 passed **1/1**. The Node.js test-suite job passed, but the exact TAP count is **UNVERIFIED**. The scene walk passed. The five-run flake hunt had attempts **1, 3, and 5 pass**; attempt **2** timed out waiting 20 seconds for a dialog in parked T-38 at `t38-values-workspace-trace.spec.mjs:348`; attempt **4** timed out after 180 seconds in parked T-39 during the applied-screenshot phase. These are observations only; neither failure is fixed here or established as a regression.
+
+Follow-on documentation-only run [50781796555](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50781796555), triggered by commit `2e990137adea6394aca85de9784b78fe598c4913`, passed all workflow jobs, including its Node suite, real-browser/scene-walk jobs, Windows adapter job, and five flake-hunt attempts. This later clean run is recorded separately; it does not erase the observed failures from implementation-evidence run 50743538949 or prove those earlier timeouts fixed.
 
 The hook-gating statement is limited to the actual T47/browser evidence: T47's 40 tests passed in the main real-browser suite. This supports the default-off / harness-only boundary assertions exercised by that spec; it does not establish owner-hardware behavior. The Windows adapter job passed, but Notepad focus/UIA readback and toast display remain **UNVERIFIED**. The four screenshot images and contact sheet were generated, but screenshot appearance and owner visual acceptance remain **UNVERIFIED** (`imagesViewed: false`).
 
