@@ -307,10 +307,18 @@ test('A1 scene: every panel with overflow has its own working scroller (F-02)', 
   for (const row of result.rows) {
     const panels = row.scenePanels;
     const panelDiagnostic = row.scenePanelDiagnostics;
+    const compactPanelDiagnostic = panelDiagnostic ? (() => {
+      const rect = (box) => box ? [box.x, box.y, box.width, box.height].map((value) => Number(value.toFixed(1))).join(',') : 'null';
+      const state = (side) => `${rect(side?.box)}/${side?.overflowY ?? '?'}/${side?.scrollHeight ?? '?'}/${side?.clientHeight ?? '?'}/${side?.scrollTop ?? '?'}`;
+      return `panel ${state(panelDiagnostic.panel.before)}>${state(panelDiagnostic.panel.after)}; `
+        + `rail ${state(panelDiagnostic.rail.before)}>${state(panelDiagnostic.rail.after)}; `
+        + `last ${rect(panelDiagnostic.lastChild.before?.box)}>${rect(panelDiagnostic.lastChild.after?.box)} `
+        + `visible ${panelDiagnostic.lastChild.before?.visible}>${panelDiagnostic.lastChild.after?.visible}`;
+    })() : '';
     expect(
       panels.ok,
       `${row.viewport.name}: ${(panels.failed ?? []).map((item) => `${item.label}: ${item.reason}`).join('; ')}`
-        + (panels.ok || !panelDiagnostic ? '' : ` | F-02 diagnostic: ${JSON.stringify(panelDiagnostic)}`),
+        + (panels.ok || !compactPanelDiagnostic ? '' : ` | F-02 diagnostic: ${compactPanelDiagnostic}`),
     ).toBe(true);
   }
 });
