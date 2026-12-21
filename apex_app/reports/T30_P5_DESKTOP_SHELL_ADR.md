@@ -1,5 +1,7 @@
 # ADR: desktop shell for APEX (T-30 Package 5)
 
+> Superseded for the desktop-shell direction by Part 9.2 of the master document (Dec 2026). This original record is kept unchanged.
+
 - **Status:** **implemented** on 2026-11-19 (option A) after being proposed the same day; the
   original text below is retained as the decision record. Implementation: `src/ui/desktop-shell.js`,
   `node bin/apex.js desktop` / `node src/cli.js desktop` / `npm run desktop`, with
