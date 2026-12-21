@@ -29,6 +29,8 @@ The main browser suite passed **96/96**; T47 passed **40/40**, including its tes
 
 Follow-on documentation-only run [50781796555](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50781796555), triggered by commit `2e990137adea6394aca85de9784b78fe598c4913`, passed all workflow jobs, including its Node suite, real-browser/scene-walk jobs, Windows adapter job, and five flake-hunt attempts. This later clean run is recorded separately; it does not erase the observed failures from implementation-evidence run 50743538949 or prove those earlier timeouts fixed.
 
+**Documentation-commit workflow result (not implementation validation):** run [50795175674](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50795175674) ran on exact head `d46302fac631c815069429cb01796b93ff88a8fd` and failed overall. The Node.js test-suite and Windows adapter jobs passed; flake-hunt attempts **1 and 3 failed**, while attempts **2, 4, and 5 passed**. This run validates only a documentation commit, does not validate implementation, and does not establish a cause for the flake outcomes. Windows-runner Notepad readback and toast display remain **UNVERIFIED**.
+
 The hook-gating statement is limited to the actual T47/browser evidence: T47's 40 tests passed in the main real-browser suite. This supports the default-off / harness-only boundary assertions exercised by that spec; it does not establish owner-hardware behavior. The Windows adapter job passed, but Notepad focus/UIA readback and toast display remain **UNVERIFIED**. The four screenshot images and contact sheet were generated, but screenshot appearance and owner visual acceptance remain **UNVERIFIED** (`imagesViewed: false`).
 
 ## Ordered PR review fixes — historical implementation notes
