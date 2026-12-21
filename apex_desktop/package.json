@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "main": "main.js",
   "description": "APEX desktop shell (Electron) — a separate package from apex_app. See ADR_DESKTOP_SHELL.md.",
   "license": "UNLICENSED",
   "engines": {

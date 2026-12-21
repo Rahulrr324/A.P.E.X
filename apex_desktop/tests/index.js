@@ -5,3 +5,4 @@
 // the directory load as one test entry while each suite keeps its own file.
 import './window-config.test.js';
 import './security-policy.test.js';
+import './ui-url.test.js';

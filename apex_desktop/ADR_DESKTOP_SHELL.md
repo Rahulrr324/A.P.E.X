@@ -1,7 +1,9 @@
 # ADR: Electron desktop shell — `apex_desktop` (Part 9.2 record)
 
-- **Status:** **recorded** 2026-12-21 as Step 0 (decision record + package skeleton only). No
-  shell code runs yet; see "What is NOT verified".
+- **Status:** **recorded** 2026-12-21 as Step 0 (decision record + package skeleton only);
+  Step 1 (same day) adds `main.js`, `preload.js` and their tests, wired to the Step 0 policies.
+  The Electron runtime itself remains **UNVERIFIED** — the binary could not be downloaded in
+  this environment (see "Step 1" below).
 - **Date:** 2026-12-21
 - **Authority:** Part 9.2 of the master project document (Dec 2026) decides Electron, packaged
   as a separate `apex_desktop` package. This record restates that decision for the repository.
@@ -87,7 +89,9 @@ they exist and Electron is installed.
 
 ## What is NOT verified
 
-Everything below is **UNVERIFIED**. None of it is claimed:
+Everything below is **UNVERIFIED**. None of it is claimed. This list is the Step 0 state, kept
+as recorded; the **Step 1** section below re-states what is still UNVERIFIED after the main
+process landed:
 
 - **Tray** — no tray icon, no tray menu, none built, none tested.
 - **Global hotkey** — none registered, none tested.
@@ -99,6 +103,51 @@ Everything below is **UNVERIFIED**. None of it is claimed:
 - **Windows and macOS** — no run of any kind on either platform; the tests ran on Linux only.
 - The navigation policy is verified as a pure function only; no Electron event
   (`will-navigate`, `setWindowOpenHandler`) was ever wired to it in a live window.
+
+## Step 1 (2026-12-21): main + preload wired to the Step 0 policies
+
+What exists now:
+
+- **`main.js`** — the Electron entry point (`package.json` `main` field). It resolves the UI
+  URL from `APEX_UI_URL` or `--url` (`src/ui-url.js`; the argument wins over the environment)
+  and validates it with `isLoopbackUrl()`, exiting 1 with a clear stderr message when it is
+  missing or not loopback — before any window exists. It then creates exactly one
+  `BrowserWindow` using `resolveWindowSize()` (the default, 1600×900) and
+  `requiredWebPreferences()` plus the preload path — no other `webPreferences` overrides —
+  wires `will-navigate` to `navigationDecision()` and `setWindowOpenHandler` to
+  `windowOpenDecision()`, and loads the URL. It contains no tray, hotkey, overlay, autostart,
+  server start, `dataDir` read, token handling, shell chrome, or extra flags.
+- **`preload.js`** — comments only; exposes nothing to the page: no `contextBridge`, no IPC,
+  no Node APIs, no globals.
+- **`src/ui-url.js` + `tests/ui-url.test.js`** — pure parsing of `--url`/`APEX_UI_URL` (both
+  `--url=value` and `--url value`; missing value is an error, not a fall-through). The
+  loopback judgment stays in `isLoopbackUrl()` in the main process, not in the parser.
+- **`apex_desktop/.gitignore`** — ignores `node_modules/` (the root ignore already covered
+  it; the rule now also lives inside the package).
+- **`package-lock.json`** — committed; `npm install` ran inside `apex_desktop/` only.
+
+Verification: `node --check` exits 0 on every `.js` file in the package; `node --test
+apex_desktop/tests/` passes **23/23** (14 from Step 0, 9 new).
+
+Smoke run — **skipped, blocked on network.** `npm install` exits 0 (13 JavaScript packages),
+but Electron 45 downloads its binary lazily from GitHub release assets, and every route to
+that binary ends on a host this environment cannot reach: `github.com` is reachable and 302s
+to `objects.githubusercontent.com` / `release-assets.githubusercontent.com`, both of which
+reset the TLS connection (curl exit 35; Node fetch `ECONNRESET`), and the GitHub API asset
+endpoint 302s to the same blocked host. No Electron binary exists anywhere on this machine.
+Per the Step 1 plan the run was skipped rather than faked; `package-lock.json` was committed
+because `npm install` itself succeeded.
+
+Still **UNVERIFIED** after Step 1 — nothing below is claimed:
+
+- **Real Electron runtime** — `main.js` has never been executed by Electron; no
+  `BrowserWindow` was ever created; no page was ever displayed; the smoke run was skipped
+  (above). Revisit trigger 1 is only half done: the policies are wired, not re-verified
+  against a real window.
+- **Tray, global hotkey, overlay, autostart** — not built, not run (unchanged from Step 0).
+- **Live policy wiring** — `will-navigate` and `setWindowOpenHandler` exist in code but were
+  never executed in a running window; the policies remain verified as pure functions only.
+- **Windows and macOS** — no run of any kind on either platform; all tests ran on Linux only.
 
 ## Revisit triggers
 
