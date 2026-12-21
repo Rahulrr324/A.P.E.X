@@ -280,12 +280,44 @@ async function measureScene(page) {
 
     // A1.8: panels scroll internally and reach their last child.
     const panels = [];
+    let panelDiagnostics = null;
+    const diagnosticBox = (element) => {
+      if (!element) return null;
+      const box = element.getBoundingClientRect();
+      return { x: box.x, y: box.y, top: box.top, right: box.right, bottom: box.bottom, left: box.left, width: box.width, height: box.height };
+    };
+    const diagnosticState = (element) => {
+      if (!element) return null;
+      const style = window.getComputedStyle(element);
+      return {
+        box: diagnosticBox(element), overflowY: style.overflowY,
+        scrollHeight: element.scrollHeight, clientHeight: element.clientHeight, scrollTop: element.scrollTop,
+      };
+    };
+    const childState = (child, panel) => {
+      if (!child) return null;
+      const box = child.getBoundingClientRect();
+      const panelBox = panel.getBoundingClientRect();
+      const style = window.getComputedStyle(child);
+      const intersectsPanel = box.bottom > panelBox.top && box.top < panelBox.bottom
+        && box.right > panelBox.left && box.left < panelBox.right;
+      return {
+        box: { x: box.x, y: box.y, top: box.top, right: box.right, bottom: box.bottom, left: box.left, width: box.width, height: box.height },
+        visible: box.width > 0 && box.height > 0 && style.display !== 'none'
+          && style.visibility !== 'hidden' && Number(style.opacity) > 0 && intersectsPanel,
+        display: style.display, visibility: style.visibility, opacity: style.opacity, intersectsPanel,
+      };
+    };
     for (const node of document.querySelectorAll('.module-body')) {
       const style = window.getComputedStyle(node);
       const last = node.lastElementChild;
+      const label = node.id || node.parentElement?.id || 'module-body';
+      const rail = node.closest('.scene-rail');
       let lastVisible = null;
       let lastScrolledIntoView = null;
-      const before = node.scrollTop;
+      const panelBefore = diagnosticState(node);
+      const railBefore = diagnosticState(rail);
+      const lastChildBefore = childState(last, node);
       if (last) {
         last.scrollIntoView({ block: 'nearest' });
         const box = last.getBoundingClientRect();
@@ -293,9 +325,17 @@ async function measureScene(page) {
         lastVisible = box.height > 0 && box.width > 0;
         lastScrolledIntoView = box.bottom <= parent.bottom + 1 && box.top >= parent.top - 1;
       }
-      node.scrollTop = before;
+      const panelAfter = diagnosticState(node);
+      const railAfter = diagnosticState(rail);
+      const lastChildAfter = childState(last, node);
+      if (label === 'module-clock-list') {
+        panelDiagnostics = { label, panel: { before: panelBefore, after: panelAfter }, rail: { before: railBefore, after: railAfter },
+          lastChild: { before: lastChildBefore, after: lastChildAfter } };
+      }
+      node.scrollTop = panelBefore.scrollTop;
+      if (rail && railBefore) rail.scrollTop = railBefore.scrollTop;
       panels.push({
-        label: node.id || node.parentElement?.id || 'module-body',
+        label,
         clientHeight: node.clientHeight,
         scrollHeight: node.scrollHeight,
         overflowY: style.overflowY,
@@ -394,6 +434,7 @@ async function measureScene(page) {
     return {
       coreBox,
       points,
+      panelDiagnostics,
       ancestors,
       largestOther,
       liveState,
@@ -723,6 +764,9 @@ function toMeasurementRow(viewport, verdicts, measured) {
     // The remaining gates are carried on the row so a reader of the JSON has the whole picture, even
     // though the text writer only has a column for some of them.
     scenePanels: verdicts.panels,
+    // One bounded F-02 diagnostic for the historically failing module; it is evidence only and does
+    // not participate in the reachability verdict.
+    scenePanelDiagnostics: measured.panelDiagnostics,
     sceneHorizontal: verdicts.horizontal,
     sceneAnimation: verdicts.animation,
     sceneStateWord: measured.stateWord,
