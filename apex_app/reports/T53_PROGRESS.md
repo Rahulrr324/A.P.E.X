@@ -3,35 +3,54 @@
 **Branch:** `arena/8cc53870-a-p-e-x`  
 **PR:** [#6](https://github.com/Rahulrr324/A.P.E.X/pull/6), open and unmerged
 **Authoritative project record date:** `2026-12-11 UTC`; GitHub's December 20 timestamps remain unreconciled.
-**Review task starting head:** `d9242fea9639f0fabacd725561feabb3a28d336b` on `arena/8cc53870-a-p-e-x`.
-**Latest workflow before this review task:** [50637437131](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50637437131) passed all jobs on the starting head; this run does **not** validate the review changes below.
-**Current review-change workflow:** none. No commit or push has been made for these changes.
-**Current browser totals for this task:** not available. Local Playwright focused run failed before launch because no Chromium-family executable is installed. The full real-browser four-viewport suite has not run on the changed tree.
-**Screenshot review:** **UNVERIFIED**; `imagesViewed: false`. The existing screenshot artifact retrieval failure remains in force; no screenshot was inspected.
+**Earlier review task starting head:** `d9242fea9639f0fabacd725561feabb3a28d336b` on `arena/8cc53870-a-p-e-x`.
+**Latest verified PR head:** `36787af8725eb49ce2720804eebe0860952a60d7` on `arena/8cc53870-a-p-e-x` (PR #6 open, unmerged).
+**Latest workflow:** [50743538949](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50743538949) on that head. The Node.js test-suite job, main real-browser suite, scene walk, and Windows adapter job passed; the overall workflow failed because flake-hunt attempts 2 and 4 failed in parked T-38 and T-39. These are observed failures, not proven regressions; neither test nor its status was changed.
+**Latest totals:** browser suite **96 passed**; T47 **40 passed**; T41 **1 passed**. The Node.js test-suite job passed, but its exact TAP count is **UNVERIFIED** because the CI annotation does not expose it.
+**Latest screenshot status:** CI generated four viewport images (339,428 bytes), a manifest, and a contact sheet. `imagesViewed: false`; screenshot appearance and owner visual acceptance remain **UNVERIFIED**.
+**Owner-hardware status:** owner-hardware behavior, interactive Notepad focus/UIA readback, and toast display remain **UNVERIFIED** on the headless runner, despite the Windows adapter job passing.
 
-## Ordered PR review fixes — implementation attempt and stop condition
+## Latest verified update — F-02, T53-6, and workflow 50743538949
 
-The review requested four ordered fixes. This working tree contains the hook-gating/refactor, byte-identical T-39/T-41 restorations, ledger entry, and new browser assertions, but **beam/label clearance is not verified** and the task is **stopped for reviewer direction** rather than committed or pushed.
+### F-02 tablet diagnosis and product fix
+
+The pre-fix diagnostic in [run 50741333215](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50741333215) measured the 768×1024 `module-clock-list` panel box as **[x=12, y=79.1, w=180, h=48]** before and after scrolling (`overflow-y:auto`, `scrollHeight=62`, `clientHeight=48`, `scrollTop=0→0`). Its rail box was **[x=12, y=60, w=180, h=491.5]** before and after (`overflow-y:auto`, `scrollHeight=515`, `clientHeight=492`, `scrollTop=0→0`). The last child box was **[x=12, y=79.1, w=180, h=61.6]** before and after; visibility was `true→true`, while `lastChildScrolledIntoView=false`. The child was 13.6px taller than the panel, so no scroll position could place its whole box inside. This is a product sizing defect, not a reachability-probe error.
+
+The product fix sets a **global `4rem` minimum height** on `.module-body` and removes the tablet-only `3rem` override. The F-02 evaluator, scroller requirement, and last-child reachability assertion were not weakened or skipped. The latest scene walk in run **50743538949** passed, including tablet `module-clock-list` reachability.
+
+### T53-6 measured beam-origin results
+
+The latest rendered T53-6 viewport measurements from run [50743538949](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50743538949) are recorded in the T53-6 section below. They are rendered geometry measurements, not screenshot appearance judgments.
+
+### Latest workflow details and evidence limits
+
+The main browser suite passed **96/96**; T47 passed **40/40**, including its test-hook boundary coverage; T41 passed **1/1**. The Node.js test-suite job passed, but the exact TAP count is **UNVERIFIED**. The scene walk passed. The five-run flake hunt had attempts **1, 3, and 5 pass**; attempt **2** timed out waiting 20 seconds for a dialog in parked T-38 at `t38-values-workspace-trace.spec.mjs:348`; attempt **4** timed out after 180 seconds in parked T-39 during the applied-screenshot phase. These are observations only; neither failure is fixed here or established as a regression.
+
+The hook-gating statement is limited to the actual T47/browser evidence: T47's 40 tests passed in the main real-browser suite. This supports the default-off / harness-only boundary assertions exercised by that spec; it does not establish owner-hardware behavior. The Windows adapter job passed, but Notepad focus/UIA readback and toast display remain **UNVERIFIED**. The four screenshot images and contact sheet were generated, but screenshot appearance and owner visual acceptance remain **UNVERIFIED** (`imagesViewed: false`).
+
+## Ordered PR review fixes — historical implementation notes
+
+The review requested four ordered fixes. At the earlier local-only snapshot, the working tree contained the hook-gating/refactor, byte-identical T-39/T-41 restorations, ledger entry, and new browser assertions, but beam/label clearance had not yet been verified and work was stopped for reviewer direction. The later CI evidence and current status above supersede that historical stop condition.
 
 ### `window.__apexScene` inventory and test-only boundary
 
 Independent source enumeration on the starting tree found these assigned properties: `applyIdentity`, `applyReading`, `applyStructure`, `beams`, `boot`, `cutStream`, `defineModule`, `finishReply`, `identityIds`, `lastRead`, `lastReading`, `live`, `markStale`, `moduleState`, `noteFrame`, `positionBeams`, `ready`, `refresh`, `refreshExecutive`, `refreshIdentity`, `renderModule`, `reopenStream`, `resourcesSnapshot`, `setProgress`, `setState`, `sound`, `stream`, `tabs`, and `typeReply`; the initial object additionally exported `readFps`, `ringCount`, `tickCount`, `blockCount`, `stage`, `maxStage`, `stepdown`, `dropped`, `setStage`, `angles`, `startAngles`, and `reducedMotion`. Production code called the global only to reposition beams and set the step-down stage. Those internal calls are now lexical (`positionBeams()` / `setStage(stage)`).
 
-The current page exports `window.__apexScene` and `window.__apexFps` only when the server renders `data-apex-scene-test-mode="1"`; normal `/scene` responses do not contain that marker and URL query parameters cannot create it. `createUiServer()` defaults `sceneTestMode` to `false`. Playwright's spawned server requires the paired explicit `APEX_TEST_HARNESS=1` and `APEX_SCENE_TEST_MODE=1` environment flags; T-35/T-44 fixtures opt in by server argument. The test-mode API retains browser-consumed controls only: `readFps`, `ringCount`, `tickCount`, `blockCount`, `stage`, `startAngles`, `reducedMotion`, `setProgress`, `applyReading`, `lastReading`, `resourcesSnapshot`, `live`, `finishReply`, `cutStream`, `reopenStream`, `stream`, `refresh`, `applyIdentity`, `identityIds`, `beams`, `positionBeams`, `refreshIdentity`, `boot`, and `ready`. New real-browser assertions cover normal mode, a query-string bypass attempt, and explicitly configured test mode. The real-browser run did not start locally, so these DOM assertions are pending browser execution.
+The current page exports `window.__apexScene` and `window.__apexFps` only when the server renders `data-apex-scene-test-mode="1"`; normal `/scene` responses do not contain that marker and URL query parameters cannot create it. `createUiServer()` defaults `sceneTestMode` to `false`. Playwright's spawned server requires the paired explicit `APEX_TEST_HARNESS=1` and `APEX_SCENE_TEST_MODE=1` environment flags; T-35/T-44 fixtures opt in by server argument. The test-mode API retains browser-consumed controls only: `readFps`, `ringCount`, `tickCount`, `blockCount`, `stage`, `startAngles`, `reducedMotion`, `setProgress`, `applyReading`, `lastReading`, `resourcesSnapshot`, `live`, `finishReply`, `cutStream`, `reopenStream`, `stream`, `refresh`, `applyIdentity`, `identityIds`, `beams`, `positionBeams`, `refreshIdentity`, `boot`, and `ready`. New real-browser assertions cover normal mode, a query-string bypass attempt, and explicitly configured test mode. Local browser execution was unavailable, but the latest CI run's T47 suite passed 40/40 and includes the hook-boundary test for default-off, query-parameter bypass refusal, and harness-enabled exposure. This validates those exercised browser assertions only; it does not establish owner-hardware behavior.
 
 ### T-39 / T-41 restoration
 
-Both parked specs were restored from `origin/main` and compared byte-for-byte: `git diff origin/main -- apex_app/tests/e2e/t39-workshop-apply-rollback.spec.mjs apex_app/tests/e2e/t41-sandbox-test-and-evolution-bridge.spec.mjs` is empty. The exact old/restored selectors and unchanged assertions are recorded in `TEST_CHANGE_LEDGER.md` under L-161. Duplicate-candidate reproduction and restored-spec browser results are **UNVERIFIED** because no real browser is available; neither old test was edited or weakened.
+Both parked specs were restored from `origin/main` and compared byte-for-byte: `git diff origin/main -- apex_app/tests/e2e/t39-workshop-apply-rollback.spec.mjs apex_app/tests/e2e/t41-sandbox-test-and-evolution-bridge.spec.mjs` is empty. The exact old/restored selectors and unchanged assertions are recorded in `TEST_CHANGE_LEDGER.md` under L-161. In latest run 50743538949, the main browser suite reported T-39 1/1 and T-41 1/1 passed; separately, flake-hunt attempt 4 timed out in T-39 during the applied-screenshot phase. That timeout is observed evidence only and does not prove a regression. Neither old test was edited or weakened.
 
-### Beam / label collision — blocked, coordinates unavailable
+### Beam / label collision — initial stop condition, later browser execution recorded below
 
-Added a non-vacuous real-browser assertion to T47 that waits for actual served telemetry (`live().seq > 0`), requires at least one rendered SVG beam and both rendered ENGAGED/EXECUTING labels at 1600×900, 1280×720, 768×1024 and 390×844, and samples each rendered path against transformed SVG glyph bounding boxes. Clearance is conservatively reduced by half the sampling step before the ≥3 CSS px assertion. However, local Playwright failed before browser launch: no Chromium-family executable was found at the configured Playwright, system, or PATH locations. Therefore the reviewer-reported crossing was neither reproduced nor disproved, and **no viewport coordinates or clearance measurements exist**. Do not infer a pass or a failure from source geometry. Reviewer/browser execution is required before deciding any routing/spacing change.
+At the original review stop, T47 had a non-vacuous browser assertion that waits for served telemetry (`live().seq > 0`), requires rendered beams and ENGAGED/EXECUTING labels at 1600×900, 1280×720, 768×1024 and 390×844, and preserves its ≥3 CSS px beam/glyph assertion. Local Playwright could not launch in that environment, so no local measurements existed then. This historical stop condition is superseded by the later CI evidence: T47 passed 40/40 in run 50743538949, and T53-6 rendered beam-origin measurements are recorded below. Do not treat those geometry measurements as screenshot or owner visual acceptance.
 
-### Stop status / validation boundary
+### Stop status / validation boundary — historical local-only notes
 
 After correcting the server-mode test's token setup, the full local Node suite was run once more and passed: **5,028 tests, 5,026 passed, 0 failed, 2 skipped; 760 suites**. Exit code was 0. Complete output was captured outside Git at `/tmp/apex-node-full-review-20261220T161031Z.log`. The focused server-mode regression then passed **1/1**.
 
-`node --check` passed for all **13 modified JS/MJS files**; `git diff --check` passed; `git diff origin/main --` the T-39 and T-41 specs is empty. The Playwright review-selection attempt collected 54 cases, but the two restored T-39/T-41 cases were skipped by the no-browser guard and T47's first scene-walk case failed with `NO BROWSER`; 51 remaining cases did not run due `--max-failures=1`. The focused new-hook/beam invocation also failed before browser launch. No four-viewport measurement, duplicate-candidate reproduction, or resulting-commit browser run exists. Because the collision cannot be measured as requested, work stops for review: **no commit, push, merge, Step 2, cutover, or default-route change**. Current local diff/status must be reviewed before any continuation.
+`node --check` passed for all **13 modified JS/MJS files**; `git diff --check` passed; `git diff origin/main --` the T-39 and T-41 specs is empty. The Playwright review-selection attempt collected 54 cases, but the two restored T-39/T-41 cases were skipped by the no-browser guard and T47's first scene-walk case failed with `NO BROWSER`; 51 remaining cases did not run due `--max-failures=1`. The focused new-hook/beam invocation also failed before browser launch. No four-viewport measurement, duplicate-candidate reproduction, or resulting-commit browser run exists. That stop status described the earlier local-only state and is superseded by the latest CI evidence recorded above; it is not the current PR status. The latest workflow is still overall **failure** because of the observed T-38/T-39 flake-hunt attempts, not because of the scene walk or F-02.
 
 ## Step 1 — prior implementation and evidence record
 
@@ -44,12 +63,12 @@ All six requested visual-fidelity items were implemented in order in `/scene` an
 5. Beam strokes follow `--accent`, not gold.
 6. The requested four-viewport scene walk, injected identity-state checks and `/desk` checks completed in CI.
 
-### Current validation and historical stage provenance
+### Historical validation and stage provenance
 
-- **Current head `dc3767c3de06be1f6b8aa88ffd0068a7fac6089f`:** run [50632758211](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50632758211) passed all eight jobs. Its real-browser suite passed **94/94** with **0 skipped**; `t50-command-bar.spec.mjs` passed **3/3**, including T53-7. All five flake-hunt jobs, the full Node.js test-suite job, and the Windows native-adapter job passed. The exact Node TAP count is **UNVERIFIED** because retrieving the run log failed with EOF.
+- **Historical head `dc3767c3de06be1f6b8aa88ffd0068a7fac6089f`:** run [50632758211](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50632758211) passed all eight jobs on that earlier head. Its real-browser suite passed **94/94** with **0 skipped**; `t50-command-bar.spec.mjs` passed **3/3**, including T53-7. All five flake-hunt jobs, the full Node.js test-suite job, and the Windows native-adapter job passed. The exact Node TAP count is **UNVERIFIED** because retrieving the run log failed with EOF.
 - **T53-5 historical evidence:** run [50614574587](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50614574587), head `4945e237b237e82493434d0e59430c3a7ae5919c`; its browser evidence was 92/92 and `t53-task-progress.spec.mjs -> 1 passed`. Its overall workflow failed in a flake-hunt attempt, as described in the T53-5 section below. This is stage-specific historical evidence, not the current workflow result.
 - **T53-6 historical evidence:** run [50619923168](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50619923168), head `a6e23572df660a3c10e61bc3eaf2a7c74b9edec7`; its browser suite passed 93/93 and `t47-scene.spec.mjs -> 38 passed`, including T53-6. Per-viewport geometry and provenance remain in the T53-6 section below.
-- **T53-7 evidence:** the latest run above passed the T50 spec 3/3 and published all 12 receipt/UI records. The exact receipt fields and visible replies are recorded in the T53-7 section below.
+- **T53-7 historical evidence:** run 50632758211 passed the T50 spec 3/3 and published all 12 receipt/UI records. The exact receipt fields and visible replies are recorded in the T53-7 section below.
 - **Local browser availability:** no Chromium-family executable is installed in this sandbox. The focused Playwright collection was skipped locally; real-browser verification is from CI Edge.
 
 ### Screenshot evidence and remaining verification
@@ -80,9 +99,12 @@ The checked-in screenshot manifest remains `AUTOMATED_CAPTURED_IN_CI; VISUAL_REV
 ## T53-6 — rendered Core-side beam-origin measurement
 
 **Record date:** 2026-12-11 UTC (authoritative project record date).
-**Browser evidence:** CI run [50619923168](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50619923168), head `a6e23572df660a3c10e61bc3eaf2a7c74b9edec7`, passed all jobs. The real-browser annotation reports Edge **159.0.4402.55**, **93/93** browser tests passed, and `t47-scene.spec.mjs -> 38 passed` (including T53-6). The full Node.js test-suite job also passed. All five flake-hunt attempts reported 93 tests, 0 failures, 0 skips.
+**Initial browser evidence (historical):** CI run [50619923168](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50619923168), head `a6e23572df660a3c10e61bc3eaf2a7c74b9edec7`, passed all jobs; its annotation reported Edge **159.0.4402.55**, **93/93** browser tests, and `t47-scene.spec.mjs -> 38 passed` (including T53-6). The full Node.js test-suite job also passed, and all five flake-hunt attempts passed.
+**Latest confirmation:** CI run [50743538949](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50743538949) on head `36787af8725eb49ce2720804eebe0860952a60d7`; the latest T53-6 viewport measurements are tabulated below.
 
 Added the single browser case **T53-6: rendered beam starts stay on the Core ring and paths clear the Core at four viewports** to `tests/e2e/t47-scene.spec.mjs`, using the existing real-browser server/browser harness. It resizes the actual served `/scene` page to four viewport sizes. Each start is read from the rendered SVG path using `getPointAtLength(0)` and its screen CTM. The Core center and 48.5%-of-measured-Core-stage-diameter attachment radius come from the measured Core box. The test waits for stable non-empty modules and rendered beam paths, confirms every start is within 2 CSS px of the ring and on the target module's side, and densely samples the rendered path after its start for Core-circle entry. Resizing drives the shipped `positionBeams()` path; the test does not manufacture geometry. The CI publisher exposes these numbers in an annotation, independently of artifact download.
+
+Latest run 50743538949 reported:
 
 | Viewport | Rendered beam count | Measured ring radius (CSS px) | Maximum start error (CSS px) | Interior crossing |
 | --- | ---: | ---: | ---: | --- |
