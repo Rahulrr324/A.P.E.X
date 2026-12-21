@@ -1,8 +1,11 @@
 # C8: build output is not source.
 #
-# Applies to NEW files only. Several build directories, .exe and .obj files are
-# already tracked because historical reports and manifests reference them; those
-# remain tracked on purpose and must not be removed without an owner decision.
+# 2026-12-21 owner-approved repository cleanup: tracked generated files were
+# removed from the index with `git rm --cached` (dependency tree, generated build
+# trees, compiled binaries, scratch run output, duplicate chat attachments).
+# Nothing was rewritten in Git history; earlier commits still contain those
+# files. Research evidence under stark/design, stark/reports, stark/fixtures,
+# work/ and archive_recovery/ stays tracked. See reports/REPO_CLEANUP_2026-12-21.md.
 
 # CMake build trees (any depth)
 build/
@@ -96,3 +99,9 @@ blob-report/
 #
 # Nothing reads the committed copy as input; the tests assert HOW the file is written, not what is in it.
 apex_app/reports/stage-a-measurements.txt
+
+# 2026-12-21 cleanup: scratch output and session attachments are not source.
+p63final_*/
+p63smoke_*/
+/workb7_diag_*.txt
+.opencode/omnirush/inbox/

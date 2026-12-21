@@ -166,11 +166,17 @@ configure are documented in the [application README](apex_app/README.md).
 
 ## Historical evidence
 
-`stark/design/`, `stark/reports/` and `work/` contain frozen protocols, historical
-outputs and acceptance records. Do not overwrite or clean them. Existing tracked
-binaries are intentionally retained; `.gitignore` only prevents new build output
-from entering the index. Never use this repository as the data directory for a
-future personal assistant without a separately reviewed storage design.
+`stark/design/`, `stark/reports/`, `stark/fixtures/` and `work/` contain frozen
+protocols, historical outputs and acceptance records. Do not overwrite or clean
+them. On 2026-12-21 the owner approved untracking generated files: the dependency
+tree (`apex_app/node_modules/`), generated build trees (`stark/build*`), compiled
+binaries, scratch run output (`build/`, `p63*`), root diagnostic text files and
+duplicate chat attachments under `.opencode/omnirush/inbox/`. Those files remain
+in earlier commits and Git history. See
+[`reports/REPO_CLEANUP_2026-12-21.md`](reports/REPO_CLEANUP_2026-12-21.md).
+Install dependencies with `npm ci` in `apex_app/`. Never use this repository as
+the data directory for a future personal assistant without a separately reviewed
+storage design.
 
 C++ build details: `stark/CMakeLists.txt` and `stark/CTestTestfile.cmake`.
 Implemented application capabilities, tests, and limitations:
