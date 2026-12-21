@@ -965,8 +965,10 @@ body {
   color: var(--muted); font-weight: 600;
 }
 /* A1: panels scroll INSIDE. The A1 gate requires every overflow panel to declare a scroller and reach
-   its last child; this is that declaration. */
-.module-body { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; max-height: 46vh; }
+   its last child; this is that declaration. Keep one ordinary row fully visible: CI measured the clock
+   row at 61.6px inside a 48px tablet panel, where no scroll position could expose its whole box. A 4rem
+   floor fits that row without changing the reachability gate; multiple rows still overflow and scroll. */
+.module-body { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 4rem; max-height: 46vh; }
 .module-body li { padding: .34rem 0; border-bottom: 1px solid rgba(127,163,199,.08); color: var(--muted); }
 .module-body > li + li { margin-top: .12rem; }
 .workshop-body { display: grid; gap: .18rem; }
@@ -1196,7 +1198,6 @@ body[data-core-state="engaged"] .core-word { color: var(--accent-secondary); tex
 @media (max-width: 900px) and (min-width: 721px) {
   /* Tablet columns are narrow, so preserve a little line separation without wasting the scroll viewport. */
   .module { gap: .28rem; }
-  .module-body { min-height: 3rem; }
   .module-body li { padding: .22rem 0; }
   .hud-row { padding: .2em 0; }
   /* Keep the single-row HUD inside tablet widths without clipping an enabled control. */

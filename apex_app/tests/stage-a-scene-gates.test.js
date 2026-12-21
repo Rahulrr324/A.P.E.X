@@ -2617,8 +2617,10 @@ test('T53 Step 1 visual fixes: cyan unavailable Core, line-art lower rails, spac
     'live rails use the available lower scene band');
   assert.match(SCENE_CSS, /\.module-body > li \+ li \{ margin-top: \.12rem; \}/,
     'left-rail rows retain separation');
-  assert.match(SCENE_CSS, /\.module-body \{ min-height: 3rem; \}/,
-    'tablet panels retain enough height for a full row and their own scroll contract');
+  assert.match(SCENE_CSS, /\.module-body \{ list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 4rem;/,
+    'every panel has a viewport tall enough to show one measured clock row while overflowing siblings still scroll');
+  assert.doesNotMatch(SCENE_CSS, /\.module-body \{ min-height: 3rem; \}/,
+    'the row-height floor is global, not a tablet-only exception');
   assert.match(SCENE_CSS, /\.hud-spark \{ width: 100%; height: 44px/,
     'CPU and memory histories have larger line-art plots');
   assert.match(SCENE_CSS, /\.beam-band \.beam-live \{ stroke: var\(--accent\)/,
