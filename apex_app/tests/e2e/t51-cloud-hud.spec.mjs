@@ -59,7 +59,7 @@ function mockGateways() {
 let fixture; let browser;
 
 test.beforeAll(async () => {
-  fixture = await startT44Ui({ withRepo: false, ...mockGateways() });
+  fixture = await startT44Ui({ withRepo: false, sceneTestMode: true, ...mockGateways() });
   if (resolution.executable) browser = await chromium.launch({ executablePath: resolution.executable, headless: true });
 });
 test.afterAll(async () => {

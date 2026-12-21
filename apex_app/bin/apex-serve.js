@@ -37,7 +37,8 @@ async function main() {
   const port = portFromEnv(process.env.APEX_UI_PORT);
   const host = hostFromEnv(process.env.APEX_UI_HOST);
   const { config, ...app } = createAppFromEnv(process.env);
-  const ui = createUiServer({ app, host, port, allowNonLoopback: host !== LOOPBACK });
+  const sceneTestMode = process.env.APEX_TEST_HARNESS === '1' && process.env.APEX_SCENE_TEST_MODE === '1';
+  const ui = createUiServer({ app, host, port, allowNonLoopback: host !== LOOPBACK, sceneTestMode });
 
   const stopping = [];
   const stop = async (signal) => {

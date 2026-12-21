@@ -58,7 +58,7 @@ let baseUrl = null;
 let browser = null;
 
 test.beforeAll(async () => {
-  fixture = await startT44Ui({ withRepo: true });
+  fixture = await startT44Ui({ withRepo: true, sceneTestMode: true });
   baseUrl = fixture.base;
   if (resolution.executable) {
     browser = await chromium.launch({ executablePath: resolution.executable, headless: true });
@@ -225,7 +225,7 @@ test.describe('A4/item 4: ENGAGED, exercised against an injected critical incide
   let incidentBase = null;
 
   test.beforeAll(async () => {
-    incidentFixture = await startT44Ui({ withRepo: true, withIncident: true });
+    incidentFixture = await startT44Ui({ withRepo: true, withIncident: true, sceneTestMode: true });
     incidentBase = incidentFixture.base;
   });
   test.afterAll(async () => {
@@ -435,7 +435,7 @@ test.describe('/scene: the shared persona/status pair', () => {
 
   test('an incident ALONE reports ENGAGED with the existing identity semantics unchanged', async ({}, testInfo) => {
     // The incident fixture is its own server: an incident is a property of the MACHINE the page reads.
-    const f = await startT44Ui({ withRepo: true, withIncident: true });
+    const f = await startT44Ui({ withRepo: true, withIncident: true, sceneTestMode: true });
     try {
       const { context, page } = await openOn(f, f.base, testInfo);
       try {
@@ -468,7 +468,7 @@ test.describe('/scene: the shared persona/status pair', () => {
     // THE CASE THE WHOLE CHANGE EXISTS FOR. Before the resolver returned a second field, this state was
     // unrepresentable: lockdown outranked the incident and returned a single id, so "EDITH and ENGAGED"
     // could not be said at once by any surface.
-    const f = await startT44Ui({ withRepo: true, withIncident: true });
+    const f = await startT44Ui({ withRepo: true, withIncident: true, sceneTestMode: true });
     try {
       const { context, page } = await openOn(f, f.base, testInfo);
       try {

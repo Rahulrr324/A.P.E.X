@@ -925,6 +925,7 @@ export function createUiServer({
   chatTimeoutMs = UI_LIMITS.chatTimeoutMs,
   now = () => new Date(),
   allowNonLoopback = false,
+  sceneTestMode = false,
 } = {}) {
   if (!app || typeof app.controller?.handle !== 'function' || typeof app.controller?.approveTask !== 'function') {
     throw new Error('createUiServer requires an APEX application');
@@ -2521,7 +2522,7 @@ export function createUiServer({
       // test can watch the console gate go red. It cannot hide a violation, only add one, and it is
       // required to present the exact probe token - so it is not a way to serve arbitrary attributes.
       const probe = url.searchParams.get('csp-probe') === '1' ? CSP_VIOLATION_PROBE : null;
-      res.end(scenePageWith({ probe }));
+      res.end(scenePageWith({ probe, testMode: sceneTestMode === true }));
       return;
     }
     if (method === 'GET' && url.pathname === '/api/input/focus') {

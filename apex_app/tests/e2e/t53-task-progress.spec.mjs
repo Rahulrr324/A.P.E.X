@@ -49,7 +49,7 @@ test('T53-5 integration: task-store progress reaches the served /scene arc, with
   test.setTimeout(90_000);
   test.skip(!resolution.executable, noBrowserDiagnostic(resolution));
 
-  const fixture = await startT35Ui();
+  const fixture = await startT35Ui({ sceneTestMode: true });
   let browser = null;
   let context = null;
   const probes = [];

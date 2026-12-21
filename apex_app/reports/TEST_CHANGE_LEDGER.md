@@ -2286,6 +2286,52 @@ invariant in its strongest form instead of a weaker one.
 | 2 | tests/e2e/t51-cloud-hud.spec.mjs | review item f: the T-51 settle-wait (L-157 row 4) is kept WITH the required byte-identity assertion. `dispatchLine` captures the dispatch response body (previously discarded) and asserts the settled reveal text is byte-identical to `nonStreamedText(body)`, which mirrors the desk's own composition (displaySummary + delta-sample row + ` [tier]`) exactly. No timing-only wait survives: if the reveal settles to anything else, the test names it. |
 | 3 | tests/t46-experience-layout.test.js | review items a+d follow-through: two implementation-text pins move with the fixed layout at the SAME strength. (i) 'the shell is the only scroll region' becomes 'the workspace band is the only scroll region' - which is what the shell's own design note already said ("the workspace band between them is the one scroll container") - asserting html/body not a scroll container AND .shell overflow hidden AND .shell > .deck overflow-y auto AND .workspace keeps its scroll. (ii) the #conversation-panel prose bound gains a `544px` term in the min(): `--core-fit` is the stage room (595 at 1600x900), so the old formula let prose render 550px under a 544px Core (the review's p@550). The gate text ("prose cannot outgrow the Core") is unchanged and now actually enforced. NOTE for the reviewer: these are source pins of the implementation, not geometry gates - t46/t47/t49 browser gates are untouched ("fix the layout, not the gates"). |
 
+## L-161 · Review follow-up: restore parked T-39/T-41 selectors and record exact scope
+
+### T-39 selectors
+
+PR selector text before restoration (verbatim):
+```js
+page.locator('#ws-candidates > li').first()
+page.locator('#ws-candidates > li', { has: page.locator(`[data-candidate-id="${id}"]`) })
+```
+
+Restored `origin/main` selector text (verbatim):
+```js
+page.locator('#ws-candidates li').first()
+page.locator('#ws-candidates li', { has: page.locator(`[data-candidate-id="${id}"]`) })
+```
+
+Assertions retained verbatim:
+```js
+await expect(newest.locator('.badge')).toHaveText('not checked');
+await expect(newest.locator('.badge')).toHaveText('verified', { timeout: 25_000 });
+```
+
+### T-41 selectors
+
+PR selector text before restoration (verbatim):
+```js
+page.locator('#ws-candidates > li').first()
+page.locator('#ws-candidates > li', { has: page.locator(`[data-candidate-id="${id}"]`) })
+page.locator('#ws-candidates > li', { has: page.locator(`[data-candidate-id="${bridgedCandidateId}"]`) })
+```
+
+Restored `origin/main` selector text (verbatim):
+```js
+page.locator('#ws-candidates li').first()
+page.locator('#ws-candidates li', { has: page.locator(`[data-candidate-id="${id}"]`) })
+page.locator('#ws-candidates li', { has: page.locator(`[data-candidate-id="${bridgedCandidateId}"]`) })
+```
+
+Assertions retained verbatim:
+```js
+await expect(candidate.locator('.badge').first()).toHaveText('not checked');
+await expect(bridgedCard.locator(`[data-source-proposal="${proposalId}"]`)).toBeVisible({ timeout: 30_000 });
+```
+
+Both specs are byte-identical to `origin/main`; `git diff origin/main -- apex_app/tests/e2e/t39-workshop-apply-rollback.spec.mjs apex_app/tests/e2e/t41-sandbox-test-and-evolution-bridge.spec.mjs` is empty. Assertions were not changed, omitted, or weakened. Any restored-spec browser failure remains report-only; no repair to either parked spec is permitted. The former/retained text above is copied verbatim from the PR and `origin/main`. No separate duplicate-candidate / two-Apply reproduction was performed because the real-browser executable is unavailable; no new candidate test was added.
+
 ## L-160 · T-53 Step 1 scene/desk pass: new Core signals, identity mapping, live modules, and Workshop viewer
 
 **Date:** 2026-12-19 · **Branch:** `arena/8cc53870-a-p-e-x` · **Scope:** `/scene` then `/desk`; no Step 2 work.

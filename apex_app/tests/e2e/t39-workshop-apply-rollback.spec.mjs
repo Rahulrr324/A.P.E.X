@@ -149,13 +149,13 @@ async function stageAndVerify(page, { relativePath, content, rationale }) {
   // assertion would then be about the wrong candidate - which is how the first hosted run failed, with
   // a rollback control that could not be found because it was being looked for on the new row.
   // The id is read once, and every locator after this is scoped by it.
-  const newest = page.locator('#ws-candidates > li').first();
+  const newest = page.locator('#ws-candidates li').first();
   await expect(newest.locator('.badge')).toHaveText('not checked');
   await newest.locator('button', { hasText: 'Verify' }).click();
   await expect(newest.locator('.badge')).toHaveText('verified', { timeout: 25_000 });
   const id = await newest.locator('[data-candidate-id]').first().getAttribute('data-candidate-id');
   expect(id).toBeTruthy();
-  const candidate = page.locator('#ws-candidates > li', { has: page.locator(`[data-candidate-id="${id}"]`) });
+  const candidate = page.locator('#ws-candidates li', { has: page.locator(`[data-candidate-id="${id}"]`) });
   return { candidate, candidateId: id };
 }
 

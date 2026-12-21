@@ -35,7 +35,7 @@ export function createWorkspace(root) {
   return workspace;
 }
 
-export async function startT35Ui({ token = T35_TOKEN, port = 0 } = {}) {
+export async function startT35Ui({ token = T35_TOKEN, port = 0, sceneTestMode = false } = {}) {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'apex-t35-e2e-'));
   const dataDir = path.join(root, 'data');
   await fsp.mkdir(dataDir, { recursive: true });
@@ -45,7 +45,7 @@ export async function startT35Ui({ token = T35_TOKEN, port = 0 } = {}) {
     filesystemRoot: workspace,
     gateway: new ModelGateway({ backend: new NoBackend() }),
   });
-  const ui = createUiServer({ app, token, host: '127.0.0.1', port });
+  const ui = createUiServer({ app, token, host: '127.0.0.1', port, sceneTestMode });
   let started;
   try {
     started = await ui.start();

@@ -3,12 +3,37 @@
 **Branch:** `arena/8cc53870-a-p-e-x`  
 **PR:** [#6](https://github.com/Rahulrr324/A.P.E.X/pull/6), open and unmerged
 **Authoritative project record date:** `2026-12-11 UTC`; GitHub's December 20 timestamps remain unreconciled.
-**Verified current PR head:** `dc3767c3de06be1f6b8aa88ffd0068a7fac6089f`
-**Latest workflow:** [50632758211](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50632758211) passed all jobs on that exact head.
-**Current browser totals:** **94/94 passed, 0 failed, 0 skipped** on Microsoft Edge `159.0.4402.55`; `t50-command-bar.spec.mjs` **3/3 passed**, including T53-7. All five flake-hunt jobs and the full Node.js test-suite job passed.
-**Node TAP count:** **UNVERIFIED**. The Node job passed, but retrieving the log for run `50632758211` failed with EOF; no exact TAP total is claimed.
+**Review task starting head:** `d9242fea9639f0fabacd725561feabb3a28d336b` on `arena/8cc53870-a-p-e-x`.
+**Latest workflow before this review task:** [50637437131](https://github.com/Rahulrr324/A.P.E.X/actions/runs/50637437131) passed all jobs on the starting head; this run does **not** validate the review changes below.
+**Current review-change workflow:** none. No commit or push has been made for these changes.
+**Current browser totals for this task:** not available. Local Playwright focused run failed before launch because no Chromium-family executable is installed. The full real-browser four-viewport suite has not run on the changed tree.
+**Screenshot review:** **UNVERIFIED**; `imagesViewed: false`. The existing screenshot artifact retrieval failure remains in force; no screenshot was inspected.
 
-## Step 1 — implementation complete; requested checks run
+## Ordered PR review fixes — implementation attempt and stop condition
+
+The review requested four ordered fixes. This working tree contains the hook-gating/refactor, byte-identical T-39/T-41 restorations, ledger entry, and new browser assertions, but **beam/label clearance is not verified** and the task is **stopped for reviewer direction** rather than committed or pushed.
+
+### `window.__apexScene` inventory and test-only boundary
+
+Independent source enumeration on the starting tree found these assigned properties: `applyIdentity`, `applyReading`, `applyStructure`, `beams`, `boot`, `cutStream`, `defineModule`, `finishReply`, `identityIds`, `lastRead`, `lastReading`, `live`, `markStale`, `moduleState`, `noteFrame`, `positionBeams`, `ready`, `refresh`, `refreshExecutive`, `refreshIdentity`, `renderModule`, `reopenStream`, `resourcesSnapshot`, `setProgress`, `setState`, `sound`, `stream`, `tabs`, and `typeReply`; the initial object additionally exported `readFps`, `ringCount`, `tickCount`, `blockCount`, `stage`, `maxStage`, `stepdown`, `dropped`, `setStage`, `angles`, `startAngles`, and `reducedMotion`. Production code called the global only to reposition beams and set the step-down stage. Those internal calls are now lexical (`positionBeams()` / `setStage(stage)`).
+
+The current page exports `window.__apexScene` and `window.__apexFps` only when the server renders `data-apex-scene-test-mode="1"`; normal `/scene` responses do not contain that marker and URL query parameters cannot create it. `createUiServer()` defaults `sceneTestMode` to `false`. Playwright's spawned server requires the paired explicit `APEX_TEST_HARNESS=1` and `APEX_SCENE_TEST_MODE=1` environment flags; T-35/T-44 fixtures opt in by server argument. The test-mode API retains browser-consumed controls only: `readFps`, `ringCount`, `tickCount`, `blockCount`, `stage`, `startAngles`, `reducedMotion`, `setProgress`, `applyReading`, `lastReading`, `resourcesSnapshot`, `live`, `finishReply`, `cutStream`, `reopenStream`, `stream`, `refresh`, `applyIdentity`, `identityIds`, `beams`, `positionBeams`, `refreshIdentity`, `boot`, and `ready`. New real-browser assertions cover normal mode, a query-string bypass attempt, and explicitly configured test mode. The real-browser run did not start locally, so these DOM assertions are pending browser execution.
+
+### T-39 / T-41 restoration
+
+Both parked specs were restored from `origin/main` and compared byte-for-byte: `git diff origin/main -- apex_app/tests/e2e/t39-workshop-apply-rollback.spec.mjs apex_app/tests/e2e/t41-sandbox-test-and-evolution-bridge.spec.mjs` is empty. The exact old/restored selectors and unchanged assertions are recorded in `TEST_CHANGE_LEDGER.md` under L-161. Duplicate-candidate reproduction and restored-spec browser results are **UNVERIFIED** because no real browser is available; neither old test was edited or weakened.
+
+### Beam / label collision — blocked, coordinates unavailable
+
+Added a non-vacuous real-browser assertion to T47 that waits for actual served telemetry (`live().seq > 0`), requires at least one rendered SVG beam and both rendered ENGAGED/EXECUTING labels at 1600×900, 1280×720, 768×1024 and 390×844, and samples each rendered path against transformed SVG glyph bounding boxes. Clearance is conservatively reduced by half the sampling step before the ≥3 CSS px assertion. However, local Playwright failed before browser launch: no Chromium-family executable was found at the configured Playwright, system, or PATH locations. Therefore the reviewer-reported crossing was neither reproduced nor disproved, and **no viewport coordinates or clearance measurements exist**. Do not infer a pass or a failure from source geometry. Reviewer/browser execution is required before deciding any routing/spacing change.
+
+### Stop status / validation boundary
+
+After correcting the server-mode test's token setup, the full local Node suite was run once more and passed: **5,028 tests, 5,026 passed, 0 failed, 2 skipped; 760 suites**. Exit code was 0. Complete output was captured outside Git at `/tmp/apex-node-full-review-20261220T161031Z.log`. The focused server-mode regression then passed **1/1**.
+
+`node --check` passed for all **13 modified JS/MJS files**; `git diff --check` passed; `git diff origin/main --` the T-39 and T-41 specs is empty. The Playwright review-selection attempt collected 54 cases, but the two restored T-39/T-41 cases were skipped by the no-browser guard and T47's first scene-walk case failed with `NO BROWSER`; 51 remaining cases did not run due `--max-failures=1`. The focused new-hook/beam invocation also failed before browser launch. No four-viewport measurement, duplicate-candidate reproduction, or resulting-commit browser run exists. Because the collision cannot be measured as requested, work stops for review: **no commit, push, merge, Step 2, cutover, or default-route change**. Current local diff/status must be reviewed before any continuation.
+
+## Step 1 — prior implementation and evidence record
 
 All six requested visual-fidelity items were implemented in order in `/scene` and covered with regression tests:
 

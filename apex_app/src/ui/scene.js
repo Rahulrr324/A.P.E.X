@@ -740,12 +740,18 @@ ${CORE_SVG}
  */
 export const SCENE_PAGE = SCENE_PAGE_BASE;
 
-export function scenePageWith({ probe = null } = {}) {
-  if (probe !== CSP_VIOLATION_PROBE) return SCENE_PAGE_BASE;
-  return SCENE_PAGE_BASE.replace(
-    '<header class="scene-header" id="scene-header">',
-    '<header class="scene-header" id="scene-header" style="outline: 1px solid transparent">',
-  );
+export function scenePageWith({ probe = null, testMode = false } = {}) {
+  let page = SCENE_PAGE_BASE;
+  if (probe === CSP_VIOLATION_PROBE) {
+    page = page.replace(
+      '<header class="scene-header" id="scene-header">',
+      '<header class="scene-header" id="scene-header" style="outline: 1px solid transparent">',
+    );
+  }
+  if (testMode === true) {
+    page = page.replace('<body data-scene=', '<body data-apex-scene-test-mode="1" data-scene=');
+  }
+  return page;
 }
 
 /**
@@ -1352,6 +1358,10 @@ export const SCENE_CLIENT = `'use strict';
    the rotation is measurable by sampling transforms - which is what the acceptance walk does. */
 (function () {
   var SCHEMA = '${SCENE_SCHEMA}';
+  // This marker is rendered only by an explicitly configured test harness server; query strings
+  // cannot enable it. The ordinary /scene response has no test API or window export.
+  var testMode = document.body.hasAttribute('data-apex-scene-test-mode');
+  var testApi = {};
   var progressPresentation = ${progressPresentation.toString()};
   var layers = Array.prototype.slice.call(document.querySelectorAll('.ring-layer'));
   var blocks = Array.prototype.slice.call(document.querySelectorAll('.pblock'));
@@ -1409,7 +1419,7 @@ export const SCENE_CLIENT = `'use strict';
     var elapsed = now - windowStart;
     if (elapsed >= 1000) {
       fps = Math.round((frames * 1000) / elapsed);
-      window.__apexFps = fps;
+      if (testMode) window.__apexFps = fps;
       frames = 0;
       windowStart = now;
     }
@@ -1438,27 +1448,24 @@ export const SCENE_CLIENT = `'use strict';
   });
   schedule();
 
+  function setStage(next) {
+    var value = Math.max(0, Math.min(MAX_STAGE, Math.round(Number(next) || 0)));
+    stage = value;
+    document.documentElement.setAttribute('data-core-stage', String(value));
+    return value;
+  }
+
   // Expose the loop's own numbers so the walk can read them rather than infer them.
-  window.__apexScene = {
-    schema: SCHEMA,
+  testApi = {
     readFps: function () { return fps; },
     ringCount: function () { return layers.length; },
     tickCount: function () { return document.querySelectorAll('.tick').length; },
     blockCount: function () { return blocks.length; },
     stage: function () { return stage; },
-    maxStage: function () { return MAX_STAGE; },
-    stepdown: function () { return STEPDOWN; },
-    dropped: function () { return (STEPDOWN[stage] || { dropped: [] }).dropped.slice(); },
-    setStage: function (next) {
-      var value = Math.max(0, Math.min(MAX_STAGE, Math.round(Number(next) || 0)));
-      stage = value;
-      document.documentElement.setAttribute('data-core-stage', String(value));
-      return value;
-    },
-    angles: function () { return angles.slice(); },
     startAngles: function () { return startAngles.slice(); },
     reducedMotion: reduced,
   };
+  if (testMode) window.__apexScene = testApi;
 
   // --- progress -------------------------------------------------------------------------------
   // Bound to a real value or absent. "n/a" is rendered as an empty arc plus a stated reason, never as a
@@ -1491,7 +1498,7 @@ export const SCENE_CLIENT = `'use strict';
     }
     return filled;
   }
-  window.__apexScene.setProgress = setProgress;
+  testApi.setProgress = setProgress;
   setProgress(null);
 
   // --- the state word -------------------------------------------------------------------------
@@ -1511,7 +1518,6 @@ export const SCENE_CLIENT = `'use strict';
     }
     return next;
   }
-  window.__apexScene.setState = setState;
 
   // --- the daemon badge ------------------------------------------------------------------------
   //
@@ -1671,8 +1677,8 @@ export const SCENE_CLIENT = `'use strict';
       el.hidden = true;
     }
     if (!changed) return;
-    if (window.__apexScene && typeof window.__apexScene.positionBeams === 'function') {
-      window.__apexScene.positionBeams();
+    if (typeof positionBeams === 'function') {
+      positionBeams();
     }
   }
 
@@ -1963,8 +1969,8 @@ export const SCENE_CLIENT = `'use strict';
       if (spec.view) updateModule(id, reading);
       else mountModule(id, reading);
     }
-    if (window.__apexScene && typeof window.__apexScene.positionBeams === 'function') {
-      window.__apexScene.positionBeams();
+    if (typeof positionBeams === 'function') {
+      positionBeams();
     }
   }
 
@@ -2549,11 +2555,9 @@ export const SCENE_CLIENT = `'use strict';
     },
   });
 
-  window.__apexScene.defineModule = defineModule;
-  window.__apexScene.applyReading = applyReading;
-  window.__apexScene.markStale = markStale;
+  testApi.applyReading = applyReading;
   /** The last reading, reduced to the sections the modules care about. For the walk's diagnostics. */
-  window.__apexScene.lastReading = function () {
+  testApi.lastReading = function () {
     if (!live.lastReading) return null;
     var r = live.lastReading;
     return {
@@ -2580,11 +2584,11 @@ export const SCENE_CLIENT = `'use strict';
    * Reading the current section and varying two numbers inside it is the only way to change a value without
    * changing which sources exist - which is the difference between a steady state and a cut.
    */
-  window.__apexScene.resourcesSnapshot = function () {
+  testApi.resourcesSnapshot = function () {
     if (!live.lastReading || !live.lastReading.resources) return null;
     try { return JSON.parse(JSON.stringify(live.lastReading.resources)); } catch (error) { return null; }
   };
-  window.__apexScene.live = function () {
+  testApi.live = function () {
     var state = { seq: live.seq, degraded: live.degraded, modules: {}, rows: {} };
     var ids = Object.keys(live.modules);
     for (var i = 0; i < ids.length; i += 1) {
@@ -2621,8 +2625,6 @@ export const SCENE_CLIENT = `'use strict';
     list.setAttribute('data-source', sourceWord || '');
     return true;
   }
-  window.__apexScene.renderModule = renderModule;
-  window.__apexScene.moduleState = function () { return Object.assign({}, moduleState); };
 
   // --- the command line -------------------------------------------------------------------------
   var form = document.getElementById('scene-command');
@@ -2653,8 +2655,7 @@ export const SCENE_CLIENT = `'use strict';
   function finishReply() {
     if (typing) { window.clearInterval(typing); typing = null; reply.textContent = pendingText; }
   }
-  window.__apexScene.typeReply = typeReply;
-  window.__apexScene.finishReply = finishReply;
+  testApi.finishReply = finishReply;
 
   // STAGE A-REV item 4: THE COMMAND BAR ACTUALLY DISPATCHES.
   //
@@ -2914,7 +2915,7 @@ export const SCENE_CLIENT = `'use strict';
         // Local autonomy stage is a real reading; show it when the fabric reports one.
         var stage = state.hud && state.hud.stepDown && state.hud.stepDown.auto
           ? state.hud.stepDown.auto.stage : 0;
-        window.__apexScene.setStage(stage);
+        setStage(stage);
 
         lastRead = { at: new Date().toISOString(), ok: true, failures: [] };
         return lastRead;
@@ -3104,18 +3105,18 @@ export const SCENE_CLIENT = `'use strict';
    *
    * They only ever stop and start the stream the page already had; neither can fabricate a reading.
    */
-  window.__apexScene.cutStream = function () {
+  testApi.cutStream = function () {
     if (!eventSource) return { closed: false, reason: 'no stream was opened' };
     try { eventSource.close(); } catch (error) { return { closed: false, reason: String(error) }; }
     eventSource = null;
     return { closed: true, cutAt: Date.now() };
   };
-  window.__apexScene.reopenStream = function () {
+  testApi.reopenStream = function () {
     var was = eventSource;
     connectStream();
     return { reopened: !!eventSource && eventSource !== was, connected: !!(eventSource && eventSource.readyState === 1) };
   };
-  window.__apexScene.stream = function () {
+  testApi.stream = function () {
     return {
       connected: !!(eventSource && eventSource.readyState === 1),
       readyState: eventSource ? eventSource.readyState : -1,
@@ -3125,11 +3126,8 @@ export const SCENE_CLIENT = `'use strict';
       staleAfterMs: STALE_AFTER_MS,
     };
   };
-  window.__apexScene.noteFrame = noteFrame;
-  window.__apexScene.refreshExecutive = refreshExecutive;
 
-  window.__apexScene.refresh = refresh;
-  window.__apexScene.lastRead = function () { return lastRead; };
+  testApi.refresh = refresh;
 
   // --- optional sound, OFF by default, with a mute control ---------------------------------------
   // Output only. There is no microphone path here: the page cannot listen, and the mute control is the
@@ -3159,7 +3157,6 @@ export const SCENE_CLIENT = `'use strict';
       if (soundOn) chime();
     });
   }
-  window.__apexScene.sound = function () { return { on: soundOn, context: audioCtx !== null }; };
 
   // --- A5: the phone tab bar -------------------------------------------------------------------
   //
@@ -3182,7 +3179,6 @@ export const SCENE_CLIENT = `'use strict';
       if (target.scrollIntoView) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
   });
-  window.__apexScene.tabs = function () { return tabs.length; };
 
   // --- A4: identities ---------------------------------------------------------------------------
   //
@@ -3278,7 +3274,7 @@ export const SCENE_CLIENT = `'use strict';
       statusMode: statusMode === '' ? null : statusMode,
     };
   }
-  window.__apexScene.applyIdentity = applyIdentity;
+  testApi.applyIdentity = applyIdentity;
 
   /**
    * Rebuild the Core's ring, tick and block bands for an identity.
@@ -3423,10 +3419,9 @@ export const SCENE_CLIENT = `'use strict';
       layers[speedIndex].setAttribute('data-direction', (baseSpeeds[speedIndex % baseSpeeds.length] || 1) < 0 ? 'anticlockwise' : 'clockwise');
     }
   }
-  window.__apexScene.applyStructure = applyStructure;
   // A-REV item 6: the identity ids, for the browser test that walks ALL of them. Published from the list
   // the selector is built from, so the test can never walk a stale set.
-  window.__apexScene.identityIds = function () {
+  testApi.identityIds = function () {
     return IDENTITIES.map(function (entry) { return entry.id; });
   };
 
@@ -3542,11 +3537,11 @@ export const SCENE_CLIENT = `'use strict';
       }
     }
     // Published for the walk, which asserts the endpoint against the box it was derived from.
-    window.__apexScene.beams = drawn;
+    testApi.beams = drawn;
     document.documentElement.setAttribute('data-beams', String(drawn.length));
     return drawn;
   }
-  window.__apexScene.positionBeams = positionBeams;
+  testApi.positionBeams = positionBeams;
 
   // Runtime identity is resolved from server-published signals only; there is no manual selector or local preference.
   function resolveIdentityRemote() {
@@ -3566,7 +3561,7 @@ export const SCENE_CLIENT = `'use strict';
       return null;
     });
   }
-  window.__apexScene.refreshIdentity = refreshIdentity;
+  testApi.refreshIdentity = refreshIdentity;
   function onIdentityVisible() {
     if (!document.hidden) refreshIdentity();
   }
@@ -3941,7 +3936,7 @@ export const SCENE_CLIENT = `'use strict';
         return { skipped: false, elapsed: bootElapsedMs };
       });
   }
-  window.__apexScene.boot = function () {
+  testApi.boot = function () {
     return {
       finished: bootFinished,
       held: bootHeld,
@@ -4000,6 +3995,6 @@ export const SCENE_CLIENT = `'use strict';
   // not dropped. applyReading merges, so the two orders produce the same page.
   connectStream();
 
-  window.__apexScene.ready = refresh();
+  testApi.ready = refresh();
 })();
 `;

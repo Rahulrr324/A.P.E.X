@@ -24,6 +24,7 @@ import { resolveBrowser, noBrowserDiagnostic } from '../../src/ui/browser-binary
 import { walkScene, judgeScene, VIEWPORTS, OVERLAP_POINT_FRACTIONS } from './scene-walk.mjs';
 import { writeMeasurements } from './measurements.mjs';
 import { SCENE_GATES } from '../../src/ui/layout-gates.js';
+import { startT44Ui } from './t44-fixtures.mjs';
 
 const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const reportPath = join(appRoot, 'reports', 'scene-walk.json');
@@ -55,7 +56,7 @@ test.beforeAll(async () => {
   mkdirSync(screenshotDir, { recursive: true });
   server = spawn(process.execPath, ['bin/apex-serve.js'], {
     cwd: appRoot,
-    env: { ...process.env, APEX_DATA_DIR: dataDir, APEX_UI_PORT: '0' },
+    env: { ...process.env, APEX_DATA_DIR: dataDir, APEX_UI_PORT: '0', APEX_TEST_HARNESS: '1', APEX_SCENE_TEST_MODE: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stderr = '';
@@ -934,6 +935,128 @@ test('T53-6: rendered beam starts stay on the Core ring and paths clear the Core
       contentType: 'application/json',
     });
     console.log(`T53_6_BEAM_ORIGIN_SUMMARY ${JSON.stringify(readings)}`);
+  } finally {
+    await close();
+  }
+});
+
+
+test('T53 review: scene test hooks are absent by default and exposed only by harness configuration', async () => {
+  const fixture = await startT44Ui({ withRepo: false, sceneTestMode: false });
+  const browser = await getBrowser();
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await context.newPage();
+  try {
+    await page.goto(`${fixture.base}/scene?token=${encodeURIComponent(fixture.token)}&scene-test=1`, { waitUntil: 'domcontentloaded' });
+    const ordinary = await page.evaluate(() => ({
+      marker: document.body.hasAttribute('data-apex-scene-test-mode'),
+      scene: Object.hasOwn(window, '__apexScene'),
+      fps: Object.hasOwn(window, '__apexFps'),
+    }));
+    expect(ordinary).toEqual({ marker: false, scene: false, fps: false });
+
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
+    const harness = await page.evaluate(() => ({
+      marker: document.body.getAttribute('data-apex-scene-test-mode'),
+      scene: Object.hasOwn(window, '__apexScene'),
+      required: ['positionBeams', 'live', 'applyReading', 'applyIdentity', 'refresh', 'boot']
+        .every((name) => typeof window.__apexScene?.[name] === 'function'),
+      beams: Array.isArray(window.__apexScene?.beams),
+    }));
+    expect(harness).toEqual({ marker: '1', scene: true, required: true, beams: true });
+  } finally {
+    await context.close();
+    await fixture.stop();
+  }
+});
+
+test('T53 review: every rendered beam clears ENGAGED and EXECUTING glyph boxes by at least 3px', async ({}, testInfo) => {
+  const { page, close } = await scenePage();
+  const viewports = [
+    { name: 'desktop', width: 1600, height: 900 },
+    { name: 'laptop', width: 1280, height: 720 },
+    { name: 'tablet', width: 768, height: 1024 },
+    { name: 'phone', width: 390, height: 844 },
+  ];
+  const readings = [];
+  try {
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__apexScene?.live?.().seq > 0
+      && Array.isArray(window.__apexScene.beams)
+      && document.querySelectorAll('.module:not([hidden]) .module-body > *').length > 0, null, { timeout: 30_000 });
+    for (const viewport of viewports) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.waitForFunction(() => {
+        const api = window.__apexScene;
+        const paths = document.querySelectorAll('#beam-band path.beam');
+        return api?.live?.().seq > 0 && api.beams?.length > 0 && paths.length === api.beams.length
+          && Array.from(paths).every((path) => path.getTotalLength() > 0);
+      }, null, { timeout: 30_000 });
+      const measured = await page.evaluate(({ name, width, height }) => {
+        const labels = ['ENGAGED', 'EXECUTING'].map((word) => {
+          const el = document.querySelector(`.core-state-label[data-state-label="${word}"]`);
+          if (!el) return { word, missing: true };
+          const box = el.getBBox();
+          const matrix = el.getScreenCTM();
+          const corners = [
+            new DOMPoint(box.x, box.y), new DOMPoint(box.x + box.width, box.y),
+            new DOMPoint(box.x + box.width, box.y + box.height), new DOMPoint(box.x, box.y + box.height),
+          ].map((point) => point.matrixTransform(matrix));
+          return {
+            word,
+            box: {
+              left: Math.min(...corners.map((point) => point.x)),
+              right: Math.max(...corners.map((point) => point.x)),
+              top: Math.min(...corners.map((point) => point.y)),
+              bottom: Math.max(...corners.map((point) => point.y)),
+            },
+          };
+        });
+        const paths = Array.from(document.querySelectorAll('#beam-band svg.beam-svg path.beam'));
+        const pairs = [];
+        for (const path of paths) {
+          const total = path.getTotalLength();
+          const samples = Math.max(64, Math.ceil(total * 8));
+          const step = total / samples;
+          const matrix = path.getScreenCTM();
+          for (const label of labels) {
+            if (!label.box) continue;
+            let min = Infinity;
+            for (let index = 0; index <= samples; index += 1) {
+              const local = path.getPointAtLength((total * index) / samples);
+              const point = new DOMPoint(local.x, local.y).matrixTransform(matrix);
+              const dx = Math.max(label.box.left - point.x, 0, point.x - label.box.right);
+              const dy = Math.max(label.box.top - point.y, 0, point.y - label.box.bottom);
+              min = Math.min(min, Math.hypot(dx, dy));
+            }
+            // Samples are <= 0.125 CSS px apart; subtract the half-step bound so clearance is conservative.
+            const strokeWidth = Number.parseFloat(getComputedStyle(path).strokeWidth) || 0;
+            pairs.push({ beam: path.getAttribute('data-beam'), label: label.word, strokeWidth,
+              clearance: Math.max(0, min - step / 2 - strokeWidth / 2) });
+          }
+        }
+        return {
+          viewport: { name, width, height },
+          runtimeSeq: window.__apexScene.live().seq,
+          beamCount: paths.length,
+          labels,
+          pairs,
+        };
+      }, viewport);
+      readings.push(measured);
+      expect(measured.runtimeSeq, `${viewport.name}: actual served telemetry must be observed`).toBeGreaterThan(0);
+      expect(measured.beamCount, `${viewport.name}: at least one rendered beam is required`).toBeGreaterThan(0);
+      expect(measured.labels.filter((entry) => !entry.missing).map((entry) => entry.word).sort()).toEqual(['ENGAGED', 'EXECUTING']);
+      expect(measured.pairs.length, `${viewport.name}: every beam must be paired with both glyph boxes`).toBe(measured.beamCount * 2);
+      for (const pair of measured.pairs) {
+        expect(pair.clearance, `${viewport.name} ${pair.beam} / ${pair.label} rendered clearance`).toBeGreaterThanOrEqual(3);
+      }
+    }
+    await testInfo.attach('t53-beam-label-clearance.json', {
+      body: JSON.stringify({ schema: 'apex.t53-beam-label-clearance/1', readings }, null, 2),
+      contentType: 'application/json',
+    });
+    console.log(`T53_BEAM_LABEL_CLEARANCE ${JSON.stringify(readings)}`);
   } finally {
     await close();
   }

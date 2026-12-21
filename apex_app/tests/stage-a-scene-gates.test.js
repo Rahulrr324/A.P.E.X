@@ -1918,12 +1918,21 @@ test('B4: the overflow scan weighs layout boxes, not SVG geometry or decoration'
 // STAGE B3: the five live-update gates, and the flake-hunt that has to exist before Stage C.
 // ---------------------------------------------------------------------------------------------
 
+test('T53 review: scene hooks are harness-only and production internals are lexical', () => {
+  assert.equal((SCENE_CLIENT.match(/window\.__apexScene/g) ?? []).length, 1);
+  assert.match(SCENE_CLIENT, /if \(testMode\) window\.__apexScene = testApi;/);
+  assert.match(SCENE_CLIENT, /if \(testMode\) window\.__apexFps = fps;/);
+  assert.doesNotMatch(SCENE_CLIENT, /window\.__apexScene\.(?:positionBeams|setStage)\s*\(/);
+});
+
 test('B3: the client exposes a real cut and a real reopen, not a simulation', () => {
   // The cut has to act on the product's OWN stream. A test that closes a socket it opened itself measures
   // a connection the product never used; the watchdog notices the absence of frames, and the absence has
   // to be of the real thing.
-  assert.match(SCENE_CLIENT, /window\.__apexScene\.cutStream = function \(\) \{/);
-  assert.match(SCENE_CLIENT, /window\.__apexScene\.reopenStream = function \(\) \{/);
+  assert.match(SCENE_CLIENT, /testApi\.cutStream = function \(\) \{/);
+  assert.match(SCENE_CLIENT, /testApi\.reopenStream = function \(\) \{/);
+  assert.match(SCENE_CLIENT, /if \(testMode\) window\.__apexScene = testApi;/);
+  assert.doesNotMatch(SCENE_CLIENT, /window\.__apexScene\.(?:cutStream|reopenStream)\s*\(/);
   assert.match(SCENE_CLIENT, /try \{ eventSource\.close\(\); \}/);
   assert.match(SCENE_CLIENT, /connectStream\(\);/);
   // And neither seam can fabricate a reading - they only stop and start a connection.
@@ -2066,7 +2075,8 @@ test('B3: the flicker test sends a structurally complete resources section', () 
   assert.doesNotMatch(spec, /resources: \{ cpu: \{ available: true/,
     'a B3 frame must not replace the resources section with a partial one');
   // The client publishes the snapshot the tests read.
-  assert.match(SCENE_CLIENT, /window\.__apexScene\.resourcesSnapshot = function \(\) \{/);
+  assert.match(SCENE_CLIENT, /testApi\.resourcesSnapshot = function \(\) \{/);
+  assert.match(SCENE_CLIENT, /if \(testMode\) window\.__apexScene = testApi;/);
 });
 
 test('B2: "drawn" means visible, and the gate distinguishes it from "present"', () => {

@@ -84,7 +84,7 @@ export function criticalIncidentFabric({ now = () => new Date() } = {}) {
   });
 }
 
-export async function startT44Ui({ token = T44_TOKEN, port = 0, withRepo = true, withIncident = false, gateway = null, localGateway = null } = {}) {
+export async function startT44Ui({ token = T44_TOKEN, port = 0, withRepo = true, withIncident = false, gateway = null, localGateway = null, sceneTestMode = false } = {}) {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'apex-t44-e2e-'));
   const dataDir = path.join(root, 'data');
   const workspace = path.join(root, 'workspace');
@@ -121,7 +121,7 @@ export async function startT44Ui({ token = T44_TOKEN, port = 0, withRepo = true,
     // default identity and make every other identity test meaningless.
     resources: withIncident ? criticalIncidentFabric() : null,
   });
-  const ui = createUiServer({ app, token, host: '127.0.0.1', port });
+  const ui = createUiServer({ app, token, host: '127.0.0.1', port, sceneTestMode });
   let started;
   try {
     started = await ui.start();
