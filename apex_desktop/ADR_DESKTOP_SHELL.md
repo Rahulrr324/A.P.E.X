@@ -468,6 +468,51 @@ cd apex_desktop && npm install
 node apex_desktop/smoke/smoke.mjs
 ```
 
+## Step 8 (2026-12-22): the Electron smoke in CI
+
+What it does:
+
+- **`.github/workflows/apex-app-tests.yml`**: one new job appended at the end of the
+  `jobs:` map — `desktop-smoke`, display name "Desktop shell smoke (Linux, xvfb)",
+  `if: ${{ !cancelled() }}`, `runs-on: ubuntu-latest`, `timeout-minutes: 15`, five steps
+  in order: `actions/checkout@v4`; `actions/setup-node@v4` with `node-version: 22`;
+  `npm ci` in `apex_desktop/` (**no** `--ignore-scripts`, so Electron's postinstall can
+  download its binary); `npm test` in `apex_desktop/` (the same 47 pure-Node tests, run
+  here too); and `xvfb-run -a node apex_desktop/smoke/smoke.mjs` from the repo root — no
+  env changes, no extra Electron flags, no `--no-sandbox`. Each step runs only if the
+  previous one succeeded (the default). No existing job, trigger, permission,
+  concurrency group, or matrix was changed.
+- Why: the environment Steps 1–7 were written in cannot download the Electron binary
+  (its postinstall `fetch` fails), so the shell had never actually run. A GitHub runner
+  can download it and provides xvfb, which is the one thing the smoke needs to open a
+  window. The job carries a comment stating it must not be weakened to pass.
+- **Unchanged**: `apex_desktop/smoke/smoke.mjs`, `main.js`, everything under
+  `apex_desktop/src/**`, `apex_desktop/package.json`, `package-lock.json`, and
+  `apex_app/**` — this step adds no JavaScript at all.
+
+Checks, exactly as run (Linux 6.1.158+ x86_64, Node v22.22.3):
+
+- `find apex_desktop -name '*.js' -o -name '*.mjs' | grep -v node_modules` → 20 files;
+  `node --check` on each → **all exit 0** (this step adds no JS).
+- `node --test apex_desktop/tests/` → **exit 0, 47/47 pass**.
+- `git diff --check` → **exit 0**.
+- `git diff --name-only 7a63971..HEAD` → exactly the two Step 8 paths (this file and the
+  workflow); `git diff --stat` reported in the hand-off.
+- `git status --short --branch` at the end → clean.
+- The workflow file parses as YAML (checked locally before commit).
+
+CI result: this ADR section ships inside the very commit whose CI run it would describe —
+the workflow and the ADR are staged together in the one Step 8 commit, and the run starts
+only when that commit is pushed — so the outcome of that run (pass, or the exact failing
+step and log tail) is recorded in the PR hand-off for the run itself rather than here.
+The job's own steps print the smoke's `[smoke]` lines and `SMOKE OK` on success.
+
+What stays UNVERIFIED regardless of the job's result: nothing on Windows or macOS; the
+live tray, hotkey, autostart, overlay, and single-instance lock behavior — the smoke only
+proves the shell starts, serves the page, and stays open ~5 seconds; it does not click the
+tray or press the hotkey, never opens the overlay, never toggles autostart, and never
+launches a second instance. A passing job proves only what the smoke prints.
+
 ## Revisit triggers
 
 1. The first main-process file lands: wire `requiredWebPreferences()`, `navigationDecision()` and
