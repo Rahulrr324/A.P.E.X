@@ -10,3 +10,4 @@ import './tray-policy.test.js';
 import './hotkey-policy.test.js';
 import './autostart-policy.test.js';
 import './overlay-policy.test.js';
+import './instance-policy.test.js';

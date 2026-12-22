@@ -5,10 +5,13 @@
 // Step 5: autostart as an owner checkbox in the tray menu (src/autostart-policy.js).
 // Step 6: the overlay — a second hardened view of the same loopback UI URL
 // (src/overlay-policy.js), opened only by the owner's tray checkbox, never at startup.
+// Step 7: single-instance lock — a second launch shows this window and exits
+// (src/instance-policy.js).
 //
 // This file deliberately does NOT: start a server, read dataDir, handle any token, add
-// shell chrome beyond the tray menu, or pass any flag beyond what the policies below
-// require. Every window — main or overlay — stays on the loopback UI URL.
+// shell chrome beyond the tray menu, keep a second shell instance running, or pass any
+// flag beyond what the policies below require. Every window — main or overlay — stays on
+// the loopback UI URL.
 
 import { app, BrowserWindow, Menu, Tray, globalShortcut, nativeImage } from 'electron';
 import { dirname, join } from 'node:path';
@@ -30,6 +33,11 @@ import {
   loginItemSettings,
 } from './src/autostart-policy.js';
 import { OVERLAY_ACTION, overlayWindowOptions } from './src/overlay-policy.js';
+import {
+  SECOND_INSTANCE_ACTION,
+  instanceLockDecision,
+  secondInstanceAction,
+} from './src/instance-policy.js';
 import {
   isLoopbackUrl,
   navigationDecision,
@@ -62,7 +70,21 @@ function uiUrlOrExit() {
   return resolution.url;
 }
 
-const uiUrl = uiUrlOrExit();
+// Step 7: the single-instance lock comes first — before the URL gate, before any window,
+// tray, hotkey, or autostart read. A duplicate launch (with any arguments) hands focus to
+// the first instance and quits here without running anything else in this process.
+const lock = instanceLockDecision(app.requestSingleInstanceLock());
+
+if (!lock.keepRunning) {
+  // Nothing else runs in this process: no URL check, no window, no tray, no hotkey, no
+  // autostart read, no console.error, no app.exit(1). app.quit() ends the duplicate with
+  // exit code 0 — Electron has already asked the first instance to show its window.
+  app.quit();
+}
+
+// The URL gate runs only for the instance that keeps the lock; a duplicate gets null, so
+// the whenReady block below is never reached in that process.
+const uiUrl = lock.keepRunning ? uiUrlOrExit() : null;
 
 // The one tray instance (Step 3), destroyed on quit below.
 let tray = null;
@@ -102,6 +124,16 @@ if (uiUrl !== null) {
       win.show();
       win.focus();
     };
+
+    // Step 7: a second launch reaches this instance as a 'second-instance' event. Show
+    // the main window only if it still exists (and is not destroyed); any other case
+    // does nothing. It must never create a window, touch the overlay, re-register the
+    // hotkey, or re-read autostart — and it must never throw.
+    app.on('second-instance', () => {
+      const hasMainWindow = !win.isDestroyed();
+      const decision = secondInstanceAction(hasMainWindow);
+      if (decision.action === SECOND_INSTANCE_ACTION) showWindow();
+    });
 
     // Step 5: autostart is a login-item setting only — OFF unless the OS reports it on,
     // and changed only by the owner's checkbox below. The shell starts no server, holds
@@ -225,18 +257,22 @@ if (uiUrl !== null) {
   });
 }
 
-// When the windows are gone the process ends: the main window's closed event destroys any
-// overlay, so window-all-closed still quits. No daemon — starting at login is the owner's
-// Step 5 toggle, off by default.
-app.on('window-all-closed', () => app.quit());
+// Step 7: only the instance that keeps the lock registers these — a duplicate launch
+// above called app.quit() and runs nothing else at all.
+if (lock.keepRunning) {
+  // When the windows are gone the process ends: the main window's closed event destroys
+  // any overlay, so window-all-closed still quits. No daemon — starting at login is the
+  // owner's Step 5 toggle, off by default.
+  app.on('window-all-closed', () => app.quit());
 
-// The tray lives exactly as long as the process: destroy it on the way out.
-app.on('quit', () => {
-  if (tray) {
-    tray.destroy();
-    tray = null;
-  }
-});
+  // The tray lives exactly as long as the process: destroy it on the way out.
+  app.on('quit', () => {
+    if (tray) {
+      tray.destroy();
+      tray = null;
+    }
+  });
 
-// The hotkey is released before the process goes; nothing outlives the app.
-app.on('will-quit', () => globalShortcut.unregisterAll());
+  // The hotkey is released before the process goes; nothing outlives the app.
+  app.on('will-quit', () => globalShortcut.unregisterAll());
+}

@@ -405,6 +405,69 @@ cd apex_desktop && npm install
 node apex_desktop/smoke/smoke.mjs
 ```
 
+## Step 7 (2026-12-22): the single-instance lock
+
+What it does:
+
+- **`src/instance-policy.js`** (pure, no Electron import): `SECOND_INSTANCE_ACTION =
+  'show-main-window'`, `instanceLockDecision(gotLock)` → a frozen
+  `{ keepRunning: gotLock === true }` — only a literal `true` keeps the process running
+  (`false`, `undefined`, `0`, `1`, `'true'`, `null` all become `keepRunning: false`) — and
+  `secondInstanceAction(hasMainWindow)` → a frozen `{ action: hasMainWindow === true ?
+  SECOND_INSTANCE_ACTION : 'ignore' }`. This file holds no token, no dataDir, starts no
+  server, and the shell runs no daemon.
+- **`main.js`**: the lock is taken **before** the URL gate —
+  `const lock = instanceLockDecision(app.requestSingleInstanceLock())`. When
+  `lock.keepRunning` is false (a second launch), `app.quit()` is the only thing that
+  runs: no URL check, no window, no tray, no hotkey, no autostart read, no
+  `console.error`, no `app.exit(1)` — the duplicate hands focus to the first instance and
+  exits 0. When it is true, the existing path is unchanged: URL gate, `whenReady`, main
+  window, tray, hotkey, autostart, overlay, and the three shutdown handlers (which are
+  now registered only in the instance that keeps the lock). Inside `whenReady`, after
+  `showWindow` exists, `app.on('second-instance', …)` computes
+  `hasMainWindow = !win.isDestroyed()`, calls `secondInstanceAction`, and calls the
+  existing `showWindow()` (restore if minimized, show, focus) **only** when the action is
+  `SECOND_INSTANCE_ACTION`; every other case does nothing. The handler never creates a
+  window, never touches the overlay, never re-registers the hotkey, and never re-reads
+  autostart, and it cannot throw when the window is already gone.
+
+What it does NOT do: no daemon, no server, no token, no dataDir, **no second window** (the
+duplicate process exits instead of opening one), **no IPC payload between instances**
+beyond Electron's own `second-instance` event — the handler does not read argv — and
+**nothing in `apex_app`** (the daemon keeps its own pid/lock; `apex_app/**` is untouched).
+No change to the tray items, hotkey policy, overlay, autostart logic, window size rules,
+security-policy use, URL gate, preload, `package.json`, or `smoke.mjs`.
+
+Checks, exactly as run (Linux 6.1.158+ x86_64, Node v22.22.3):
+
+- `find apex_desktop -name '*.js' -o -name '*.mjs' | grep -v node_modules` → 20 files
+  (18 from Step 6 plus the two new Step 7 files); `node --check` on each → **all exit 0**.
+- `node --test apex_desktop/tests/` → **exit 0, 47/47 pass** (42 from Steps 0–6, 5 new).
+- `git diff --check` → **exit 0**.
+- `git diff --name-only f313bc0..HEAD` → exactly the five Step 7 paths (ADR, main.js, the
+  new policy module, its test, tests/index.js); `git diff --stat` reported in the hand-off.
+- `git status --short --branch` at the end → clean.
+- `./node_modules/.bin/electron --version` → **exit 1**: `Downloading Electron binary...`
+  / `TypeError: fetch failed` (the binary remains unobtainable here).
+
+What stays UNVERIFIED: **the single-instance lock and the second-instance path were never
+exercised** — no Electron process ever ran here, so `requestSingleInstanceLock()` never
+acquired or refused a lock, the `second-instance` handler never fired, and no duplicate
+launch ever exited; **no Electron process ran at all** (the binary still cannot be
+downloaded in this environment); **nothing on Windows or macOS was run** — lock behavior
+on those platforms is unverified. Also still UNVERIFIED from earlier steps: the overlay
+window was never shown, the tray was never displayed, the global hotkey was never
+registered or pressed, the autostart toggle was never set or tested after login, no live
+window has ever been displayed, and the `will-navigate` / `setWindowOpenHandler` guards
+have never executed against a live renderer. No lock run is claimed.
+
+Owner local run steps stay as in Step 2:
+
+```
+cd apex_desktop && npm install
+node apex_desktop/smoke/smoke.mjs
+```
+
 ## Revisit triggers
 
 1. The first main-process file lands: wire `requiredWebPreferences()`, `navigationDecision()` and
