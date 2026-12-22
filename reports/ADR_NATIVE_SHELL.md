@@ -1,5 +1,7 @@
 # ADR: the native shell after T-46 (2026-11-19)
 
+> Superseded for the desktop-shell direction by Part 9.2 of the master document (Dec 2026). This original record is kept unchanged.
+
 - **Status:** **accepted** — this record re-evaluates the T-30 decision (`apex_app/reports/T30_P5_DESKTOP_SHELL_ADR.md`,
   option A, implemented) against what T-46 actually measured. It **confirms** option A and **narrows**
   its scope in three places where T-46's own gates now bind the shell's behaviour. It changes no code by

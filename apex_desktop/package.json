@@ -1,0 +1,19 @@
+{
+  "name": "apex_desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "description": "APEX desktop shell (Electron) — a separate package from apex_app. See ADR_DESKTOP_SHELL.md.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/"
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}
