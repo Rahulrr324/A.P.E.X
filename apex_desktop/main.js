@@ -3,10 +3,12 @@
 // Step 3: add the tray — icon, tooltip, and exactly two menu items (src/tray-policy.js).
 // Step 4: register one global hotkey that shows that same window (src/hotkey-policy.js).
 // Step 5: autostart as an owner checkbox in the tray menu (src/autostart-policy.js).
+// Step 6: the overlay — a second hardened view of the same loopback UI URL
+// (src/overlay-policy.js), opened only by the owner's tray checkbox, never at startup.
 //
-// This file deliberately does NOT: start a server, read dataDir, handle any token, show an
-// overlay, add shell chrome beyond the tray menu, or pass any flag beyond what the
-// policies below require.
+// This file deliberately does NOT: start a server, read dataDir, handle any token, add
+// shell chrome beyond the tray menu, or pass any flag beyond what the policies below
+// require. Every window — main or overlay — stays on the loopback UI URL.
 
 import { app, BrowserWindow, Menu, Tray, globalShortcut, nativeImage } from 'electron';
 import { dirname, join } from 'node:path';
@@ -27,6 +29,7 @@ import {
   autostartSupported,
   loginItemSettings,
 } from './src/autostart-policy.js';
+import { OVERLAY_ACTION, overlayWindowOptions } from './src/overlay-policy.js';
 import {
   isLoopbackUrl,
   navigationDecision,
@@ -63,6 +66,11 @@ const uiUrl = uiUrlOrExit();
 
 // The one tray instance (Step 3), destroyed on quit below.
 let tray = null;
+// The owner's overlay window (Step 6): created on demand from the tray checkbox, never at
+// startup, destroyed with the main window. `overlayCheckbox` is the live MenuItem whose
+// checked state must return to OFF if the overlay fails to load.
+let overlayWin = null;
+let overlayCheckbox = null;
 
 if (uiUrl !== null) {
   app.whenReady().then(() => {
@@ -86,9 +94,9 @@ if (uiUrl !== null) {
       if (navigationDecision(url).action === 'deny') event.preventDefault();
     });
 
-    // Step 3: the tray — icon and tooltip from the pure policy, a context menu with
-    // exactly two items, and a plain click that does what "Open APEX" does. It shows the
-    // window that already exists; it starts nothing and holds nothing.
+    // Step 3: the tray — icon and tooltip from the pure policy, a context menu built
+    // from the frozen four-item template, and a plain click that does what "Open APEX"
+    // does. It shows the window that already exists; it starts nothing and holds nothing.
     const showWindow = () => {
       if (win.isMinimized()) win.restore();
       win.show();
@@ -100,10 +108,71 @@ if (uiUrl !== null) {
     // no token, reads no dataDir.
     const autostartOn = app.getLoginItemSettings().openAtLogin === true;
 
+    // Step 6: the overlay is a second view of the same loopback URL — same hardened
+    // webPreferences, same two window guards, no HTML of its own. It is never created at
+    // startup, and a failed load never exits the app: one stderr line, the overlay goes
+    // away, the checkbox goes back to OFF.
+    const toggleOverlay = (show) => {
+      if (!show) {
+        if (overlayWin) {
+          overlayWin.destroy();
+          overlayWin = null;
+        }
+        return;
+      }
+      if (overlayWin) {
+        overlayWin.show();
+        return;
+      }
+      overlayWin = new BrowserWindow({
+        ...overlayWindowOptions(),
+        webPreferences: {
+          ...requiredWebPreferences(),
+          preload: PRELOAD_PATH,
+        },
+      });
+      // The same two guards as the main window: every new window is denied, and
+      // navigation is allowed only where the policy allows it.
+      overlayWin.webContents.setWindowOpenHandler(() => windowOpenDecision());
+      overlayWin.webContents.on('will-navigate', (event, url) => {
+        if (navigationDecision(url).action === 'deny') event.preventDefault();
+      });
+      // If the overlay goes away some other way (e.g. Alt+F4), the next toggle must see
+      // null rather than a destroyed window.
+      overlayWin.on('closed', () => {
+        overlayWin = null;
+      });
+      const overlay = overlayWin;
+      overlay
+        .loadURL(uiUrl)
+        .then(() => {
+          // Show only if this is still the live overlay — the owner may have unchecked
+          // the box while the load was in flight.
+          if (overlayWin === overlay) overlay.show();
+        })
+        .catch((error) => {
+          if (overlayWin !== overlay) return; // already closed: nothing left to reset
+          console.error(`apex_desktop: overlay failed to load ${uiUrl}: ${error?.message ?? error}`);
+          overlayWin = null;
+          overlay.destroy();
+          if (overlayCheckbox) overlayCheckbox.checked = false;
+        });
+    };
+
+    // Once the main window is gone the shell is ending: take the overlay with it, so
+    // window-all-closed still quits the app.
+    win.on('closed', () => {
+      if (overlayWin) {
+        overlayWin.destroy();
+        overlayWin = null;
+      }
+    });
+
     tray = new Tray(nativeImage.createFromDataURL(TRAY_ICON_DATA_URL));
     tray.setToolTip(TRAY_TOOLTIP);
     // The menu comes from the pure template, with the autostart checkbox set to what the
-    // OS reports right now (the template's placeholder is OFF).
+    // OS reports right now (both template placeholders are OFF — the overlay checkbox
+    // stays the owner's choice).
     const menuItems = trayMenuTemplate().map((item) =>
       item.action === AUTOSTART_ACTION ? autostartMenuItem(autostartOn) : item,
     );
@@ -125,6 +194,10 @@ if (uiUrl !== null) {
               }
               // The new state comes from the MenuItem's own checkbox, not from a guess.
               app.setLoginItemSettings(loginItemSettings(menuItem.checked));
+            } else if (item.action === OVERLAY_ACTION) {
+              // The checkbox carries the intent; the overlay opens no other way.
+              overlayCheckbox = menuItem;
+              toggleOverlay(menuItem.checked);
             }
           },
         })),
@@ -152,8 +225,9 @@ if (uiUrl !== null) {
   });
 }
 
-// Single-window shell: when the window closes, the process ends. No daemon — starting at
-// login is the owner's Step 5 toggle, off by default.
+// When the windows are gone the process ends: the main window's closed event destroys any
+// overlay, so window-all-closed still quits. No daemon — starting at login is the owner's
+// Step 5 toggle, off by default.
 app.on('window-all-closed', () => app.quit());
 
 // The tray lives exactly as long as the process: destroy it on the way out.

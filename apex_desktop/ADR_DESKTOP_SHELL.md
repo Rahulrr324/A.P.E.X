@@ -338,6 +338,73 @@ cd apex_desktop && npm install
 node apex_desktop/smoke/smoke.mjs
 ```
 
+## Step 6 (2026-12-21): the overlay window
+
+What it does:
+
+- **`src/overlay-policy.js`** (pure, no Electron import): `OVERLAY_LABEL = 'Show overlay'`,
+  `OVERLAY_ACTION = 'toggle-overlay'`, `OVERLAY_SIZE = Object.freeze({ width: 420,
+  height: 160 })`, `overlayWindowOptions()` → a frozen object with **exactly** these eight
+  keys and values — `{ width: 420, height: 160, frame: false, alwaysOnTop: true,
+  resizable: false, skipTaskbar: true, show: false, hasShadow: false }` — and
+  `overlayMenuItem(shown)` → a frozen checkbox item checked only for a literal `true`
+  (default OFF). The overlay is a second view of the same loopback UI URL: the shell adds
+  no HTML, no renderer code, no token, no dataDir, no server start.
+- **`src/tray-policy.js`**: `trayMenuTemplate()` now returns **four** frozen items in
+  order — `Open APEX` → `show`, `Quit APEX` → `quit`, `autostartMenuItem(false)`,
+  `overlayMenuItem(false)`. **This replaces Step 5's three-item rule** (which had already
+  replaced Step 3's two-item rule); both checkboxes are OFF in the template, the
+  immutability guarantee still holds for all four, and `tests/tray-policy.test.js` asserts
+  the four-item shape with both checkboxes OFF.
+- **`main.js`**: `toggleOverlay(show)` lives in the `whenReady` scope next to `showWindow`
+  and `autostartOn`. Hide → `overlayWin.destroy()` and null (or nothing if there is no
+  overlay); show → `overlayWin.show()` if it exists, else a new `BrowserWindow` from
+  `overlayWindowOptions()` plus `requiredWebPreferences()` and the preload path. The
+  overlay carries the **same two guards as the main window** — `setWindowOpenHandler(() =>
+  windowOpenDecision())` and `will-navigate` denied unless `navigationDecision(url)` allows
+  it — then `loadURL(uiUrl)`, shown only after the load resolves. A load failure logs
+  **one** `console.error` line, destroys the overlay, nulls it, and puts the tray checkbox
+  back to OFF; it never calls `app.exit`. The tray's `OVERLAY_ACTION` branch calls
+  `toggleOverlay(menuItem.checked)`. On the main window's `closed` event any overlay is
+  destroyed and nulled, so `window-all-closed` still quits the app. Hotkey, window size
+  rules, autostart logic, and tray click are unchanged; closing the main window still quits.
+
+What it does NOT do: **no overlay at startup** (the template checkbox starts OFF and only
+the owner can check it), **no second URL** (same loopback UI URL, same validation), **no
+HTML file or renderer code of its own**, no click-through, no cursor capture, no screen
+capture, no keyboard forwarding, no position/size override beyond the fixed 420×160, no
+server start by the shell, no token, no dataDir read, no new dependency, no change to
+`apex_app/**`, `package.json`, `smoke.mjs`, the hotkey, or the window size rules.
+
+Checks, exactly as run (Linux 6.1.158+ x86_64, Node v22.22.3):
+
+- `find apex_desktop -name '*.js' -o -name '*.mjs' | grep -v node_modules` → 18 files
+  (16 from Step 5 plus the two new Step 6 files; the brief expected 17 — the real count
+  is reported honestly here); `node --check` on each → **all exit 0**.
+- `node --test apex_desktop/tests/` → **exit 0, 42/42 pass** (37 from Steps 0–5, 5 new).
+- `git diff --check` → **exit 0**.
+- `git diff --stat` / `git diff --name-only 3cbaaab..HEAD` → only the seven staged paths.
+- `git status --short --branch` at the end → clean.
+- `./node_modules/.bin/electron --version` → **exit 1**: `Downloading Electron binary...` /
+  `TypeError: fetch failed` (the binary remains unobtainable here).
+
+What stays UNVERIFIED: **the overlay window was never shown** — no Electron process ever
+ran here, so `overlayWindowOptions()` was never applied to a real window, the checkbox was
+never clicked, and `loadURL` for the overlay never executed; **the Electron binary still
+cannot be downloaded in this environment**; **nothing on Windows or macOS was run** (no
+frameless/alwaysOnTop behavior, no tray, no hotkey, no autostart on either platform). Also
+still UNVERIFIED from earlier steps: the tray was never displayed, the global hotkey was
+never registered or pressed, the autostart toggle was never set or tested after login, no
+live window has ever been displayed, and the `will-navigate` / `setWindowOpenHandler`
+guards have never executed against a live renderer. No overlay run is claimed.
+
+Owner local run steps stay as in Step 2:
+
+```
+cd apex_desktop && npm install
+node apex_desktop/smoke/smoke.mjs
+```
+
 ## Revisit triggers
 
 1. The first main-process file lands: wire `requiredWebPreferences()`, `navigationDecision()` and
