@@ -149,6 +149,49 @@ Still **UNVERIFIED** after Step 1 — nothing below is claimed:
   never executed in a running window; the policies remain verified as pure functions only.
 - **Windows and macOS** — no run of any kind on either platform; all tests ran on Linux only.
 
+## Step 2 (2026-12-21): smoke script committed; the run is blocked in this environment
+
+`smoke/smoke.mjs` exists and is runnable from the repo root (`node apex_desktop/smoke/smoke.mjs`).
+It starts the repo's own server (`node apex_app/bin/apex-serve.js`, cwd `apex_app`) in an
+isolated temp data dir (`APEX_DATA_ISOLATED=1`, `APEX_UI_PORT=0`, `APEX_UI_HOST=127.0.0.1`,
+`APEX_EXPERIENCE_CAPTURE=off`), reads the printed `Open: http://127.0.0.1:<port>/…` line and
+refuses anything not on `127.0.0.1`, launches `apex_desktop/node_modules/.bin/electron .`
+(cwd `apex_desktop`) with `APEX_UI_URL`, fetches the page once from the same machine (the
+server's token → `apex_ui` cookie exchange, then 200 text/html on the cookie), holds the
+window open for 5 s, SIGTERMs Electron, then SIGTERMs the server. It prints each step and
+prints `SMOKE OK` only when every step passed; any failure exits 1 with the captured child
+output. It is bounded by an overall watchdog and cleans up its temp data dir.
+
+What actually ran here (2026-12-21; Linux 6.1.158+ x86_64, Node v22.22.3):
+
+- `node --test apex_desktop/tests/` → **exit 0, 23/23 pass**.
+- `npm install` (cwd `apex_desktop/`) → **exit 0**, JavaScript packages only.
+- `./node_modules/.bin/electron --version` → **exit 1**: `Downloading Electron binary...`
+  then `TypeError: fetch failed` — this environment cannot reach the GitHub release hosts
+  the Electron binary is downloaded from.
+- `node apex_desktop/smoke/smoke.mjs` → **exit 1, blocked at the Electron step.** The server
+  steps all passed (temp dir created; `Open: http://127.0.0.1:39799/?token=…` read;
+  `127.0.0.1`, not `localhost`, confirmed; launcher spawned), then Electron exited code 1
+  during startup with the same binary-download failure above. The page fetch was never
+  reached. `$DISPLAY` is empty and neither `xvfb-run` nor `Xvfb` exists — no display either.
+- Server side, checked separately with the same command and env:
+  `node apex_app/bin/apex-serve.js` printed `Open: http://127.0.0.1:36875/?token=…`, a
+  same-machine fetch of that URL returned **200 text/html, 83 357 bytes** after the cookie
+  exchange, and `SIGTERM` stopped it with **exit 0** (`APEX interface stopped (SIGTERM)`).
+
+What stays UNVERIFIED: the script is committed and waiting for the owner's local run. **The
+Electron runtime is UNVERIFIED** — no Electron binary was ever obtained here, no window was
+ever created or displayed, and `will-navigate` / `setWindowOpenHandler` were never executed
+in a live window. Tray, global hotkey, overlay, autostart, and Windows/macOS remain
+UNVERIFIED, exactly as in Step 1. Nothing above claims a successful smoke.
+
+Owner run, from the repo root:
+
+```
+cd apex_desktop && npm install
+node apex_desktop/smoke/smoke.mjs
+```
+
 ## Revisit triggers
 
 1. The first main-process file lands: wire `requiredWebPreferences()`, `navigationDecision()` and
