@@ -1825,6 +1825,13 @@ jobs:
       - name: Install Electron (apex_desktop devDependency)
         working-directory: apex_desktop
         run: npm ci
+      - name: Install Electron binary and configure the SUID sandbox helper
+        working-directory: apex_desktop
+        run: |
+          node node_modules/electron/install.js
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+          stat -c '%U:%G %a %n' node_modules/electron/dist/chrome-sandbox
       - name: Desktop unit tests
         working-directory: apex_desktop
         run: npm test

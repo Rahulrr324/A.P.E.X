@@ -560,6 +560,59 @@ or macOS; the live tray, hotkey, autostart, overlay, and single-instance lock be
 even a passing smoke only proves the shell starts, serves the page, and stays open ~5
 seconds. No run, log line, or exit code is claimed that did not happen.
 
+## Step 10 (2026-12-22): configure the Electron SUID sandbox helper in CI
+
+What changed: one new step in the `desktop-smoke` job only, directly after "Install
+Electron (apex_desktop devDependency)" and before "Desktop unit tests" — "Install
+Electron binary and configure the SUID sandbox helper", `working-directory: apex_desktop`:
+
+```
+node node_modules/electron/install.js
+sudo chown root:root node_modules/electron/dist/chrome-sandbox
+sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+stat -c '%U:%G %a %n' node_modules/electron/dist/chrome-sandbox
+```
+
+Why: the Step 9 run (51096183186) made the cause public in its `smoke-output`
+annotation — Electron aborted at launch with
+`FATAL:sandbox/linux/suid/client/setuid_sandbox_host.cc:172 The SUID sandbox helper
+binary was found, but is not configured correctly … owned by root and has mode 4755`.
+The checked-out `chrome-sandbox` is owned by the runner user, so Electron refuses to
+run. Also, **electron@45.8.2 has no postinstall script** (its `scripts` map is empty,
+verified in `node_modules/electron/package.json`), so `npm ci` does not download the
+binary — it is fetched lazily at first launch (the "Downloading Electron binary..."
+line in the same annotation). The new step therefore downloads the binary
+deliberately first (`node node_modules/electron/install.js`), then gives the helper the
+owner and mode Electron requires (`sudo chown root:root`, `sudo chmod 4755`), and prints
+`stat -c '%U:%G %a %n' …` so the configured owner and mode are visible in the step log.
+
+The sandbox stays enabled: no `--no-sandbox`, no Electron flags, no env changes, no
+disabled security. `apex_desktop/smoke/smoke.mjs`, `main.js`, `apex_desktop/src/**`,
+`package.json`, `package-lock.json`, `apex_app/**`, and all tests are unchanged; the
+smoke step (`bash -o pipefail -c '… | tee smoke-output.txt'`), the "Show smoke output
+on failure" annotation step, job name, `if:`, `runs-on`, `timeout-minutes`, and every
+other job, trigger, matrix, permission, and concurrency group are untouched. Run
+**51096183186 is not rerun** in this step.
+
+Checks, exactly as run (Linux 6.1.158+ x86_64, Node v22.22.3):
+
+- `npx --yes js-yaml .github/workflows/apex-app-tests.yml` → **exit 0**; desktop-smoke
+  step order printed and the new step verified verbatim.
+- `node --check` on the 20 files under `apex_desktop` (excluding `node_modules`) →
+  **all exit 0** (no JS changes).
+- `node --test apex_desktop/tests/` → **exit 0, 47/47 pass**.
+- `git diff --check` → **exit 0**.
+- `git diff --name-only 871f47a..HEAD` → exactly the two Step 10 paths;
+  `git diff --stat` reported in the hand-off.
+- `git status --short --branch` at the end → clean.
+
+The result of the CI run for this commit is recorded in the hand-off (this section
+ships inside the commit whose run it would describe, so it cannot contain that run's
+outcome). What stays UNVERIFIED regardless: nothing on Windows or macOS; the live tray,
+hotkey, autostart, overlay, and single-instance lock behavior — even a passing smoke
+only proves the shell starts, serves the page, and stays open ~5 seconds, and this step
+claims no such pass in advance.
+
 ## Revisit triggers
 
 1. The first main-process file lands: wire `requiredWebPreferences()`, `navigationDecision()` and
