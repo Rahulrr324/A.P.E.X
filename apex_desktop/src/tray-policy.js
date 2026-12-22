@@ -2,10 +2,14 @@
 // can run this module without the runtime; main.js is the only code that turns these values
 // into a real Tray.
 //
-// Step 3 (ADR_DESKTOP_SHELL.md): the tray is the shell's first surface and its smallest
-// one — an icon, a tooltip, and exactly two menu items. It grants nothing: no token, no
-// dataDir, no server start, no hotkey, no overlay, no autostart. "Open APEX" shows the
-// window that already exists; "Quit APEX" ends the process.
+// Step 3 (ADR_DESKTOP_SHELL.md) defined the tray as an icon, a tooltip, and exactly two
+// menu items. Step 5 supersedes that count: the template now carries three — "Open APEX"
+// and "Quit APEX" as before, plus the owner's autostart checkbox from autostart-policy.js,
+// OFF unless it reads true. It still grants nothing: no token, no dataDir, no server
+// start, no hotkey, no overlay. "Open APEX" shows the window that already exists;
+// "Quit APEX" ends the process.
+
+import { autostartMenuItem } from './autostart-policy.js';
 
 // The tooltip shown on the tray icon.
 export const TRAY_TOOLTIP = 'APEX';
@@ -16,13 +20,15 @@ export const TRAY_TOOLTIP = 'APEX';
 export const TRAY_ICON_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAVklEQVR42mNggAJ5/fj/pGAGdEC2AaRqxDAImfP6w38wptgAUgzB8AKphmANA1IMwRmIxBqCNxaIMYRgNBIyhKh0gM8QohMSLkNISokUG0DVPEG13AgA1h3OPBJVX3IAAAAASUVORK5CYII=';
 
-// The context menu, in order, with exactly two items. `action` is what main.js dispatches:
-// 'show' brings back the existing window, 'quit' ends the app. The template is frozen so a
-// caller cannot grow a third item at runtime.
+// The context menu, in order. `action` is what main.js dispatches: 'show' brings back the
+// existing window, 'quit' ends the app, and the autostart checkbox comes from
+// autostart-policy (default OFF — Step 5). The template is frozen so a caller cannot grow
+// another item at runtime.
 export function trayMenuTemplate() {
   return Object.freeze([
     Object.freeze({ label: 'Open APEX', action: 'show' }),
     Object.freeze({ label: 'Quit APEX', action: 'quit' }),
+    autostartMenuItem(false),
   ]);
 }
 

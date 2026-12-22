@@ -280,6 +280,64 @@ cd apex_desktop && npm install
 node apex_desktop/smoke/smoke.mjs
 ```
 
+## Step 5 (2026-12-21): autostart — owner toggle in the tray
+
+What it does:
+
+- **`src/autostart-policy.js`** (pure, no Electron import): `AUTOSTART_LABEL = 'Start APEX
+  at login'`, `AUTOSTART_ACTION = 'toggle-autostart'`, `autostartMenuItem(checked)` → a
+  frozen checkbox item where only an explicit `true` checks the box (default OFF),
+  `loginItemSettings(enabled)` → a frozen `{ openAtLogin: enabled === true }` with exactly
+  that one key, and `autostartSupported(platform)` → true only for `win32` and `darwin`.
+  Autostart is a login-item setting only: the shell starts no server, holds no token,
+  reads no dataDir.
+- **`src/tray-policy.js`**: `trayMenuTemplate()` now returns **three** frozen items in
+  order — `Open APEX` → `show`, `Quit APEX` → `quit`, and `autostartMenuItem(false)`.
+  **This supersedes Step 3's "exactly two items" rule**; the two original items and their
+  order are unchanged, the immutability guarantee still holds for all three, and
+  `tests/tray-policy.test.js` now asserts the three-item shape with the checkbox OFF.
+- **`main.js`** (same `whenReady` scope as the tray): reads
+  `const autostartOn = app.getLoginItemSettings().openAtLogin === true;` once at startup,
+  builds the menu from `trayMenuTemplate()` with `autostartMenuItem(autostartOn)`, and on
+  the checkbox click reads the new state from the MenuItem (`menuItem.checked`) and calls
+  `app.setLoginItemSettings(loginItemSettings(menuItem.checked))`. If
+  `!autostartSupported(process.platform)` it logs **one** `console.error` line, puts the
+  checkbox back (the setting did not change), and does not call `setLoginItemSettings` —
+  no throw, no retry. Window rules, hotkey, and tray click are unchanged: closing the
+  window still quits the app.
+
+What it does NOT do: **no autostart by default** (the box starts unchecked; only the owner
+can check it), **no server start by the shell** (the login item launches the app, which
+then loads the loopback URL it is given — the shell itself still starts nothing), **no
+Linux support** (`autostartSupported('linux')` is false; the toggle is refused with one
+stderr line), no token, no dataDir read, no overlay, no new dependency, no hotkey change,
+no window-rule change.
+
+Checks, exactly as run (Linux 6.1.158+ x86_64, Node v22.22.3):
+
+- `find apex_desktop -name '*.js' -o -name '*.mjs' | grep -v node_modules` → 16 files;
+  `node --check` on each → **all exit 0**.
+- `node --test apex_desktop/tests/` → **exit 0, 37/37 pass** (32 from Steps 0–4, 5 new).
+- `git diff --check` → **exit 0**.
+- `git status --short --branch` at the end → clean.
+- `./node_modules/.bin/electron --version` → **exit 1**: `Downloading Electron binary...` /
+  `TypeError: fetch failed` (the binary remains unobtainable here); `$DISPLAY` empty,
+  `xvfb-run` NOT FOUND, `Xvfb` NOT FOUND.
+
+What stays UNVERIFIED: **autostart was never toggled and never tested after login** — no
+Electron process ever ran here, so `getLoginItemSettings()` and `setLoginItemSettings()`
+were never executed, the checkbox was never clicked, and no login on any platform ever
+started the app; **the Electron runtime remains UNVERIFIED**; **autostart on Windows and
+macOS is UNVERIFIED** (no run on either platform; Linux is refused by design and that
+refusal path was never exercised either). No autostart run is claimed.
+
+Owner local run steps stay as in Step 2:
+
+```
+cd apex_desktop && npm install
+node apex_desktop/smoke/smoke.mjs
+```
+
 ## Revisit triggers
 
 1. The first main-process file lands: wire `requiredWebPreferences()`, `navigationDecision()` and

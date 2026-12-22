@@ -2,10 +2,11 @@
 // Step 1 (ADR_DESKTOP_SHELL.md): open one hardened window on the loopback UI URL.
 // Step 3: add the tray — icon, tooltip, and exactly two menu items (src/tray-policy.js).
 // Step 4: register one global hotkey that shows that same window (src/hotkey-policy.js).
+// Step 5: autostart as an owner checkbox in the tray menu (src/autostart-policy.js).
 //
 // This file deliberately does NOT: start a server, read dataDir, handle any token, show an
-// overlay, register for autostart, add shell chrome beyond the tray's two-item menu, or
-// pass any flag beyond what the policies below require.
+// overlay, add shell chrome beyond the tray menu, or pass any flag beyond what the
+// policies below require.
 
 import { app, BrowserWindow, Menu, Tray, globalShortcut, nativeImage } from 'electron';
 import { dirname, join } from 'node:path';
@@ -20,6 +21,12 @@ import {
   trayMenuTemplate,
 } from './src/tray-policy.js';
 import { HOTKEY_ACCELERATOR, hotkeyAction } from './src/hotkey-policy.js';
+import {
+  AUTOSTART_ACTION,
+  autostartMenuItem,
+  autostartSupported,
+  loginItemSettings,
+} from './src/autostart-policy.js';
 import {
   isLoopbackUrl,
   navigationDecision,
@@ -88,15 +95,37 @@ if (uiUrl !== null) {
       win.focus();
     };
 
+    // Step 5: autostart is a login-item setting only — OFF unless the OS reports it on,
+    // and changed only by the owner's checkbox below. The shell starts no server, holds
+    // no token, reads no dataDir.
+    const autostartOn = app.getLoginItemSettings().openAtLogin === true;
+
     tray = new Tray(nativeImage.createFromDataURL(TRAY_ICON_DATA_URL));
     tray.setToolTip(TRAY_TOOLTIP);
+    // The menu comes from the pure template, with the autostart checkbox set to what the
+    // OS reports right now (the template's placeholder is OFF).
+    const menuItems = trayMenuTemplate().map((item) =>
+      item.action === AUTOSTART_ACTION ? autostartMenuItem(autostartOn) : item,
+    );
     tray.setContextMenu(
       Menu.buildFromTemplate(
-        trayMenuTemplate().map((item) => ({
+        menuItems.map((item) => ({
           label: item.label,
-          click: () => {
+          ...(item.type === 'checkbox' ? { type: 'checkbox', checked: item.checked } : {}),
+          click: (menuItem) => {
             if (item.action === 'show') showWindow();
             else if (item.action === 'quit') app.quit();
+            else if (item.action === AUTOSTART_ACTION) {
+              if (!autostartSupported(process.platform)) {
+                // One line, no set, no throw, no retry: the setting did not change, so
+                // put the checkbox back where the setting still is.
+                console.error(`apex_desktop: autostart is not supported on ${process.platform}; the setting was not changed`);
+                menuItem.checked = autostartOn;
+                return;
+              }
+              // The new state comes from the MenuItem's own checkbox, not from a guess.
+              app.setLoginItemSettings(loginItemSettings(menuItem.checked));
+            }
           },
         })),
       ),
@@ -123,7 +152,8 @@ if (uiUrl !== null) {
   });
 }
 
-// Single-window shell: when the window closes, the process ends. No daemon, no autostart.
+// Single-window shell: when the window closes, the process ends. No daemon — starting at
+// login is the owner's Step 5 toggle, off by default.
 app.on('window-all-closed', () => app.quit());
 
 // The tray lives exactly as long as the process: destroy it on the way out.

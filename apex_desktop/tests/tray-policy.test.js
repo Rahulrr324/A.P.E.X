@@ -8,19 +8,23 @@ import {
   trayClickAction,
 } from '../src/tray-policy.js';
 
-test('the menu has exactly two items, in order, with the required labels and actions', () => {
+test('the menu has exactly three items, in order, with the required labels and actions', () => {
   const menu = trayMenuTemplate();
-  assert.equal(menu.length, 2, `exactly two items, got ${menu.length}`);
+  assert.equal(menu.length, 3, `exactly three items, got ${menu.length}`);
   assert.deepEqual(
     menu.map((item) => ({ label: item.label, action: item.action })),
     [
       { label: 'Open APEX', action: 'show' },
       { label: 'Quit APEX', action: 'quit' },
+      { label: 'Start APEX at login', action: 'toggle-autostart' },
     ],
   );
+  // Step 5: the third item is the autostart checkbox, OFF in the template by default.
+  assert.equal(menu[2].type, 'checkbox');
+  assert.equal(menu[2].checked, false, 'autostart starts unchecked');
 });
 
-test('the menu is immutable: no third item can be added at runtime', () => {
+test('the menu is immutable: no further item can be added at runtime', () => {
   const menu = trayMenuTemplate();
   assert.ok(Object.isFrozen(menu));
   for (const item of menu) assert.ok(Object.isFrozen(item));
