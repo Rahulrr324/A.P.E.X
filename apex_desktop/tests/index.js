@@ -6,3 +6,4 @@
 import './window-config.test.js';
 import './security-policy.test.js';
 import './ui-url.test.js';
+import './tray-policy.test.js';

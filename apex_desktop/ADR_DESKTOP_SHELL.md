@@ -192,6 +192,50 @@ cd apex_desktop && npm install
 node apex_desktop/smoke/smoke.mjs
 ```
 
+## Step 3 (2026-12-21): the tray — one icon, two menu items
+
+What it does:
+
+- **`src/tray-policy.js`** (pure, no Electron import) defines `TRAY_TOOLTIP = 'APEX'`, an
+  inline `data:image/png;base64,…` 16×16 PNG icon (no binary asset file ships with the
+  package), `trayMenuTemplate()` — exactly two frozen items, `Open APEX` → `show` and
+  `Quit APEX` → `quit`, in that order — and `trayClickAction()` → `show`.
+- **`main.js`** wires it after `app` ready: a `Tray` built from the policy's data URL and
+  tooltip, the context menu built from `trayMenuTemplate()`, `show` → restore/show/focus the
+  existing window, `quit` → `app.quit()`, a plain tray click → the same as `show`, and the
+  tray is destroyed on `quit`. Window behavior is unchanged: closing the window still quits
+  the app.
+- **`tests/tray-policy.test.js`** (listed in `tests/index.js`) covers the two items'
+  order/labels/actions, menu immutability, the tooltip, the click action, the data URL
+  (prefix, and that it decodes to a real PNG signature and IEND trailer), and that the
+  module's output contains no token, dataDir, or server-start wording.
+
+What it does NOT do: no token, no dataDir read, no server start, no global hotkey, no
+overlay, no autostart, no new dependency, no third menu item, and no change to any existing
+window behavior.
+
+Checks, exactly as run (Linux 6.1.158+ x86_64, Node v22.22.3):
+
+- `find apex_desktop -name '*.js' -o -name '*.mjs' | grep -v node_modules` → 12 files;
+  `node --check` on each → **all exit 0**.
+- `node --check apex_desktop/smoke/smoke.mjs` → **exit 0**.
+- `node --test apex_desktop/tests/` → **exit 0, 29/29 pass** (23 from Steps 0–2, 6 new).
+- `git diff --check` → **exit 0**.
+- `./node_modules/.bin/electron --version` → **exit 1** (`Downloading Electron binary...`,
+  `TypeError: fetch failed`); `$DISPLAY` empty, `xvfb-run` NOT FOUND, `Xvfb` NOT FOUND.
+
+What stays UNVERIFIED: **the tray itself was never displayed** — no tray icon or menu was
+ever shown here, because the Electron runtime still cannot run in this environment (binary
+not obtainable, no display); **the Electron runtime remains UNVERIFIED**; **tray on Windows
+and macOS is UNVERIFIED** (no run on either platform). No tray run is claimed.
+
+Owner local run steps stay as in Step 2:
+
+```
+cd apex_desktop && npm install
+node apex_desktop/smoke/smoke.mjs
+```
+
 ## Revisit triggers
 
 1. The first main-process file lands: wire `requiredWebPreferences()`, `navigationDecision()` and

@@ -1,16 +1,23 @@
 // apex_desktop main process — the only process with Node and Electron privileges.
-// Step 1 (ADR_DESKTOP_SHELL.md): open one hardened window on the loopback UI URL. Nothing else.
+// Step 1 (ADR_DESKTOP_SHELL.md): open one hardened window on the loopback UI URL.
+// Step 3: add the tray — icon, tooltip, and exactly two menu items (src/tray-policy.js).
 //
-// This file deliberately does NOT: start a server, read dataDir, handle any token, add a
-// tray, register a global hotkey, show an overlay, register for autostart, add shell chrome,
-// or pass any flag beyond what the policies below require.
+// This file deliberately does NOT: start a server, read dataDir, handle any token, register
+// a global hotkey, show an overlay, register for autostart, add shell chrome beyond the
+// tray's two-item menu, or pass any flag beyond what the policies below require.
 
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, Menu, Tray, nativeImage } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { resolveUiUrl } from './src/ui-url.js';
 import { resolveWindowSize } from './src/window-config.js';
+import {
+  TRAY_ICON_DATA_URL,
+  TRAY_TOOLTIP,
+  trayClickAction,
+  trayMenuTemplate,
+} from './src/tray-policy.js';
 import {
   isLoopbackUrl,
   navigationDecision,
@@ -45,6 +52,9 @@ function uiUrlOrExit() {
 
 const uiUrl = uiUrlOrExit();
 
+// The one tray instance (Step 3), destroyed on quit below.
+let tray = null;
+
 if (uiUrl !== null) {
   app.whenReady().then(() => {
     const size = resolveWindowSize(); // no override: the default is the measured 1600x900
@@ -67,6 +77,32 @@ if (uiUrl !== null) {
       if (navigationDecision(url).action === 'deny') event.preventDefault();
     });
 
+    // Step 3: the tray — icon and tooltip from the pure policy, a context menu with
+    // exactly two items, and a plain click that does what "Open APEX" does. It shows the
+    // window that already exists; it starts nothing and holds nothing.
+    const showWindow = () => {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+    };
+
+    tray = new Tray(nativeImage.createFromDataURL(TRAY_ICON_DATA_URL));
+    tray.setToolTip(TRAY_TOOLTIP);
+    tray.setContextMenu(
+      Menu.buildFromTemplate(
+        trayMenuTemplate().map((item) => ({
+          label: item.label,
+          click: () => {
+            if (item.action === 'show') showWindow();
+            else if (item.action === 'quit') app.quit();
+          },
+        })),
+      ),
+    );
+    tray.on('click', () => {
+      if (trayClickAction() === 'show') showWindow();
+    });
+
     // The shell's single job: show the UI apex_app already serves. It does not start that
     // server, and it does not retry — a load failure ends the shell with a clear error.
     win.loadURL(uiUrl).catch((error) => {
@@ -77,3 +113,11 @@ if (uiUrl !== null) {
 
 // Single-window shell: when the window closes, the process ends. No daemon, no autostart.
 app.on('window-all-closed', () => app.quit());
+
+// The tray lives exactly as long as the process: destroy it on the way out.
+app.on('quit', () => {
+  if (tray) {
+    tray.destroy();
+    tray = null;
+  }
+});
