@@ -1,12 +1,13 @@
 // apex_desktop main process — the only process with Node and Electron privileges.
 // Step 1 (ADR_DESKTOP_SHELL.md): open one hardened window on the loopback UI URL.
 // Step 3: add the tray — icon, tooltip, and exactly two menu items (src/tray-policy.js).
+// Step 4: register one global hotkey that shows that same window (src/hotkey-policy.js).
 //
-// This file deliberately does NOT: start a server, read dataDir, handle any token, register
-// a global hotkey, show an overlay, register for autostart, add shell chrome beyond the
-// tray's two-item menu, or pass any flag beyond what the policies below require.
+// This file deliberately does NOT: start a server, read dataDir, handle any token, show an
+// overlay, register for autostart, add shell chrome beyond the tray's two-item menu, or
+// pass any flag beyond what the policies below require.
 
-import { app, BrowserWindow, Menu, Tray, nativeImage } from 'electron';
+import { app, BrowserWindow, Menu, Tray, globalShortcut, nativeImage } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,6 +19,7 @@ import {
   trayClickAction,
   trayMenuTemplate,
 } from './src/tray-policy.js';
+import { HOTKEY_ACCELERATOR, hotkeyAction } from './src/hotkey-policy.js';
 import {
   isLoopbackUrl,
   navigationDecision,
@@ -103,6 +105,16 @@ if (uiUrl !== null) {
       if (trayClickAction() === 'show') showWindow();
     });
 
+    // Step 4: one global hotkey — same window, same 'show' action as the tray click. If
+    // the OS refuses the registration, say so once on stderr: no throw, no retry, and no
+    // change to window or tray behavior either way.
+    globalShortcut.register(HOTKEY_ACCELERATOR, () => {
+      if (hotkeyAction() === 'show') showWindow();
+    });
+    if (!globalShortcut.isRegistered(HOTKEY_ACCELERATOR)) {
+      console.error(`apex_desktop: global hotkey ${HOTKEY_ACCELERATOR} could not be registered`);
+    }
+
     // The shell's single job: show the UI apex_app already serves. It does not start that
     // server, and it does not retry — a load failure ends the shell with a clear error.
     win.loadURL(uiUrl).catch((error) => {
@@ -121,3 +133,6 @@ app.on('quit', () => {
     tray = null;
   }
 });
+
+// The hotkey is released before the process goes; nothing outlives the app.
+app.on('will-quit', () => globalShortcut.unregisterAll());

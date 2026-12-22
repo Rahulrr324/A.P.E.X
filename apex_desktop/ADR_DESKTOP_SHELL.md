@@ -236,6 +236,50 @@ cd apex_desktop && npm install
 node apex_desktop/smoke/smoke.mjs
 ```
 
+## Step 4 (2026-12-21): the global hotkey
+
+What it does:
+
+- **`src/hotkey-policy.js`** (pure, no Electron import) defines
+  `HOTKEY_ACCELERATOR = 'CommandOrControl+Shift+Space'` and `hotkeyAction()` → `'show'` —
+  the same action, on the same single window, as the tray click.
+- **`main.js`** registers exactly that one shortcut after `app` ready, in the same scope as
+  the tray, reusing the existing `showWindow()` (restore/show/focus). If the registration is
+  refused, it writes **one** `console.error` line and continues: no throw, no retry, no
+  change to window or tray behavior. `app.on('will-quit', …)` calls
+  `globalShortcut.unregisterAll()` so nothing outlives the process.
+- **`tests/hotkey-policy.test.js`** (listed in `tests/index.js`) checks: the accelerator is
+  a non-empty string carrying the `CommandOrControl` modifier and the `Space` key;
+  `hotkeyAction()` is `'show'` and equal to `trayClickAction()`; and the module's output
+  contains no token, datadir, data_dir, server, spawn, or listen wording.
+
+What it does NOT do: no second window, no second `showWindow`, no token, no dataDir read,
+no server start, no overlay, no autostart, no new dependency, no change to the tray, the
+window rules (closing the window still quits), or any behavior beyond this one shortcut.
+
+Checks, exactly as run (Linux 6.1.158+ x86_64, Node v22.22.3):
+
+- `find apex_desktop -name '*.js' -o -name '*.mjs' | grep -v node_modules` → 14 files;
+  `node --check` on each → **all exit 0**.
+- `node --test apex_desktop/tests/` → **exit 0, 32/32 pass** (29 from Steps 0–3, 3 new).
+- `git diff --check` → **exit 0**.
+- `./node_modules/.bin/electron --version` → **exit 127** (`No such file or directory` —
+  the platform workspace reset dropped `node_modules`); after `npm install` (exit 0), the
+  same command → **exit 1**: `Downloading Electron binary...` / `TypeError: fetch failed`.
+  `$DISPLAY` empty, `xvfb-run` NOT FOUND, `Xvfb` NOT FOUND.
+
+What stays UNVERIFIED: **the hotkey was never registered or pressed** — no Electron process
+ever ran here, so `globalShortcut.register` was never executed; **the Electron runtime
+remains UNVERIFIED**; **the hotkey on Windows and macOS is UNVERIFIED** (no run on either
+platform). No hotkey run is claimed.
+
+Owner local run steps stay as in Step 2:
+
+```
+cd apex_desktop && npm install
+node apex_desktop/smoke/smoke.mjs
+```
+
 ## Revisit triggers
 
 1. The first main-process file lands: wire `requiredWebPreferences()`, `navigationDecision()` and
