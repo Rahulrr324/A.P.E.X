@@ -1829,4 +1829,18 @@ jobs:
         working-directory: apex_desktop
         run: npm test
       - name: Desktop shell smoke under xvfb
-        run: xvfb-run -a node apex_desktop/smoke/smoke.mjs
+        run: bash -o pipefail -c 'xvfb-run -a node apex_desktop/smoke/smoke.mjs 2>&1 | tee smoke-output.txt'
+      - name: Show smoke output on failure
+        if: failure()
+        run: |
+          if [ -s smoke-output.txt ]; then
+            node -e '
+              const fs = require("fs");
+              let s = fs.readFileSync("smoke-output.txt", "utf8").trim();
+              if (s.length > 4000) s = s.slice(-4000);
+              const esc = s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+              console.log("::error title=smoke-output::" + esc);
+            '
+          else
+            echo "::error title=smoke-output::smoke-output.txt was missing or empty"
+          fi

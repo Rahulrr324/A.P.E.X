@@ -513,6 +513,53 @@ proves the shell starts, serves the page, and stays open ~5 seconds; it does not
 tray or press the hotkey, never opens the overlay, never toggles autostart, and never
 launches a second instance. A passing job proves only what the smoke prints.
 
+## Step 9 (2026-12-22): show the smoke output in CI annotations
+
+What changed: in the `desktop-smoke` job only. The last step keeps its name ("Desktop
+shell smoke under xvfb") and now runs
+`bash -o pipefail -c 'xvfb-run -a node apex_desktop/smoke/smoke.mjs 2>&1 | tee smoke-output.txt'`
+— the smoke's stdout and stderr are teed to `smoke-output.txt`, and `pipefail` keeps the
+step's exit code exactly the smoke's own exit code. One step is added after it: "Show
+smoke output on failure", `if: failure()`, which reads `smoke-output.txt` (tail capped
+at 4000 chars, with `%`, CR and LF percent-encoded) and prints it as a single
+`::error title=smoke-output::` annotation — or an explicit "smoke-output.txt was missing
+or empty" annotation if the file is not there. No other job, trigger, matrix, permission,
+concurrency setting, step, timeout, `if:`, or job name was touched; the checkout,
+setup-node, `npm ci`, and `npm test` steps are unchanged.
+
+Why: the Step 8 run (51088557259) failed in "Desktop shell smoke under xvfb", but a
+job's full log is only readable with GitHub admin/sign-in rights, so the failure text
+could not be read publicly. Job annotations are readable without login (the bare
+"Process completed with exit code 1." annotation was), so surfacing the smoke output as
+an annotation makes the failure text public.
+
+Unchanged: the smoke's behavior and its exit code — `smoke.mjs`, `main.js`,
+`apex_desktop/src/**`, all tests, `package.json`, `package-lock.json`, and `apex_app/**`
+are untouched; no `--no-sandbox`, no new Electron flags, no env changes, no skipped
+step. Run **51088557259 is not changed and not rerun** — this step only affects future
+runs of the job.
+
+Checks, exactly as run (Linux 6.1.158+ x86_64, Node v22.22.3):
+
+- `find apex_desktop -name '*.js' -o -name '*.mjs' | grep -v node_modules` → 20 files;
+  `node --check` on each → **all exit 0** (no JS changes in this step).
+- `node --test apex_desktop/tests/` → **exit 0, 47/47 pass**.
+- `npx --yes js-yaml .github/workflows/apex-app-tests.yml` → **exit 0**; jobs =
+  flake-hunt, flake-summary, windows-native, test, desktop-smoke; the smoke step's
+  `run:` and the new step verified verbatim against this section's text.
+- `git diff --check` → **exit 0**.
+- `git diff --name-only 5f2acc9..HEAD` → exactly the two Step 9 paths (this file and the
+  workflow); `git diff --stat` reported in the hand-off.
+- `git status --short --branch` at the end → clean.
+
+What stays UNVERIFIED: the annotation mechanism itself has not yet been observed firing
+in a real failed run at the time this section was written (it is exercised by the next
+CI run of this commit, reported in the hand-off); the smoke failure of run 51088557259
+remains unexplained here (its log was not readable and is not rerun); nothing on Windows
+or macOS; the live tray, hotkey, autostart, overlay, and single-instance lock behavior —
+even a passing smoke only proves the shell starts, serves the page, and stays open ~5
+seconds. No run, log line, or exit code is claimed that did not happen.
+
 ## Revisit triggers
 
 1. The first main-process file lands: wire `requiredWebPreferences()`, `navigationDecision()` and
