@@ -1851,3 +1851,17 @@ jobs:
           else
             echo "::error title=smoke-output::smoke-output.txt was missing or empty"
           fi
+      - name: Show smoke output on success
+        if: success()
+        run: |
+          if [ -s smoke-output.txt ]; then
+            node -e '
+              const fs = require("fs");
+              let s = fs.readFileSync("smoke-output.txt", "utf8").trim();
+              if (s.length > 4000) s = s.slice(-4000);
+              const esc = s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+              console.log("::notice title=smoke-output::" + esc);
+            '
+          else
+            echo "::notice title=smoke-output::smoke-output.txt was missing or empty"
+          fi

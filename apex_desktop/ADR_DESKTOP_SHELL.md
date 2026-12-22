@@ -613,6 +613,66 @@ hotkey, autostart, overlay, and single-instance lock behavior — even a passing
 only proves the shell starts, serves the page, and stays open ~5 seconds, and this step
 claims no such pass in advance.
 
+## Step 11 (2026-12-22): show the smoke output on success too
+
+What this adds: one step in the `desktop-smoke` job, directly after "Show smoke output
+on failure" — **"Show smoke output on success"**, `if: success()`, with the same body as
+the failure step except it prints `::notice title=smoke-output::` instead of `::error`
+(same 4000-char tail cap, same `%`/CR/LF percent-encoding, same "smoke-output.txt was
+missing or empty" fallback). The job now has eight steps in order — check out, set up
+Node 22, `npm ci`, the SUID-sandbox-helper step, `npm test`, the pipefail smoke step,
+the failure annotation (`if: failure()`, untouched), and this success notice last. No
+other step, job, trigger, matrix, permission, or comment in the workflow changed
+(workflow diff: **+14/−0**, zero removed lines — the failure step is byte-identical).
+
+Why: the Step 10 run proved the smoke passes, but its own output (`[smoke] …` lines and
+the literal `SMOKE OK`) lives only in the job log, which needs admin/sign-in access to
+read. Job annotations are public without login (Step 9's failure text was read that
+way), so this step makes the passing smoke output — including `SMOKE OK` — publicly
+readable.
+
+Recorded data from Step 10 (run 51101214569):
+
+- Job **Desktop shell smoke (Linux, xvfb)** (id **157796575230**): **success** — the
+  "Install Electron binary and configure the SUID sandbox helper" step, "Desktop unit
+  tests", and "Desktop shell smoke under xvfb" all passed; the failure-only "Show smoke
+  output on failure" step was **skipped** (`if: failure()`).
+- The **Node.js test suite** job failed in the same run at **T-38**
+  (`tests/e2e/t38-values-workspace-trace.spec.mjs:121`, `toContainText('exit 0')`
+  timeout after the locator poll; **1 failed / 88 passed**). The Step 10 diff touched
+  only the `desktop-smoke` job and this ADR, so this failure is not from the desktop
+  shell. It was **not rerun**.
+
+What stays unchanged: `apex_desktop/smoke/smoke.mjs`, `main.js`,
+`apex_desktop/src/**`, `package.json`, `package-lock.json`, `apex_app/**`, all tests,
+and every other job; **no `--no-sandbox`, no new Electron flags, no env changes** —
+nothing that runs Electron changes, and the sandbox stays enabled.
+
+Checks, exactly as run (exit codes and counts):
+
+- `npx --yes js-yaml .github/workflows/apex-app-tests.yml` → **exit 0**; desktop-smoke
+  printed with **8** step names in order, the new step **last** with
+  `if: success()` and the `::notice title=smoke-output::` body; workflow diff
+  **+14/−0**.
+- `node --check` on all **20** files under `apex_desktop` (excluding `node_modules`) →
+  **all exit 0**.
+- `node --test apex_desktop/tests/` → **exit 0, 47/47 pass**.
+- `git diff --check` → **exit 0**.
+- `git diff --name-only a2182ce..HEAD` → exactly the two Step 11 paths;
+  `git diff --stat` reported in the hand-off.
+- `git status --short --branch` at the end → clean.
+
+The notice's existence is **not claimed here**: this section ships in the commit whose
+run would produce it, so whether `::notice title=smoke-output::` appears and contains
+`SMOKE OK` is recorded in the hand-off for that run.
+
+What stays UNVERIFIED: whether the new notice step actually fires and what it contains
+(observed only in the run reported in the hand-off); nothing on Windows or macOS; the
+live tray, hotkey, autostart, overlay, and single-instance lock — even a passing smoke
+only proves the shell starts, serves the page, and stays open ~5 seconds; no local
+Electron run in this sandbox (the binary remains unobtainable here). No run, log line,
+or exit code is claimed that did not happen.
+
 ## Revisit triggers
 
 1. The first main-process file lands: wire `requiredWebPreferences()`, `navigationDecision()` and
