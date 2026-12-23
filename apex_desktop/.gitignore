@@ -1,0 +1,3 @@
+# Never commit the dependency tree (the root .gitignore already ignores node_modules/ at
+# every level; this file states the rule inside the package it belongs to).
+node_modules/
