@@ -1837,6 +1837,8 @@ jobs:
         run: npm test
       - name: Desktop shell smoke under xvfb
         run: bash -o pipefail -c 'xvfb-run -a node apex_desktop/smoke/smoke.mjs 2>&1 | tee smoke-output.txt'
+      - name: Instance smoke under xvfb
+        run: bash -o pipefail -c 'xvfb-run -a node apex_desktop/smoke/instance-smoke.mjs 2>&1 | tee -a smoke-output.txt'
       - name: Show smoke output on failure
         if: failure()
         run: |

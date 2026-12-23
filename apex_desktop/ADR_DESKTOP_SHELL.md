@@ -673,6 +673,71 @@ only proves the shell starts, serves the page, and stays open ~5 seconds; no loc
 Electron run in this sandbox (the binary remains unobtainable here). No run, log line,
 or exit code is claimed that did not happen.
 
+## Step 12 (2026-12-22): verify the single-instance lock in the real Electron runtime
+
+Recorded data from Step 11 (run **51107612326**): **9/9 jobs success**; the job
+**Desktop shell smoke (Linux, xvfb)** (id **157819106778**) was **success** — its
+public `smoke-output` notice carried the whole smoke log and **ended with `SMOKE OK`**.
+Steps 10–11 therefore stand as: the shell starts in CI, serves the page, keeps one
+window open ~5 s, exits cleanly, and its output is publicly readable.
+
+What this step adds:
+
+- **`apex_desktop/smoke/instance-smoke.mjs`** (new, Node built-ins only, no new
+  dependency, same launch pattern as `smoke.mjs`, 120 s watchdog): makes a temp data
+  dir, starts `apex_app/bin/apex-serve.js` with the same env contract, requires the
+  `Open: http://127.0.0.1:…` line, fetches the page once (303 exchange → 200), then
+  launches the **first** shell and requires it still runs after 2 s (prints its pid),
+  launches a **second** shell with the same cwd and env and requires it to exit with
+  **code 0 and signal null within 10 s** (prints the code), waits 1 s and requires the
+  **first shell still running** (the second must not replace or kill it), then SIGTERMs
+  the first shell and the server and removes the temp dir. Prints `[instance] …` lines
+  and **`INSTANCE SMOKE OK`** only when every step passes; any failure prints
+  `[instance] FAIL: <reason>` plus the child output tail, cleans up both shells and the
+  server, and exits 1.
+- **`.github/workflows/apex-app-tests.yml`**: one new step in `desktop-smoke`, directly
+  after "Desktop shell smoke under xvfb" and before "Show smoke output on failure" —
+  `Instance smoke under xvfb`, running
+  `bash -o pipefail -c 'xvfb-run -a node apex_desktop/smoke/instance-smoke.mjs 2>&1 | tee -a smoke-output.txt'`
+  (`tee -a` appends, so the existing failure and success annotation steps show both
+  logs). The failure step, the success step, the smoke step, and every other job are
+  untouched (workflow diff: **+2/−0**).
+
+Why: Steps 10–11 proved the shell runs; the single-instance lock (Step 7) had never
+been exercised in a real Electron runtime. This proves, in CI, that a second launch
+exits 0, no second window appears, and the first instance survives.
+
+What stays unchanged: `main.js`, `smoke.mjs`, `apex_desktop/src/**`,
+`package.json`, `package-lock.json`, `apex_app/**`, all tests; the sandbox stays
+enabled — no `--no-sandbox`, no new Electron flags, no env changes; no other job,
+trigger, matrix, permission, or concurrency group changed.
+
+Checks, exactly as run (exit codes and counts):
+
+- `npx --yes js-yaml .github/workflows/apex-app-tests.yml` → **exit 0**;
+  `desktop-smoke` has **9 steps** in order: 1 Check out repository · 2 Set up Node.js
+  22 · 3 Install Electron (npm ci) · 4 Install Electron binary and configure the SUID
+  sandbox helper · 5 Desktop unit tests · 6 Desktop shell smoke under xvfb ·
+  **7 Instance smoke under xvfb (new)** · 8 Show smoke output on failure
+  (`if: failure()`) · 9 Show smoke output on success (`if: success()`); workflow diff
+  **+2/−0**.
+- `node --check` on all **21** files under `apex_desktop` (the 20 old ones plus the new
+  `.mjs`, excluding `node_modules`) → **all exit 0**.
+- `node --test apex_desktop/tests/` → **exit 0, 47/47 pass**.
+- `git diff --check` → **exit 0**.
+- `git diff --name-only 3138f24..HEAD` → exactly the three Step 12 paths;
+  `git diff --stat` reported in the hand-off.
+- `git status --short --branch` at the end → clean.
+
+The result of the run for this commit is **not claimed here** — it goes in the
+hand-off (this section ships inside the commit whose run would produce it).
+
+What stays UNVERIFIED: the tray was never displayed; the global hotkey was never
+registered or pressed; autostart was never toggled or tested after login; the overlay
+was never shown; window visuals were never inspected (the smoke asserts liveness and
+HTTP only); nothing was run on **Windows or macOS** — these need the owner's desktop.
+No run, log line, or exit code is claimed that did not happen.
+
 ## Revisit triggers
 
 1. The first main-process file lands: wire `requiredWebPreferences()`, `navigationDecision()` and
