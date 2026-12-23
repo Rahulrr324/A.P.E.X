@@ -94,7 +94,7 @@ export const IDENTITIES = Object.freeze([
   Object.freeze({
     id: 'ultron',
     persona: 'ULTRON',
-    framing: 'a standing-order routine is running under its own authority',
+    framing: 'a recorded standing-order routine is active; ECP remains the sole control-plane authority, with no added capability',
     stateDriven: true,
     drivenBy: 'standing-order-running',
   }),
@@ -135,13 +135,14 @@ export function identityStructure(identity) {
   // Ring radii and directions for THIS identity: the layers are re-spaced, not merely recoloured.
   const rings = RING_LAYERS.map((layer, index) => ({
     r: Number((layer.r * shape.ringSpacing).toFixed(3)),
-    speed: Number((layer.speed * (scale || 0.15) * (index % 2 === 0 ? 1 : -1)).toFixed(3)),
+    speed: Number((layer.speed * scale * (index % 2 === 0 ? 1 : -1)).toFixed(3)),
   }));
   return {
     ringCount: shape.ringCount,
     ringRadii: rings.map((ring) => ring.r),
     tickCount: shape.tickCount,
     blockCount: shape.blockCount,
+    cellCount: shape.cellCount,
     ringSpacing: shape.ringSpacing,
     density: Number((shape.tickCount / Math.max(1, shape.ringCount)).toFixed(3)),
     speedMultiplier: scale,
@@ -176,17 +177,17 @@ export function identityFingerprint(identity) {
  */
 export const SHAPE_BY_IDENTITY = Object.freeze({
   //          rings ticks blocks spacing
-  classic: Object.freeze({ ringCount: 5, tickCount: 72, blockCount: 20, ringSpacing: 1 }),
-  tactical: Object.freeze({ ringCount: 6, tickCount: 60, blockCount: 24, ringSpacing: 0.92 }),
-  overwatch: Object.freeze({ ringCount: 4, tickCount: 96, blockCount: 16, ringSpacing: 1.08 }),
-  synthesis: Object.freeze({ ringCount: 7, tickCount: 84, blockCount: 20, ringSpacing: 0.88 }),
-  quiet: Object.freeze({ ringCount: 3, tickCount: 48, blockCount: 12, ringSpacing: 1.16 }),
-  // ULTRON is a routine running under its own authority: more rings than any manual identity, a denser
-  // band, and FEWER blocks - it is working on a narrow objective, not a broad one. It shared tactical's
-  // ring and block counts until the browser test caught it: the pair differed only in tick count, which is
-  // one field where the rule requires two.
-  ultron: Object.freeze({ ringCount: 8, tickCount: 108, blockCount: 32, ringSpacing: 0.94 }),
-  engaged: Object.freeze({ ringCount: 5, tickCount: 36, blockCount: 8, ringSpacing: 1.04 }),
+  // Every identity keeps the required structural floor (five rings, sixty ticks, twenty blocks,
+  // twenty-four cells). Identity-specific counts/density remain visibly distinct and data-driven.
+  classic: Object.freeze({ ringCount: 5, tickCount: 72, blockCount: 20, cellCount: 24, ringSpacing: 1 }),
+  tactical: Object.freeze({ ringCount: 6, tickCount: 60, blockCount: 24, cellCount: 28, ringSpacing: 0.92 }),
+  overwatch: Object.freeze({ ringCount: 6, tickCount: 96, blockCount: 26, cellCount: 32, ringSpacing: 1.08 }),
+  synthesis: Object.freeze({ ringCount: 7, tickCount: 84, blockCount: 28, cellCount: 36, ringSpacing: 0.88 }),
+  quiet: Object.freeze({ ringCount: 5, tickCount: 84, blockCount: 24, cellCount: 26, ringSpacing: 1.16 }),
+  // ULTRON is only resolved while a real standing-order routine is running. Its limits are stated beside
+  // the identity; the structure is denser, but it never owns authorization.
+  ultron: Object.freeze({ ringCount: 8, tickCount: 108, blockCount: 32, cellCount: 40, ringSpacing: 0.94 }),
+  engaged: Object.freeze({ ringCount: 5, tickCount: 96, blockCount: 28, cellCount: 24, ringSpacing: 1.04 }),
 });
 
 /** A stable string form, so six fingerprints can be compared for uniqueness without object identity. */
@@ -198,15 +199,13 @@ export function fingerprintKey(fingerprint) {
 
 /** Each identity's accent. Colour is the visible difference an owner sees first. */
 export const ACCENT_BY_IDENTITY = Object.freeze({
-  classic: 'cyan',
-  tactical: 'amber',
-  overwatch: 'violet',
-  synthesis: 'green',
-  quiet: 'grey',
-  // ULTRON and ENGAGED must be distinguishable from each other at a glance, because they mean
-  // different things: a routine working (blue-white) versus something wrong (red).
-  ultron: 'ultron',
-  engaged: 'red',
+  classic: 'cyan',        // JARVIS — default
+  tactical: 'orange',     // FRIDAY
+  overwatch: 'edith',     // EDITH — translucent white/teal
+  synthesis: 'vision',    // VISION — violet/gold
+  quiet: 'cyan',          // JARVIS quiet presentation
+  ultron: 'ultron',       // gunmetal with red-orange only while a routine is actually running
+  engaged: 'engaged',     // red/gold only for a real critical incident
 });
 
 /** Motion scale per identity. `engaged` is 0 because a state may not animate on its own behalf. */
@@ -214,7 +213,7 @@ export const SPEED_BY_IDENTITY = Object.freeze({
   classic: 1,
   tactical: 1.6,
   overwatch: 0.7,
-  synthesis: 1.2,
+  synthesis: 0.55,
   quiet: 0.35,
   ultron: 2.4,
   // ENGAGED is 0: a critical incident freezes the decoration so the thing that is wrong is the only
@@ -240,9 +239,10 @@ export const SPEED_BY_IDENTITY = Object.freeze({
  */
 export function identitySignalsFrom({ standingOrders = null, state = null } = {}) {
   const orders = Array.isArray(standingOrders?.orders) ? standingOrders.orders : [];
-  const ranOrders = orders.filter((order) => order && order.enabled === true
-    && order.runnable !== false
-    && Number(order.runCount) > 0);
+  // A historical runCount is not an active run. ULTRON is emitted only when the authoritative snapshot
+  // explicitly says a routine is running now; absent that field, the honest reading is no active signal.
+  const ranOrders = orders.filter((order) => order && order.running === true
+    && order.enabled === true && order.runnable === true);
   const stepDown = state?.hud?.stepDown?.auto ?? null;
   const advisories = Array.isArray(state?.perception?.advisories) ? state.perception.advisories : [];
   const criticalAdvisory = advisories.find((entry) => entry && entry.critical === true) ?? null;
@@ -320,7 +320,7 @@ export function resolveIdentity({
       drivenBy: 'lockdown', statusMode: incident ? 'ENGAGED' : null };
   }
   if (incident) {
-    return { id: mode?.id ?? 'engaged', reason: mode ? 'critical incident; persona retained from runtime mode' : 'critical incident; persona signal unavailable',
+    return { id: 'engaged', reason: 'critical incident from ResourceFabric or Sentinel signal',
       preview: false, locked: true, drivenBy: 'critical-incident', statusMode: 'ENGAGED' };
   }
   if (standingOrderRunning) {
@@ -335,16 +335,17 @@ export function resolveIdentity({
 }
 
 /**
- * The seven state words, and the only mapping from machine state to displayed text.
+ * The eight state words, and the only mapping from machine state to displayed text.
  *
  * The charter names them exactly: IDLE, THINKING, EXECUTING, AWAITING APPROVAL, DEGRADED, LOCKDOWN,
- * INITIALIZING. `source` is the authoritative field each word is read from, so the mapping is a claim
+ * INITIALIZING, and ENGAGED for a real critical incident. `source` is the authoritative field each word is read from, so the mapping is a claim
  * about data, not a decision the renderer makes. An unknown state is DEGRADED with the reason shown -
  * never a guess, never blank.
  */
 export const STATE_WORDS = Object.freeze([
   { word: 'INITIALIZING', read: (s) => s.boot === true },
   { word: 'LOCKDOWN', read: (s) => s.lockdown === true },
+  { word: 'ENGAGED', read: (s) => s.incident === true },
   { word: 'DEGRADED', read: (s) => s.degraded === true },
   { word: 'EXECUTING', read: (s) => s.executing === true },
   { word: 'THINKING', read: (s) => s.thinking === true },
@@ -388,11 +389,15 @@ export const DEPTH_CURVE = Object.freeze([0, 1, 2, 3, 4].map((d) => Object.freez
   strokeWidth: Number((0.78 - d * 0.11).toFixed(2)),    // .78 .67 .56 .45 .34
   // The bloom is strongest on the nearest ring and falls off faster than the ring itself, which is what
   // makes the near edge read as lit rather than merely wider.
-  bloomOpacity: Number((0.34 - d * 0.065).toFixed(3)),  // .340 .275 .210 .145 .080
+  bloomOpacity: [0.52, 0.42, 0.32, 0.23, 0.15][d],      // bright cyan halo, tapering with depth
 })));
 
 export const TICK_COUNT = 72;
 export const PROGRESS_BLOCKS = 20;
+export const CELL_RING_MIN_COUNT = 24;
+export const CORE_STATE_LABELS = Object.freeze([
+  'IDLE', 'THINKING', 'EXECUTING', 'AWAITING APPROVAL', 'DEGRADED', 'LOCKDOWN', 'INITIALIZING', 'ENGAGED',
+]);
 
 /** 72 ticks at distinct angles around the band, drawn as SVG lines. */
 function ticksSvg(count) {
@@ -417,7 +422,7 @@ function ticksSvg(count) {
 /** The 20-block segmented arc, one path per block, each addressable by `data-block`. */
 function progressBlocksSvg(count) {
   const blocks = [];
-  const radius = 51.5;
+  const radius = 47.5;
   const gapDeg = 2.2;
   const span = 360 / PROGRESS_BLOCKS - gapDeg;
   const total = Number.isFinite(count) && count > 0 ? count : PROGRESS_BLOCKS;
@@ -465,6 +470,29 @@ function accentDotsSvg() {
   }).join('\n        ');
 }
 
+
+function cellRingSvg(count = CELL_RING_MIN_COUNT) {
+  const total = Math.max(CELL_RING_MIN_COUNT, Number.isInteger(count) ? count : CELL_RING_MIN_COUNT);
+  const radius = 22.5;
+  return Array.from({ length: total }, (_, index) => {
+    const angle = (index / total) * 360 - 90;
+    const rad = (angle * Math.PI) / 180;
+    const x = (50 + Math.cos(rad) * radius).toFixed(3);
+    const y = (50 + Math.sin(rad) * radius).toFixed(3);
+    return `<rect class="core-cell" data-cell="${index}" x="${x}" y="${y}" width="1.25" height="2.8" rx="0.625" transform="rotate(${angle.toFixed(3)} ${x} ${y})"/>`;
+  }).join('\n        ');
+}
+
+function stateLabelRingSvg() {
+  const radius = 36.5;
+  return CORE_STATE_LABELS.map((word, index) => {
+    const angle = (index / CORE_STATE_LABELS.length) * Math.PI * 2 - Math.PI / 2;
+    const x = (50 + Math.cos(angle) * radius).toFixed(3);
+    const y = (50 + Math.sin(angle) * radius).toFixed(3);
+    return `<text class="core-state-label" data-state-label="${word}" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${word}</text>`;
+  }).join('\n        ');
+}
+
 /**
  * STAGE A-REV item 0.b.3: a DELIBERATE CSP VIOLATION, for testing the gate that missed them.
  *
@@ -491,7 +519,7 @@ ${/* STAGE A-REV item 5: the inline style="--dash:..." is gone. It was five CSP 
              filter that bleeds past the element box would also be invisible to every box gate. -->
         <defs>
           <filter id="core-bloom-filter" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="2.2"/>
+            <feGaussianBlur stdDeviation="2.8"/>
           </filter>
           <clipPath id="core-bloom-clip"><circle cx="50" cy="50" r="50"/></clipPath>
         </defs>
@@ -505,8 +533,14 @@ ${RING_LAYERS.map((layer) => `        <g class="ring-layer" data-layer="${layer.
         <g class="tick-band" aria-hidden="true">
         ${ticksSvg()}
         </g>
-        <!-- A-REV item 1: the compass ring is removed. Accent dots mark the outer ring's rotation and
-             encode nothing. -->
+        <circle class="dotted-ring" cx="50" cy="50" r="24.2" aria-hidden="true"/>
+        <g class="cell-ring" aria-hidden="true">
+        ${cellRingSvg()}
+        </g>
+        <g class="core-label-ring" aria-hidden="true">
+        ${stateLabelRingSvg()}
+        </g>
+        <!-- Accent dots mark the outer ring's rotation; they encode no invented reading. -->
         <g class="accent-ring" aria-hidden="true">
         ${accentDotsSvg()}
         </g>
@@ -614,13 +648,17 @@ const SCENE_PAGE_BASE = `<!doctype html>
       <h2>Processes</h2>
       <ul id="scene-processes" class="module-body"></ul>
     </section>
+    <section class="module" id="module-ports" data-source-endpoint="/api/system/telemetry listening ports" data-evidence-tier="measured" data-empty="true">
+      <h2>Listening ports</h2>
+      <ul id="scene-ports" class="module-body"></ul>
+    </section>
   </aside>
   <section class="scene-core-region" id="core-region" aria-label="Core">
     <p class="scene-wordmark" id="scene-wordmark">APEX</p>
     <div class="core-stage" id="core-stage">
 ${CORE_SVG}
+      <p class="core-word" id="core-word" role="status" aria-live="polite">INITIALIZING</p>
     </div>
-    <p class="core-word" id="core-word" role="status" aria-live="polite">INITIALIZING</p>
     <!-- B3: a stream cut is a fact about the whole page, so it is stated once for the whole page. The
          per-module stale marker is an attribute rather than this text, because a module should say it is
          stale even if a reader's eye is on a different module. -->
@@ -641,9 +679,29 @@ ${CORE_SVG}
       <h2>Watchpoints</h2>
       <ul id="scene-watchpoints" class="module-body"></ul>
     </section>
+    <section class="module" id="module-missions" data-source-endpoint="/api/state tasks" data-evidence-tier="derived" data-empty="true">
+      <h2>Missions</h2>
+      <ul id="scene-missions" class="module-body"></ul>
+    </section>
+    <section class="module" id="module-attention" data-source-endpoint="/api/state advisories + alerts" data-evidence-tier="derived" data-empty="true">
+      <h2>Attention</h2>
+      <ul id="scene-attention" class="module-body"></ul>
+    </section>
     <section class="module" id="module-latch" data-source-endpoint="/api/state killSwitch + autonomy" data-evidence-tier="derived">
       <h2>Latch</h2>
       <ul id="module-latch-list" class="module-body"></ul>
+    </section>
+    <section class="module" id="module-workshop" data-source-endpoint="stored Workshop composition" data-evidence-tier="recorded" data-empty="true">
+      <h2>Workshop</h2>
+      <div class="module-body workshop-body">
+        <label class="workshop-label" for="scene-workshop-choice">Composition</label>
+        <select class="workshop-choice" id="scene-workshop-choice" aria-label="Select a stored Workshop composition">
+          <option value="">unavailable</option>
+        </select>
+        <canvas class="workshop-canvas" id="scene-workshop-canvas" width="320" height="120" tabindex="0" role="img" aria-label="Workshop composition topology viewer; use arrow keys to orbit, plus or minus to zoom, and space to reset"></canvas>
+        <p class="workshop-source" id="scene-workshop-source">Source: unavailable · Evidence tier: unavailable</p>
+        <p class="workshop-help">Drag to orbit · Shift-drag to pan · Wheel to zoom · Arrow keys orbit</p>
+      </div>
     </section>
   </aside>
 </main>
@@ -682,12 +740,18 @@ ${CORE_SVG}
  */
 export const SCENE_PAGE = SCENE_PAGE_BASE;
 
-export function scenePageWith({ probe = null } = {}) {
-  if (probe !== CSP_VIOLATION_PROBE) return SCENE_PAGE_BASE;
-  return SCENE_PAGE_BASE.replace(
-    '<header class="scene-header" id="scene-header">',
-    '<header class="scene-header" id="scene-header" style="outline: 1px solid transparent">',
-  );
+export function scenePageWith({ probe = null, testMode = false } = {}) {
+  let page = SCENE_PAGE_BASE;
+  if (probe === CSP_VIOLATION_PROBE) {
+    page = page.replace(
+      '<header class="scene-header" id="scene-header">',
+      '<header class="scene-header" id="scene-header" style="outline: 1px solid transparent">',
+    );
+  }
+  if (testMode === true) {
+    page = page.replace('<body data-scene=', '<body data-apex-scene-test-mode="1" data-scene=');
+  }
+  return page;
 }
 
 /**
@@ -712,20 +776,27 @@ export const SCENE_CSS = `/* STAGE A1 (2026-12-01): the new scene's stylesheet.
   /* The scene and Desk share this exact owner-approved palette. Identity accents below are aliases
      of these tokens, never additional hues, so a persona cannot silently introduce a new colour. */
   --ink: #DCEBFF; --muted: #7FA3C7; --line: rgba(127, 163, 199, 0.22);
-  --cyan: #00E5FF; --amber: #FFB000; --red: #E10600;
-  --green: #2BFF88; --violet: var(--amber); --grey: var(--muted); --ultron: var(--ink);
-  --accent: var(--cyan);
+  --cyan: #00E5FF; --amber: #FFB000; --red: #E10600; --green: #2BFF88;
+  --violet: #9A7BFF; --grey: var(--muted); --orange: #FF8A24;
+  --edith: rgba(181, 248, 245, .78); --ultron: #56616D; --ultron-hot: #FF4D27;
+  --accent: var(--cyan); --accent-secondary: var(--cyan);
   --bg: #05080F;
 }
-/* A-REV item 5: the identity accent, from an ATTRIBUTE rather than an inline custom property.
-   :root keeps cyan as the fallback so the page is correct before the identity has been resolved. */
+/* Runtime-derived identity palette. The stylesheet only reads the resolver's attributes; it does not
+   choose an identity. Missing runtime signals remain unavailable; ENGAGED/ULTRON are incident/routine signals. */
 html[data-accent="amber"] { --accent: var(--amber); }
 html[data-accent="red"] { --accent: var(--red); }
 html[data-accent="violet"] { --accent: var(--violet); }
 html[data-accent="green"] { --accent: var(--green); }
 html[data-accent="grey"] { --accent: var(--grey); }
-html[data-accent="ultron"] { --accent: var(--ultron); }
-html[data-accent="cyan"] { --accent: var(--cyan); }
+html[data-accent="ultron"] { --accent: var(--ultron); --accent-secondary: var(--ultron-hot); }
+html[data-accent="cyan"] { --accent: var(--cyan); --accent-secondary: var(--cyan); }
+html[data-accent="orange"] { --accent: var(--orange); --accent-secondary: var(--amber); }
+html[data-accent="edith"] { --accent: var(--edith); --accent-secondary: rgba(0, 229, 255, .62); }
+html[data-accent="vision"] { --accent: var(--violet); --accent-secondary: var(--amber); }
+html[data-accent="engaged"] { --accent: var(--red); --accent-secondary: var(--amber); }
+/* No persona signal is still an honest unavailable identity, but the idle shell uses the approved JARVIS cyan palette. */
+html[data-accent="unavailable"] { --accent: var(--cyan); --accent-secondary: var(--cyan); }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); }
 body {
@@ -811,7 +882,15 @@ body {
   flex: 1 1 auto; min-height: 0;
   position: relative;
   display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr) minmax(180px, 1fr);
-  gap: .75rem; padding: .75rem; align-items: start;
+  gap: .75rem; padding: .75rem; align-items: stretch;
+}
+/* Rails fill the available scene band; desktop modules distribute down the column instead of clustering
+   at the top and leaving a dead lower third. Long live lists remain internally scrollable. */
+.scene-rail { min-height: 0; max-height: 100%; overflow-y: auto; }
+@media (min-width: 721px) {
+  .scene-rail { display: flex; flex-direction: column; justify-content: space-between; gap: .85rem; }
+  .scene-rail > .module { flex: 1 1 0; min-height: 0; }
+  .scene-rail > .module > .module-body { flex: 1 1 auto; }
 }
 /* A-REV item 3: the beam layer spans the main region and sits BEHIND everything. It never takes a
    pointer event, so a module under a beam is still clickable, and it is aria-hidden so it is not
@@ -873,27 +952,37 @@ body {
   position: absolute; inset: 0; overflow: hidden; z-index: 0; visibility: hidden;
 }
 .beam-band svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.beam-band .beam { stroke: rgba(127, 163, 199, .38); stroke-width: 1; fill: none; visibility: visible; }
-.beam-band .beam-live { stroke: rgba(255, 176, 0, .55); }
+.beam-band .beam { stroke: var(--accent); stroke-width: 1.15; fill: none; visibility: visible; opacity: .58; }
+.beam-band .beam-live { stroke: var(--accent); opacity: .82; filter: drop-shadow(0 0 1.2px var(--accent)); }
 .scene-rail, .scene-core-region { position: relative; z-index: 1; }
 
 /* A1: modules are borderless line-art, not cards. No border, no shadow, no background. This is exactly
    what the "no card box around the Core" gate measures, applied to the neighbours as well. */
-.module { border: 0; background: transparent; box-shadow: none; min-height: 0; display: flex; flex-direction: column; max-height: 100%; }
+.module { border: 0; background: transparent; box-shadow: none; min-height: 0; display: flex; flex-direction: column; gap: .42rem; max-height: 100%; }
 .module h2 {
-  margin: 0 0 .35rem; font-size: .68rem; letter-spacing: .18em; text-transform: uppercase;
+  display: flex; align-items: baseline; justify-content: space-between; gap: .65rem;
+  margin: 0; font-size: .68rem; line-height: 1.35; letter-spacing: .18em; text-transform: uppercase;
   color: var(--muted); font-weight: 600;
 }
 /* A1: panels scroll INSIDE. The A1 gate requires every overflow panel to declare a scroller and reach
-   its last child; this is that declaration. */
-.module-body { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; max-height: 46vh; }
-.module-body li { padding: .18rem 0; border-bottom: 1px solid rgba(127,163,199,.08); color: var(--muted); }
+   its last child; this is that declaration. Keep one ordinary row fully visible: CI measured the clock
+   row at 61.6px inside a 48px tablet panel, where no scroll position could expose its whole box. A 4rem
+   floor fits that row without changing the reachability gate; multiple rows still overflow and scroll. */
+.module-body { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 4rem; max-height: 46vh; }
+.module-body li { padding: .34rem 0; border-bottom: 1px solid rgba(127,163,199,.08); color: var(--muted); }
+.module-body > li + li { margin-top: .12rem; }
+.workshop-body { display: grid; gap: .18rem; }
+.workshop-label, .workshop-source, .workshop-help { color: var(--muted); font-size: .58rem; line-height: 1.25; letter-spacing: .03em; overflow-wrap: anywhere; }
+.workshop-choice { min-width: 0; max-width: 100%; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 2px; font: inherit; font-size: .62rem; }
+.workshop-canvas { display: block; width: 100%; height: 96px; border: 0; background: transparent; touch-action: none; outline-color: var(--accent); }
+.workshop-source, .workshop-help { margin: 0; }
+.workshop-help { opacity: .78; }
 .module-empty { margin: 0; color: var(--muted); font-style: italic; font-size: .72rem; }
 
 /* STAGE B: the provenance stamp. It rides in the heading so a module cannot be read without it, and its
    tooltip carries the exact endpoint and instant. The visible part is the AGE, because "how old is this
    number" is the question a reader actually has; the tier is a word beside it. */
-.module-stamp { float: right; font-size: .58rem; letter-spacing: .06em; color: rgba(127, 163, 199,.62); font-weight: 400; text-transform: none; }
+.module-stamp { float: none; flex: 0 1 auto; min-width: 0; text-align: right; font-size: .58rem; line-height: 1.2; letter-spacing: .06em; color: rgba(127, 163, 199,.62); font-weight: 400; text-transform: none; }
 .module-stamp::before { content: attr(data-tier) " · "; }
 .module[data-evidence-tier="derived"] .module-stamp { color: rgba(255, 176, 0,.72); }
 .module[data-evidence-tier="measured"] .module-stamp { color: rgba(43, 255, 136,.7); }
@@ -913,8 +1002,8 @@ body {
 
 /* STAGE B2: a graph cell. The SVG stretches; the LABEL says how many samples are behind the line, so a
    two-point line reads as a two-point line rather than as a trend. */
-.hud-graph { display: flex; flex-direction: column; gap: .1rem; padding: .2rem 0; }
-.hud-spark { width: 100%; height: 24px; display: block; color: rgba(127, 163, 199,.85); }
+.hud-graph { display: flex; flex-direction: column; gap: .28rem; padding: .3rem 0; }
+.hud-spark { width: 100%; height: 44px; display: block; color: var(--accent); }
 .hud-graph-label, .hud-graph-short {
   font-size: .58rem; letter-spacing: .08em; color: var(--muted);
 }
@@ -952,20 +1041,31 @@ body {
   min-width: 0; min-height: 0;
 }
 .scene-wordmark {
-  margin: 0 0 .25rem; color: var(--ink); text-align: center;
+  margin: 0 0 .45rem; color: var(--ink); text-align: center;
   font-size: .72rem; font-weight: 600; letter-spacing: .48em; line-height: 1.2;
 }
 .core-stage {
-  width: min(56vh, 40vw); height: min(56vh, 40vw);
+  width: min(56vh, 40vw); height: min(56vh, 40vw); position: relative;
   border: 0; background: transparent; box-shadow: none;
   display: flex; align-items: center; justify-content: center;
 }
 .core-svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.core-word {
+  position: absolute; z-index: 2; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: 82%; margin: 0; padding: .2em .35em; border-radius: 2px;
+  background: rgba(5, 8, 15, .86); color: var(--ink); text-align: center;
+  font-size: clamp(.48rem, 1vw, .84rem); line-height: 1.2; letter-spacing: .14em;
+  text-transform: uppercase; overflow-wrap: anywhere;
+}
+.core-label-ring { fill: rgba(220, 235, 255, .66); font-size: 1.45px; letter-spacing: .08px; }
+.core-state-label.is-current { fill: var(--accent-secondary); font-weight: 700; }
+.dotted-ring { fill: none; stroke: var(--accent); stroke-width: .26; stroke-dasharray: .2 1.2; opacity: .34; }
+.core-cell { fill: rgba(5, 8, 15, .78); stroke: var(--accent-secondary); stroke-width: .35; opacity: .78; }
 /* STAGE A-REV ITEM 5: depth, not three arbitrary constants.
    Each class below is generated from DEPTH_CURVE, so opacity and weight descend with distance from the
    eye instead of being chosen by hand per ring. .depth-0 is nearest. A ring added later without a depth
    class inherits nothing and fails the gate that requires every layer to carry one. */
-.core-ring { fill: none; stroke: var(--cyan); stroke-width: .45; opacity: .75; }
+.core-ring { fill: none; stroke: var(--accent); stroke-width: .45; opacity: .75; }
 .core-ring.depth-0 { opacity: 0.92; stroke-width: 0.78; }
 .core-ring.depth-1 { opacity: 0.81; stroke-width: 0.67; }
 .core-ring.depth-2 { opacity: 0.7; stroke-width: 0.56; }
@@ -974,17 +1074,17 @@ body {
 /* The widest ring keeps its weight so the lens has a defined rim. */
 .core-ring.outer { stroke-width: .78; }
 /* The bloom: a blurred copy painted beneath, dimmer with distance, never over the state word. */
-.core-bloom { pointer-events: none; }
-.bloom-ring { fill: none; stroke: var(--cyan); }
-.bloom-ring.depth-0 { opacity: 0.34; stroke-width: 1.1; }
-.bloom-ring.depth-1 { opacity: 0.275; stroke-width: 0.95; }
-.bloom-ring.depth-2 { opacity: 0.21; stroke-width: 0.8; }
-.bloom-ring.depth-3 { opacity: 0.145; stroke-width: 0.7; }
-.bloom-ring.depth-4 { opacity: 0.08; stroke-width: 0.6; }
+.core-bloom { pointer-events: none; opacity: .9; }
+.bloom-ring { fill: none; stroke: var(--accent); }
+.bloom-ring.depth-0 { opacity: 0.52; stroke-width: 1.35; }
+.bloom-ring.depth-1 { opacity: 0.42; stroke-width: 1.15; }
+.bloom-ring.depth-2 { opacity: 0.32; stroke-width: 1; }
+.bloom-ring.depth-3 { opacity: 0.23; stroke-width: 0.85; }
+.bloom-ring.depth-4 { opacity: 0.15; stroke-width: 0.7; }
 .tick { stroke: rgba(127, 163, 199, .55); stroke-width: .28; }
 .tick.major { stroke: rgba(220, 235, 255, .9); stroke-width: .5; }
 @keyframes ring-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-.accent-dot { fill: rgba(255, 176, 0, .85); }
+.accent-dot { fill: var(--accent-secondary); }
 .accent-ring { animation: ring-spin 42s linear infinite; transform-origin: 50px 50px; }
 
 /* STAGE A-REV item 2: HUD widgets. Line-art only - a bar is a rule with a fill, a sparkline is one
@@ -996,22 +1096,18 @@ body {
   background: linear-gradient(90deg, rgba(127, 163, 199, .85), rgba(255, 176, 0, .9)); }
 ${BAR_FILL_RULES}
 .hud-bar-value { color: rgba(220, 235, 255, .9); font-size: .72em; font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; }
-.hud-spark { width: 100%; height: 22px; color: rgba(127, 163, 199, .8); display: block; padding: .3em 0 .1em; }
-.hud-row { display: flex; align-items: baseline; justify-content: space-between; gap: .6em; padding: .16em 0; border-bottom: 1px solid rgba(127, 163, 199, .1); }
+.hud-spark { width: 100%; height: 44px; color: var(--accent); display: block; padding: .3em 0 .1em; }
+.hud-row { display: flex; align-items: baseline; justify-content: space-between; gap: .75em; padding: .3em 0; border-bottom: 1px solid rgba(127, 163, 199, .1); }
 .hud-row-main { color: rgba(220, 235, 255, .92); font-size: .78em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hud-row-meta { color: rgba(127, 163, 199, .7); font-size: .7em; letter-spacing: .03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hud-row.risk-high .hud-row-meta, .hud-row.risk-critical .hud-row-meta { color: rgba(225, 6, 0, .95); }
 
 /* A collapsed module takes no box at all. Not "hidden but occupying space" - absent. */
 .module[data-empty="true"] { display: none !important; }
-.pblock { fill: none; stroke: rgba(127, 163, 199, .22); stroke-width: 1.1; }
-.pblock.on { stroke: var(--cyan); filter: drop-shadow(0 0 1.2px rgba(0, 229, 255,.8)); }
-.core-glyph path { fill: none; stroke: var(--cyan); stroke-width: .7; }
-.core-glyph circle { fill: var(--cyan); }
-.core-word {
-  margin: .5rem 0 0; font-size: 1.05rem; letter-spacing: .3em; text-transform: uppercase;
-  color: var(--ink); text-align: center;
-}
+.pblock { fill: none; stroke: rgba(127, 163, 199, .48); stroke-width: 1.7; }
+.pblock.on { stroke: var(--accent); stroke-width: 2.2; filter: drop-shadow(0 0 2px var(--accent)); }
+.core-glyph path { fill: none; stroke: var(--accent); stroke-width: .7; }
+.core-glyph circle { fill: var(--accent); }
 .core-sub { margin: .1rem 0 0; color: var(--muted); font-size: .74rem; text-align: center; }
 .core-progress-note { margin: .15rem 0 0; color: var(--muted); font-size: .66rem; letter-spacing: .04em; text-align: center; }
 .scene-header #scene-sound {
@@ -1028,6 +1124,7 @@ ${BAR_FILL_RULES}
 .scene-header #scene-cloud[aria-pressed="true"] { color: var(--cyan); border-color: rgba(0, 229, 255,.45); }
 body[data-core-state="degraded"] .core-word { color: var(--amber); }
 body[data-core-state="lockdown"] .core-word { color: var(--ink); text-shadow: 0 0 8px rgba(225, 6, 0, .95); }
+body[data-core-state="engaged"] .core-word { color: var(--accent-secondary); text-shadow: 0 0 8px rgba(255, 176, 0, .4); }
 
 /* A1: the docked command line. Docked at the bottom of the viewport, never scrolling away. */
 .scene-command {
@@ -1059,8 +1156,7 @@ body[data-core-state="lockdown"] .core-word { color: var(--ink); text-shadow: 0 
 .preview-tag { color: var(--amber) !important; border-color: rgba(255, 176, 0,.5) !important; }
 /* STAGE A RESIDUAL (item 1): the state tag is a SENTENCE, not a word, so it may not stretch the 48px
    header or push the command line down. It is bounded, truncated with an ellipsis, and carries the full
-   text in the title attribute for a pointer. The colour follows the accent, so ULTRON reads cool and
-   ENGAGED reads red without any per-state CSS. */
+   text in title/aria-label. Text stays ink for contrast; the border carries the identity accent. */
 /* THE SEPARATE STATUS CHIP. Critical-incident styling, because that is what it means, and it follows the
    same header rules as the state tag: a nowrap row whose every other child is flex: 0 0 auto, so this one
    must be able to YIELD. It is short by construction (one word), but a chip that cannot shrink is how the
@@ -1075,7 +1171,7 @@ body[data-core-state="lockdown"] .core-word { color: var(--ink); text-shadow: 0 
   }
   .scene-header .persona-status { display: inline-block; max-width: 8ch; }
 }
-.state-tag { color: var(--accent) !important; border-color: currentColor !important;
+.state-tag { color: var(--ink) !important; border-color: var(--accent) !important;
   /* It must SHRINK, not just be capped. Every child of the header is flex: 0 0 auto (the header is a
      nowrap row and nothing in it may reflow), so a tag with only a max-width keeps its full intrinsic
      width and pushes the badges after it out of a 48px box that has overflow:hidden. The fix is to make
@@ -1092,6 +1188,24 @@ body[data-core-state="lockdown"] .core-word { color: var(--ink); text-shadow: 0 
 
 /* A1.5: 48px desktop, 44px phone. The gate picks the threshold by viewport width, so the stylesheet has
    to change at the same boundary or the two disagree at exactly one width. */
+@media (min-width: 721px) {
+  /* Fix the single desktop/tablet grid row to the flex-allocated main band; long rails scroll internally. */
+  .scene-main { grid-template-rows: minmax(0, 1fr); }
+  /* The Core's area is its square diameter squared. The 64vw cap lets each live module retain enough
+     height for a readable row and its own scroll box; the main band still caps the rail to available space. */
+  .scene-rail { max-height: min(100%, 64vw); }
+}
+@media (max-width: 900px) and (min-width: 721px) {
+  /* Tablet columns are narrow, so preserve a little line separation without wasting the scroll viewport. */
+  .module { gap: .28rem; }
+  .module-body li { padding: .22rem 0; }
+  .hud-row { padding: .2em 0; }
+  /* Keep the single-row HUD inside tablet widths without clipping an enabled control. */
+  .scene-header { gap: .25rem; padding-inline: .35rem; }
+  .scene-header > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #owner-badge, #scene-daemon, #scene-status { display: none; }
+  .scene-header #scene-sound { flex: 0 0 auto; }
+}
 @media (max-width: 720px) {
   .scene-header { height: 44px; min-height: 44px; max-height: 44px; font-size: .66rem; gap: .35rem; }
   /* T-52 REVIEW item c: on one 44px row every reading yields width (basis 0, shrink allowed,
@@ -1145,9 +1259,12 @@ body[data-core-state="lockdown"] .core-word { color: var(--ink); text-shadow: 0 
     padding: .4rem;
     box-sizing: border-box;
   }
-  .scene-rail { min-width: 0; max-width: 100%; overflow-x: auto; }
-  .module h2 { font-size: .6rem; letter-spacing: .12em; margin-bottom: .25rem; }
+  .scene-rail { align-self: start; min-width: 0; max-width: 100%; overflow-x: auto; }
+  .module { gap: .24rem; }
+  .module h2 { font-size: .6rem; line-height: 1.35; letter-spacing: .12em; margin: 0; }
   .module-body { max-height: 84px; }
+  .module-body li { padding: .18rem 0; }
+  .module-body > li + li { margin-top: .04rem; }
 
   /* B4: ON A PHONE THE MODULES ARE SWIPEABLE CARDS, NOT SQUEEZED DESKTOP PANELS.
      A rail becomes a horizontal scroll-snap strip: one module per screen width, snapped, with the next
@@ -1242,6 +1359,10 @@ export const SCENE_CLIENT = `'use strict';
    the rotation is measurable by sampling transforms - which is what the acceptance walk does. */
 (function () {
   var SCHEMA = '${SCENE_SCHEMA}';
+  // This marker is rendered only by an explicitly configured test harness server; query strings
+  // cannot enable it. The ordinary /scene response has no test API or window export.
+  var testMode = document.body.hasAttribute('data-apex-scene-test-mode');
+  var testApi = {};
   var progressPresentation = ${progressPresentation.toString()};
   var layers = Array.prototype.slice.call(document.querySelectorAll('.ring-layer'));
   var blocks = Array.prototype.slice.call(document.querySelectorAll('.pblock'));
@@ -1260,6 +1381,7 @@ export const SCENE_CLIENT = `'use strict';
   var STEPDOWN = ${JSON.stringify(STEPDOWN_TABLE)};
   // A-REV item 6: the identity shape table, serialised from the one the module exports.
   var SHAPES = ${JSON.stringify(SHAPE_BY_IDENTITY)};
+  var IDENTITY_SPEEDS = ${JSON.stringify(SPEED_BY_IDENTITY)};
   var MAX_STAGE = ${MAX_STAGE};
   var stage = 0;
   var stageOverride = null;   // null = auto
@@ -1298,7 +1420,7 @@ export const SCENE_CLIENT = `'use strict';
     var elapsed = now - windowStart;
     if (elapsed >= 1000) {
       fps = Math.round((frames * 1000) / elapsed);
-      window.__apexFps = fps;
+      if (testMode) window.__apexFps = fps;
       frames = 0;
       windowStart = now;
     }
@@ -1327,27 +1449,24 @@ export const SCENE_CLIENT = `'use strict';
   });
   schedule();
 
+  function setStage(next) {
+    var value = Math.max(0, Math.min(MAX_STAGE, Math.round(Number(next) || 0)));
+    stage = value;
+    document.documentElement.setAttribute('data-core-stage', String(value));
+    return value;
+  }
+
   // Expose the loop's own numbers so the walk can read them rather than infer them.
-  window.__apexScene = {
-    schema: SCHEMA,
+  testApi = {
     readFps: function () { return fps; },
     ringCount: function () { return layers.length; },
     tickCount: function () { return document.querySelectorAll('.tick').length; },
     blockCount: function () { return blocks.length; },
     stage: function () { return stage; },
-    maxStage: function () { return MAX_STAGE; },
-    stepdown: function () { return STEPDOWN; },
-    dropped: function () { return (STEPDOWN[stage] || { dropped: [] }).dropped.slice(); },
-    setStage: function (next) {
-      var value = Math.max(0, Math.min(MAX_STAGE, Math.round(Number(next) || 0)));
-      stage = value;
-      document.documentElement.setAttribute('data-core-stage', String(value));
-      return value;
-    },
-    angles: function () { return angles.slice(); },
     startAngles: function () { return startAngles.slice(); },
     reducedMotion: reduced,
   };
+  if (testMode) window.__apexScene = testApi;
 
   // --- progress -------------------------------------------------------------------------------
   // Bound to a real value or absent. "n/a" is rendered as an empty arc plus a stated reason, never as a
@@ -1358,31 +1477,33 @@ export const SCENE_CLIENT = `'use strict';
     // identity changes, so a cached array would keep painting nodes that are no longer in the document -
     // the arc would go blank on identity change and nothing would report it.
     var live = document.querySelectorAll('.progress-arc .pblock');
-    lastProgress = value === null || value === undefined ? null : value;
+    var progressValue = typeof value === 'number' && Number.isFinite(value)
+      ? Math.max(0, Math.min(1, value)) : null;
+    lastProgress = progressValue;
     var list = [];
     for (var index = 0; index < live.length; index += 1) list.push(live[index]);
     var total = list.length || 1;
-    var filled = value === null || value === undefined ? 0 : Math.round(value * total);
+    var filled = progressValue === null ? 0 : Math.round(progressValue * total);
     for (var i = 0; i < list.length; i += 1) {
       if (i < filled) list[i].classList.add('on'); else list[i].classList.remove('on');
     }
     document.documentElement.setAttribute('data-progress',
-      value === null || value === undefined ? 'n/a' : String(value));
+      progressValue === null ? 'n/a' : String(progressValue));
     // A2: the arc says which of the two it is. An empty arc with no explanation is indistinguishable
     // from an arc that failed to bind, so the reason is written next to it.
     var note = document.getElementById('core-progress-note');
     if (note) {
-      note.textContent = value === null || value === undefined
+      note.textContent = progressValue === null
         ? 'progress n/a — ' + (unavailableReason || 'task progress unavailable')
-        : filled + '/' + total + ' blocks — ' + Math.round(value * 100) + '% of active task steps completed';
+        : filled + '/' + total + ' blocks — ' + Math.round(progressValue * 100) + '% of active task steps completed';
     }
     return filled;
   }
-  window.__apexScene.setProgress = setProgress;
+  testApi.setProgress = setProgress;
   setProgress(null);
 
   // --- the state word -------------------------------------------------------------------------
-  var ORDER = ['INITIALIZING', 'LOCKDOWN', 'DEGRADED', 'EXECUTING', 'TYPING -> Notepad', 'THINKING', 'AWAITING APPROVAL', 'IDLE'];
+  var ORDER = ['INITIALIZING', 'LOCKDOWN', 'ENGAGED', 'DEGRADED', 'EXECUTING', 'TYPING -> Notepad', 'THINKING', 'AWAITING APPROVAL', 'IDLE'];
   var lastWord = 'INITIALIZING';
   var lastWordReason = '';
   function setState(word, reason) {
@@ -1392,9 +1513,12 @@ export const SCENE_CLIENT = `'use strict';
     wordEl.textContent = next;
     subEl.textContent = reason || '';
     body.setAttribute('data-core-state', next.toLowerCase().replace(/ /g, '-'));
+    var labels = document.querySelectorAll('.core-state-label');
+    for (var i = 0; i < labels.length; i += 1) {
+      labels[i].classList.toggle('is-current', labels[i].getAttribute('data-state-label') === next);
+    }
     return next;
   }
-  window.__apexScene.setState = setState;
 
   // --- the daemon badge ------------------------------------------------------------------------
   //
@@ -1554,8 +1678,8 @@ export const SCENE_CLIENT = `'use strict';
       el.hidden = true;
     }
     if (!changed) return;
-    if (window.__apexScene && typeof window.__apexScene.positionBeams === 'function') {
-      window.__apexScene.positionBeams();
+    if (typeof positionBeams === 'function') {
+      positionBeams();
     }
   }
 
@@ -1821,6 +1945,7 @@ export const SCENE_CLIENT = `'use strict';
       at: reading.at || null,
       resources: reading.resources !== undefined ? reading.resources : (live.lastReading ? live.lastReading.resources : null),
       processes: reading.processes !== undefined ? reading.processes : (live.lastReading ? live.lastReading.processes : null),
+      ports: reading.ports !== undefined ? reading.ports : (live.lastReading ? live.lastReading.ports : null),
       git: reading.git !== undefined ? reading.git : (live.lastReading ? live.lastReading.git : null),
       executive: reading.executive !== undefined ? reading.executive : (live.lastReading ? live.lastReading.executive : null),
     };
@@ -1845,8 +1970,8 @@ export const SCENE_CLIENT = `'use strict';
       if (spec.view) updateModule(id, reading);
       else mountModule(id, reading);
     }
-    if (window.__apexScene && typeof window.__apexScene.positionBeams === 'function') {
-      window.__apexScene.positionBeams();
+    if (typeof positionBeams === 'function') {
+      positionBeams();
     }
   }
 
@@ -1923,7 +2048,7 @@ export const SCENE_CLIENT = `'use strict';
       noteEl.className = 'hud-graph-short';
       var svgEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svgEl.setAttribute('class', 'hud-spark');
-      svgEl.setAttribute('viewBox', '0 0 ' + w + ' 24');
+      svgEl.setAttribute('viewBox', '0 0 ' + w + ' 40');
       svgEl.setAttribute('preserveAspectRatio', 'none');
       svgEl.setAttribute('aria-hidden', 'true');
       var polyEl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
@@ -1948,7 +2073,7 @@ export const SCENE_CLIENT = `'use strict';
     note.hidden = wantsLine;
     svg.hidden = !wantsLine;
     if (wantsLine) {
-      poly.setAttribute('points', sparkPoints(samples, w, 24));
+      poly.setAttribute('points', sparkPoints(samples, w, 40));
     } else {
       note.textContent = samples.length === 1 ? '1 sample - no line yet' : 'no samples yet';
     }
@@ -2175,10 +2300,36 @@ export const SCENE_CLIENT = `'use strict';
     },
   });
 
+  // --- 5b. LISTENING PORTS ----------------------------------------------------------------------
+  defineModule({
+    id: 'ports', listId: 'scene-ports', source: '/api/system/telemetry listening ports', tier: 'measured',
+    has: function (reading) { return !!(reading && reading.ports && reading.ports.available === true && Array.isArray(reading.ports.top) && reading.ports.top.length > 0); },
+    mount: function (_reading, list) {
+      var rows = [];
+      for (var i = 0; i < 5; i += 1) {
+        var row = hudRow('', ''); list.appendChild(row);
+        rows.push({ row: row, main: row.querySelector('.hud-row-main'), meta: row.querySelector('.hud-row-meta') });
+      }
+      return { rows: rows };
+    },
+    update: function (view, reading) {
+      var ports = reading.ports.top.slice(0, view.rows.length);
+      view.rows.forEach(function (cell, index) {
+        var port = ports[index];
+        cell.row.hidden = !port;
+        if (!port) return;
+        cell.main.textContent = String(port.protocol || 'protocol unavailable') + ' ' + String(port.localAddress || 'address unavailable') + ':' + String(Number.isInteger(port.localPort) ? port.localPort : 'unavailable');
+        cell.meta.textContent = String(port.processName || 'process unavailable');
+      });
+    },
+  });
+
   // --- 6. WORKSPACE (git) -----------------------------------------------------------------------
   defineModule({
     id: 'git', listId: 'scene-git', source: '/api/state git (workspace sensor)', tier: 'measured',
-    has: function (reading) { return !!(reading && reading.git && reading.git.available === true); },
+    // Keep the workspace row present when the sensor explicitly says unavailable, but never invent a
+    // branch or digest. A visible n/a state is more useful than a blank third column.
+    has: function (reading) { return !!reading; },
     mount: function (reading, list) {
       var branch = hudRow('', '');
       var head = hudRow('', '');
@@ -2187,10 +2338,16 @@ export const SCENE_CLIENT = `'use strict';
       return { branch: branch, head: head, dirty: dirty };
     },
     update: function (view, reading) {
-      var git = reading.git;
+      var git = reading && reading.git;
       function set(row, left, right) {
         row.querySelector('.hud-row-main').textContent = left;
         row.querySelector('.hud-row-meta').textContent = right;
+      }
+      if (!git || git.available !== true) {
+        set(view.branch, 'workspace status n/a', 'sensor');
+        set(view.head, git && git.reason ? git.reason : 'workspace reading unavailable', 'source');
+        set(view.dirty, 'no Git counts claimed', 'n/a');
+        return;
       }
       set(view.branch, git.branch || 'detached', 'branch');
       set(view.head, git.head || '--', 'HEAD');
@@ -2229,6 +2386,49 @@ export const SCENE_CLIENT = `'use strict';
         e.pendingApprovals === 0 ? 'nothing waiting' : e.pendingApprovals + ' waiting',
         e.pendingApprovals === 0 ? 'clear' : 'needs you');
       set(view.progress, e.runningTasks + ' running', e.pausedTasks + ' paused');
+    },
+  });
+
+  // --- 7b. MISSIONS -----------------------------------------------------------------------------
+  defineModule({
+    id: 'missions', listId: 'scene-missions', source: '/api/state tasks', tier: 'derived',
+    has: function (reading) { return !!(reading && reading.executive && reading.executive.available === true && Array.isArray(reading.executive.missionItems)); },
+    mount: function (_reading, list) {
+      var rows = [];
+      for (var i = 0; i < 4; i += 1) { var row = hudRow('', ''); list.appendChild(row); rows.push({ row: row, main: row.querySelector('.hud-row-main'), meta: row.querySelector('.hud-row-meta') }); }
+      return { rows: rows };
+    },
+    update: function (view, reading) {
+      var items = reading.executive.missionItems.slice(0, view.rows.length);
+      if (items.length === 0) {
+        view.rows[0].row.hidden = false;
+        view.rows[0].main.textContent = 'no active missions';
+        view.rows[0].meta.textContent = 'idle';
+      }
+      view.rows.forEach(function (cell, index) {
+        var item = items[index];
+        if (items.length === 0 && index === 0) return;
+        cell.row.hidden = !item;
+        if (item) { cell.main.textContent = item.title; cell.meta.textContent = item.status; }
+      });
+    },
+  });
+
+  // --- 7c. ATTENTION -----------------------------------------------------------------------------
+  defineModule({
+    id: 'attention', listId: 'scene-attention', source: '/api/state advisories + alerts', tier: 'derived',
+    has: function (reading) { return !!(reading && reading.executive && reading.executive.available === true && Array.isArray(reading.executive.attentionItems) && reading.executive.attentionItems.length > 0); },
+    mount: function (_reading, list) {
+      var rows = [];
+      for (var i = 0; i < 4; i += 1) { var row = hudRow('', ''); list.appendChild(row); rows.push({ row: row, main: row.querySelector('.hud-row-main'), meta: row.querySelector('.hud-row-meta') }); }
+      return { rows: rows };
+    },
+    update: function (view, reading) {
+      var items = reading.executive.attentionItems.slice(0, view.rows.length);
+      view.rows.forEach(function (cell, index) {
+        var item = items[index]; cell.row.hidden = !item;
+        if (item) { cell.main.textContent = item.title; cell.meta.textContent = item.severity; }
+      });
     },
   });
 
@@ -2356,11 +2556,9 @@ export const SCENE_CLIENT = `'use strict';
     },
   });
 
-  window.__apexScene.defineModule = defineModule;
-  window.__apexScene.applyReading = applyReading;
-  window.__apexScene.markStale = markStale;
+  testApi.applyReading = applyReading;
   /** The last reading, reduced to the sections the modules care about. For the walk's diagnostics. */
-  window.__apexScene.lastReading = function () {
+  testApi.lastReading = function () {
     if (!live.lastReading) return null;
     var r = live.lastReading;
     return {
@@ -2387,11 +2585,11 @@ export const SCENE_CLIENT = `'use strict';
    * Reading the current section and varying two numbers inside it is the only way to change a value without
    * changing which sources exist - which is the difference between a steady state and a cut.
    */
-  window.__apexScene.resourcesSnapshot = function () {
+  testApi.resourcesSnapshot = function () {
     if (!live.lastReading || !live.lastReading.resources) return null;
     try { return JSON.parse(JSON.stringify(live.lastReading.resources)); } catch (error) { return null; }
   };
-  window.__apexScene.live = function () {
+  testApi.live = function () {
     var state = { seq: live.seq, degraded: live.degraded, modules: {}, rows: {} };
     var ids = Object.keys(live.modules);
     for (var i = 0; i < ids.length; i += 1) {
@@ -2428,8 +2626,6 @@ export const SCENE_CLIENT = `'use strict';
     list.setAttribute('data-source', sourceWord || '');
     return true;
   }
-  window.__apexScene.renderModule = renderModule;
-  window.__apexScene.moduleState = function () { return Object.assign({}, moduleState); };
 
   // --- the command line -------------------------------------------------------------------------
   var form = document.getElementById('scene-command');
@@ -2460,8 +2656,7 @@ export const SCENE_CLIENT = `'use strict';
   function finishReply() {
     if (typing) { window.clearInterval(typing); typing = null; reply.textContent = pendingText; }
   }
-  window.__apexScene.typeReply = typeReply;
-  window.__apexScene.finishReply = finishReply;
+  testApi.finishReply = finishReply;
 
   // STAGE A-REV item 4: THE COMMAND BAR ACTUALLY DISPATCHES.
   //
@@ -2639,6 +2834,13 @@ export const SCENE_CLIENT = `'use strict';
     if (state.killSwitch && state.killSwitch.active === true) {
       return { word: 'LOCKDOWN', reason: state.killSwitch.reason || 'kill switch engaged' };
     }
+    var incidentPressure = state.hud && state.hud.stepDown && state.hud.stepDown.auto
+      && state.hud.stepDown.auto.pressure && state.hud.stepDown.auto.pressure.level === 'critical';
+    var incidentAdvisories = state.perception && Array.isArray(state.perception.advisories)
+      && state.perception.advisories.some(function (entry) { return entry && entry.critical === true; });
+    if (incidentPressure || incidentAdvisories) {
+      return { word: 'ENGAGED', reason: incidentPressure ? 'ResourceFabric reports critical pressure' : 'Sentinel reports a critical advisory' };
+    }
     if (approvals.total > 0) {
       return { word: 'AWAITING APPROVAL', reason: approvals.total + ' waiting on you' };
     }
@@ -2702,13 +2904,19 @@ export const SCENE_CLIENT = `'use strict';
           autonomyReadonly: state.autonomy && state.autonomy.readonly === true,
           auditEvents: Number(runtime.counts && runtime.counts.eventsProcessed) || 0,
           approvalRows: approvalItems,
+          missionItems: tasksList.slice(0, 4).map(function (task) {
+            return { title: String(task && (task.title || task.summary || task.id) || 'unavailable'), status: String(task && task.status || 'unavailable') };
+          }),
+          attentionItems: advisories.concat(alerts).slice(0, 4).map(function (item) {
+            return { title: String(item && (item.summary || item.alertClass) || 'unavailable'), severity: String(item && item.severity || 'unavailable') };
+          }),
         };
         applyReading({ at: new Date().toISOString(), executive: executive });
 
         // Local autonomy stage is a real reading; show it when the fabric reports one.
         var stage = state.hud && state.hud.stepDown && state.hud.stepDown.auto
           ? state.hud.stepDown.auto.stage : 0;
-        window.__apexScene.setStage(stage);
+        setStage(stage);
 
         lastRead = { at: new Date().toISOString(), ok: true, failures: [] };
         return lastRead;
@@ -2778,6 +2986,7 @@ export const SCENE_CLIENT = `'use strict';
       at: reading.at || frame.at || new Date().toISOString(),
       resources: reading.resources || null,
       processes: reading.processes || null,
+      ports: reading.ports || null,
       git: reading.git || null,
       executive: executive,
       schema: reading.schema || null,
@@ -2897,18 +3106,18 @@ export const SCENE_CLIENT = `'use strict';
    *
    * They only ever stop and start the stream the page already had; neither can fabricate a reading.
    */
-  window.__apexScene.cutStream = function () {
+  testApi.cutStream = function () {
     if (!eventSource) return { closed: false, reason: 'no stream was opened' };
     try { eventSource.close(); } catch (error) { return { closed: false, reason: String(error) }; }
     eventSource = null;
     return { closed: true, cutAt: Date.now() };
   };
-  window.__apexScene.reopenStream = function () {
+  testApi.reopenStream = function () {
     var was = eventSource;
     connectStream();
     return { reopened: !!eventSource && eventSource !== was, connected: !!(eventSource && eventSource.readyState === 1) };
   };
-  window.__apexScene.stream = function () {
+  testApi.stream = function () {
     return {
       connected: !!(eventSource && eventSource.readyState === 1),
       readyState: eventSource ? eventSource.readyState : -1,
@@ -2918,11 +3127,8 @@ export const SCENE_CLIENT = `'use strict';
       staleAfterMs: STALE_AFTER_MS,
     };
   };
-  window.__apexScene.noteFrame = noteFrame;
-  window.__apexScene.refreshExecutive = refreshExecutive;
 
-  window.__apexScene.refresh = refresh;
-  window.__apexScene.lastRead = function () { return lastRead; };
+  testApi.refresh = refresh;
 
   // --- optional sound, OFF by default, with a mute control ---------------------------------------
   // Output only. There is no microphone path here: the page cannot listen, and the mute control is the
@@ -2952,7 +3158,6 @@ export const SCENE_CLIENT = `'use strict';
       if (soundOn) chime();
     });
   }
-  window.__apexScene.sound = function () { return { on: soundOn, context: audioCtx !== null }; };
 
   // --- A5: the phone tab bar -------------------------------------------------------------------
   //
@@ -2975,7 +3180,6 @@ export const SCENE_CLIENT = `'use strict';
       if (target.scrollIntoView) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
   });
-  window.__apexScene.tabs = function () { return tabs.length; };
 
   // --- A4: identities ---------------------------------------------------------------------------
   //
@@ -3002,7 +3206,7 @@ export const SCENE_CLIENT = `'use strict';
     var entry = IDENTITIES.filter(function (candidate) { return candidate.id === resolved.id; })[0] || {
       id: 'unavailable', persona: 'PERSONA UNAVAILABLE', stateDriven: false, framing: 'no runtime persona signal is available',
     };
-    var accent = ACCENTS[entry.id] || 'cyan';
+    var accent = ACCENTS[entry.id] || 'unavailable';
     document.documentElement.setAttribute('data-identity', entry.id);
     document.documentElement.setAttribute('data-accent', accent);
     document.documentElement.setAttribute('data-identity-locked', resolved.locked ? 'true' : 'false');
@@ -3031,8 +3235,12 @@ export const SCENE_CLIENT = `'use strict';
         var why = entry.framing || entry.persona;
         if (resolved.signals && resolved.signals.incidentReason) why += ' - ' + resolved.signals.incidentReason;
         stateTag.textContent = why;
+        stateTag.setAttribute('title', why);
+        stateTag.setAttribute('aria-label', why);
       } else {
         stateTag.textContent = '';
+        stateTag.removeAttribute('title');
+        stateTag.removeAttribute('aria-label');
       }
     }
     // A-REV item 5: NO inline style, even through the CSSOM.
@@ -3067,7 +3275,7 @@ export const SCENE_CLIENT = `'use strict';
       statusMode: statusMode === '' ? null : statusMode,
     };
   }
-  window.__apexScene.applyIdentity = applyIdentity;
+  testApi.applyIdentity = applyIdentity;
 
   /**
    * Rebuild the Core's ring, tick and block bands for an identity.
@@ -3079,13 +3287,15 @@ export const SCENE_CLIENT = `'use strict';
    * it can see without importing the module into the page.
    */
   function applyStructure(identityId) {
-    var shape = SHAPES[identityId] || SHAPES.classic;
+    // An unresolved identity uses the neutral baseline geometry, not another persona's fingerprint.
+    var shape = SHAPES[identityId] || { ringCount: 5, tickCount: 72, blockCount: 20, cellCount: 24, ringSpacing: 1 };
     var ns = 'http://www.w3.org/2000/svg';
     var svg = document.getElementById('core-svg');
     if (!svg) return;
     document.documentElement.setAttribute('data-ring-count', String(shape.ringCount));
     document.documentElement.setAttribute('data-tick-count', String(shape.tickCount));
     document.documentElement.setAttribute('data-block-count', String(shape.blockCount));
+    document.documentElement.setAttribute('data-cell-count', String(shape.cellCount));
 
     // RINGS: the count is the identity's, in both directions.
     //
@@ -3095,15 +3305,15 @@ export const SCENE_CLIENT = `'use strict';
     var layerGroup = svg.querySelector('g.ring-layer');
     layerGroup = layerGroup ? layerGroup.parentNode : null;
     if (layerGroup) {
-      var layers = Array.prototype.slice.call(svg.querySelectorAll('g.ring-layer'));
+      var ringNodes = Array.prototype.slice.call(svg.querySelectorAll('g.ring-layer'));
       // Remove the surplus.
-      for (var extra = shape.ringCount; extra < layers.length; extra += 1) {
-        layerGroup.removeChild(layers[extra]);
+      for (var extra = shape.ringCount; extra < ringNodes.length; extra += 1) {
+        layerGroup.removeChild(ringNodes[extra]);
       }
       // Add what is missing, re-using the base radii so the spacing stays visually even.
-      var baseRadii = [46, 40, 33, 26, 19, 15, 11];
-      for (var want = layers.length; want < shape.ringCount; want += 1) {
-        var radius = baseRadii[want % baseRadii.length];
+      var baseRadii = [46, 40, 33, 26, 19, 15, 11, 8];
+      for (var want = ringNodes.length; want < shape.ringCount; want += 1) {
+        var radius = baseRadii[want % baseRadii.length] * shape.ringSpacing;
         var dash = want % 2 === 0 ? '2 6' : 'none';
         var group = document.createElementNS(ns, 'g');
         group.setAttribute('class', 'ring-layer');
@@ -3129,6 +3339,8 @@ export const SCENE_CLIENT = `'use strict';
       for (var index = 0; index < live.length; index += 1) {
         live[index].hidden = false;
         live[index].setAttribute('data-direction', index % 2 === 0 ? 'clockwise' : 'anticlockwise');
+        var ringCircle = live[index].querySelector('circle.core-ring');
+        if (ringCircle) ringCircle.setAttribute('r', String(baseRadii[index % baseRadii.length] * shape.ringSpacing));
       }
     }
 
@@ -3152,14 +3364,35 @@ export const SCENE_CLIENT = `'use strict';
       }
     }
 
+    // Cells: rebuild the small rounded-cell ring at the identity's structural density.
+    var cellBand = svg.querySelector('g.cell-ring');
+    if (cellBand) {
+      while (cellBand.firstChild) cellBand.removeChild(cellBand.firstChild);
+      var cellCount = Math.max(24, shape.cellCount || 24);
+      var cellRadius = 22.5;
+      for (var cellIndex = 0; cellIndex < cellCount; cellIndex += 1) {
+        var cellAngle = (cellIndex / cellCount) * 360 - 90;
+        var cellRad = (cellAngle * Math.PI) / 180;
+        var cellX = (50 + Math.cos(cellRad) * cellRadius).toFixed(3);
+        var cellY = (50 + Math.sin(cellRad) * cellRadius).toFixed(3);
+        var cell = document.createElementNS(ns, 'rect');
+        cell.setAttribute('class', 'core-cell');
+        cell.setAttribute('data-cell', String(cellIndex));
+        cell.setAttribute('x', cellX); cell.setAttribute('y', cellY);
+        cell.setAttribute('width', '1.25'); cell.setAttribute('height', '2.8'); cell.setAttribute('rx', '0.625');
+        cell.setAttribute('transform', 'rotate(' + cellAngle.toFixed(3) + ' ' + cellX + ' ' + cellY + ')');
+        cellBand.appendChild(cell);
+      }
+    }
+
     // Blocks: rebuild at the identity's count. Their FILL is still driven by real progress; changing the
     // count changes the resolution of the reading, not the reading.
     var arc = svg.querySelector('g.progress-arc');
     if (arc) {
       while (arc.firstChild) arc.removeChild(arc.firstChild);
       var blocks = shape.blockCount;
-      var span = 360 / blocks - 2.4;
-      var radius = 12.5;
+      var span = 360 / blocks - 2.2;
+      var radius = 47.5;
       for (var b = 0; b < blocks; b += 1) {
         var from = -90 + (b * 360) / blocks;
         var to = from + span;
@@ -3176,11 +3409,20 @@ export const SCENE_CLIENT = `'use strict';
       // Re-apply the current reading at the new resolution.
       setProgress(lastProgress);
     }
+    var priorAngles = angles.slice();
+    layers = Array.prototype.slice.call(svg.querySelectorAll('g.ring-layer'));
+    angles = layers.map(function (_layer, index) { return priorAngles[index] === undefined ? phaseRandom() * 360 : priorAngles[index]; });
+    startAngles = angles.slice();
+    var identityScale = IDENTITY_SPEEDS[identityId] === 0 ? 0 : (IDENTITY_SPEEDS[identityId] || 1);
+    var baseSpeeds = [4.5, -3.2, 7.5, -11, 16, -19, 22, -25];
+    for (var speedIndex = 0; speedIndex < layers.length; speedIndex += 1) {
+      layers[speedIndex].setAttribute('data-speed', String((baseSpeeds[speedIndex % baseSpeeds.length] || 1) * identityScale));
+      layers[speedIndex].setAttribute('data-direction', (baseSpeeds[speedIndex % baseSpeeds.length] || 1) < 0 ? 'anticlockwise' : 'clockwise');
+    }
   }
-  window.__apexScene.applyStructure = applyStructure;
   // A-REV item 6: the identity ids, for the browser test that walks ALL of them. Published from the list
   // the selector is built from, so the test can never walk a stale set.
-  window.__apexScene.identityIds = function () {
+  testApi.identityIds = function () {
     return IDENTITIES.map(function (entry) { return entry.id; });
   };
 
@@ -3213,9 +3455,9 @@ export const SCENE_CLIENT = `'use strict';
 
     // The Core's own edge, not its centre: the beam starts where the Core stops, so no line crosses the
     // glyph. A module to the left of the Core is reached from the Core's left edge, and vice versa.
-    var edgeLeft = hub.left - host.left;
-    var edgeRight = hub.right - host.left;
-    var edgeY = hub.top - host.top + hub.height / 2;
+    var hubCenterX = hub.left - host.left + hub.width / 2;
+    var hubCenterY = hub.top - host.top + hub.height / 2;
+    var ringRadius = Math.min(hub.width, hub.height) * 0.485;
 
     var drawn = [];
     var modules = document.querySelectorAll('.module');
@@ -3234,10 +3476,17 @@ export const SCENE_CLIENT = `'use strict';
       var boxRight = box.right - host.left;
       var boxTop = box.top - host.top;
       var boxBottom = box.bottom - host.top;
-      var endX = Math.max(boxLeft, Math.min(edgeLeft, boxRight));
-      if (!isLeft) endX = Math.max(boxLeft, Math.min(edgeRight, boxRight));
-      var endY = Math.max(boxTop, Math.min(edgeY, boxBottom));
-      var startX = isLeft ? edgeLeft : edgeRight;
+      var endX = isLeft ? boxRight : boxLeft;
+      var endY = Math.max(boxTop, Math.min(hubCenterY, boxBottom));
+      var targetX = endX;
+      var targetY = endY;
+      var targetDx = targetX - hubCenterX;
+      var targetDy = targetY - hubCenterY;
+      var targetLength = Math.sqrt(targetDx * targetDx + targetDy * targetDy) || 1;
+      // Start exactly at the Core's circular ring edge in the direction of the module, not at the
+      // rectangular stage bounds. The beam therefore never slices across Core labels or glyphs.
+      var startX = hubCenterX + (targetDx / targetLength) * ringRadius;
+      var startY = hubCenterY + (targetDy / targetLength) * ringRadius;
 
       // HOST COORDINATES THROUGHOUT.
       //
@@ -3264,8 +3513,8 @@ export const SCENE_CLIENT = `'use strict';
         svg.appendChild(path);
       }
       var midX = (startX + endX) / 2;
-      path.setAttribute('d', 'M' + startX.toFixed(1) + ' ' + edgeY.toFixed(1)
-        + ' C' + midX.toFixed(1) + ' ' + edgeY.toFixed(1)
+      path.setAttribute('d', 'M' + startX.toFixed(1) + ' ' + startY.toFixed(1)
+        + ' C' + midX.toFixed(1) + ' ' + startY.toFixed(1)
         + ' ' + midX.toFixed(1) + ' ' + endY.toFixed(1)
         + ' ' + endX.toFixed(1) + ' ' + endY.toFixed(1));
       // The band's own offset, so the path lands where the host-coordinate maths says it should.
@@ -3289,11 +3538,11 @@ export const SCENE_CLIENT = `'use strict';
       }
     }
     // Published for the walk, which asserts the endpoint against the box it was derived from.
-    window.__apexScene.beams = drawn;
+    testApi.beams = drawn;
     document.documentElement.setAttribute('data-beams', String(drawn.length));
     return drawn;
   }
-  window.__apexScene.positionBeams = positionBeams;
+  testApi.positionBeams = positionBeams;
 
   // Runtime identity is resolved from server-published signals only; there is no manual selector or local preference.
   function resolveIdentityRemote() {
@@ -3313,7 +3562,7 @@ export const SCENE_CLIENT = `'use strict';
       return null;
     });
   }
-  window.__apexScene.refreshIdentity = refreshIdentity;
+  testApi.refreshIdentity = refreshIdentity;
   function onIdentityVisible() {
     if (!document.hidden) refreshIdentity();
   }
@@ -3322,6 +3571,158 @@ export const SCENE_CLIENT = `'use strict';
     identityListening = true;
     document.addEventListener('visibilitychange', onIdentityVisible);
   }
+
+  // --- T53 Workshop topology viewer -------------------------------------------------------------
+  // This viewer visualizes only a stored Workshop composition. Geometry is a projection of the artifact's
+  // actual component and connection lists; it is not an execution trace or a capability claim.
+  var workshopModule = document.getElementById('module-workshop');
+  var workshopCanvas = document.getElementById('scene-workshop-canvas');
+  var workshopChoice = document.getElementById('scene-workshop-choice');
+  var workshopSource = document.getElementById('scene-workshop-source');
+  var workshopModel = null;
+  var workshopRotation = { x: -0.25, y: 0.45 };
+  var workshopPan = { x: 0, y: 0 };
+  var workshopZoom = 1;
+  var workshopDrag = null;
+  function workshopDraw() {
+    if (!workshopCanvas || !workshopModel) return;
+    var rect = workshopCanvas.getBoundingClientRect();
+    var dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+    var width = Math.max(1, Math.round(rect.width * dpr));
+    var height = Math.max(1, Math.round(rect.height * dpr));
+    if (workshopCanvas.width !== width) workshopCanvas.width = width;
+    if (workshopCanvas.height !== height) workshopCanvas.height = height;
+    var ctx = workshopCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, width, height);
+    var components = Array.isArray(workshopModel.components) ? workshopModel.components : [];
+    var connections = Array.isArray(workshopModel.connections) ? workshopModel.connections : [];
+    if (components.length === 0) return;
+    var points = [];
+    var indexById = new Map();
+    var golden = Math.PI * (3 - Math.sqrt(5));
+    for (var i = 0; i < components.length; i += 1) {
+      var y = 1 - (2 * (i + 0.5)) / components.length;
+      var radius = Math.sqrt(Math.max(0, 1 - y * y));
+      var theta = golden * i;
+      var point = { x: Math.cos(theta) * radius, y: y, z: Math.sin(theta) * radius, component: components[i] };
+      indexById.set(components[i].id, i);
+      points.push(point);
+    }
+    function project(point) {
+      var cy = Math.cos(workshopRotation.y), sy = Math.sin(workshopRotation.y);
+      var cx = Math.cos(workshopRotation.x), sx = Math.sin(workshopRotation.x);
+      var x = point.x * cy + point.z * sy;
+      var z0 = -point.x * sy + point.z * cy;
+      var y = point.y * cx - z0 * sx;
+      var z = point.y * sx + z0 * cx;
+      var perspective = 1.6 / (1.6 - z * 0.34);
+      var scale = Math.min(width, height) * 0.33 * workshopZoom * perspective;
+      return { x: width / 2 + workshopPan.x * dpr + x * scale, y: height / 2 + workshopPan.y * dpr + y * scale, z: z };
+    }
+    var projected = points.map(project);
+    ctx.lineWidth = Math.max(0.7, dpr);
+    var activeAccent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#00E5FF';
+    ctx.strokeStyle = activeAccent;
+    for (var edge = 0; edge < connections.length; edge += 1) {
+      var connection = connections[edge];
+      var fromIndex = indexById.get(connection.from);
+      var toIndex = indexById.get(connection.to);
+      if (fromIndex === undefined || toIndex === undefined) continue;
+      var from = projected[fromIndex], to = projected[toIndex];
+      ctx.globalAlpha = Math.min(.8, .36 + Math.max(from.z, to.z) * .18);
+      ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    for (var node = 0; node < projected.length; node += 1) {
+      var p = projected[node];
+      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1.5, 2.1 * dpr), 0, Math.PI * 2);
+      ctx.fillStyle = p.z < 0 ? 'rgba(127,163,199,.72)' : 'rgba(220,235,255,.95)';
+      ctx.fill();
+      if (components.length <= 8) {
+        ctx.fillStyle = 'rgba(220,235,255,.82)';
+        ctx.font = Math.max(7, 8 * dpr) + 'px system-ui';
+        ctx.fillText(String(components[node].label || components[node].id), p.x + 4 * dpr, p.y - 3 * dpr);
+      }
+    }
+  }
+  function workshopSetArtifact(artifactId) {
+    if (!artifactId) return Promise.resolve(false);
+    return readJson('/api/workshop/artifact?artifactId=' + encodeURIComponent(artifactId)).then(function (data) {
+      var artifact = data && data.artifact;
+      if (!data || data.found !== true || !artifact || !Array.isArray(artifact.components) || !Array.isArray(artifact.connections)) {
+        throw new Error('composition detail unavailable');
+      }
+      workshopModel = artifact;
+      if (workshopModule) workshopModule.setAttribute('data-empty', 'false');
+      if (workshopSource) workshopSource.textContent = 'Source: stored Workshop composition · ' + String(artifact.title || 'untitled') + ' · Evidence tier: recorded, not executed';
+      if (workshopCanvas) workshopCanvas.setAttribute('aria-label', 'Stored Workshop composition topology: ' + String(artifact.title || 'untitled') + '; not executed. Arrow keys orbit, plus or minus zoom, space resets.');
+      workshopDraw();
+      return true;
+    }).catch(function () {
+      workshopModel = null;
+      if (workshopSource) workshopSource.textContent = 'Source: unavailable · Evidence tier: unavailable';
+      if (workshopModule) workshopModule.setAttribute('data-empty', 'true');
+      return false;
+    });
+  }
+  function workshopLoad() {
+    return readJson('/api/workshop').then(function (data) {
+      var artifacts = data && Array.isArray(data.artifacts) ? data.artifacts : [];
+      if (!workshopChoice || artifacts.length === 0) {
+        if (workshopSource) workshopSource.textContent = 'Source: unavailable · Evidence tier: unavailable';
+        if (workshopModule) workshopModule.setAttribute('data-empty', 'true');
+        return false;
+      }
+      while (workshopChoice.firstChild) workshopChoice.removeChild(workshopChoice.firstChild);
+      artifacts.forEach(function (artifact) {
+        var option = document.createElement('option');
+        option.value = String(artifact.artifactId || '');
+        option.textContent = String(artifact.title || 'stored composition');
+        workshopChoice.appendChild(option);
+      });
+      return workshopSetArtifact(workshopChoice.value);
+    }).catch(function () {
+      if (workshopModule) workshopModule.setAttribute('data-empty', 'true');
+      if (workshopSource) workshopSource.textContent = 'Source: unavailable · Evidence tier: unavailable';
+      return false;
+    });
+  }
+  if (workshopChoice) workshopChoice.addEventListener('change', function () { workshopSetArtifact(workshopChoice.value); });
+  if (workshopCanvas) {
+    workshopCanvas.addEventListener('pointerdown', function (event) {
+      workshopDrag = { x: event.clientX, y: event.clientY, pan: event.shiftKey };
+      if (workshopCanvas.setPointerCapture) workshopCanvas.setPointerCapture(event.pointerId);
+    });
+    workshopCanvas.addEventListener('pointermove', function (event) {
+      if (!workshopDrag) return;
+      var dx = event.clientX - workshopDrag.x, dy = event.clientY - workshopDrag.y;
+      workshopDrag.x = event.clientX; workshopDrag.y = event.clientY;
+      if (workshopDrag.pan) { workshopPan.x += dx; workshopPan.y += dy; }
+      else { workshopRotation.y += dx * .012; workshopRotation.x += dy * .012; }
+      workshopDraw();
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (name) {
+      workshopCanvas.addEventListener(name, function () { workshopDrag = null; });
+    });
+    workshopCanvas.addEventListener('wheel', function (event) {
+      event.preventDefault(); workshopZoom = Math.max(.45, Math.min(2.6, workshopZoom * (event.deltaY < 0 ? 1.08 : .92))); workshopDraw();
+    }, { passive: false });
+    workshopCanvas.addEventListener('keydown', function (event) {
+      var changed = true;
+      if (event.key === 'ArrowLeft') workshopRotation.y -= .12;
+      else if (event.key === 'ArrowRight') workshopRotation.y += .12;
+      else if (event.key === 'ArrowUp') workshopRotation.x -= .12;
+      else if (event.key === 'ArrowDown') workshopRotation.x += .12;
+      else if (event.key === '+' || event.key === '=') workshopZoom = Math.min(2.6, workshopZoom * 1.12);
+      else if (event.key === '-') workshopZoom = Math.max(.45, workshopZoom / 1.12);
+      else if (event.key === ' ') { workshopRotation = { x: -.25, y: .45 }; workshopPan = { x: 0, y: 0 }; workshopZoom = 1; }
+      else changed = false;
+      if (changed) { event.preventDefault(); workshopDraw(); }
+    });
+  }
+  window.addEventListener('resize', workshopDraw);
+  workshopLoad();
 
   // --- A3: the boot sequence --------------------------------------------------------------------
   //
@@ -3536,7 +3937,7 @@ export const SCENE_CLIENT = `'use strict';
         return { skipped: false, elapsed: bootElapsedMs };
       });
   }
-  window.__apexScene.boot = function () {
+  testApi.boot = function () {
     return {
       finished: bootFinished,
       held: bootHeld,
@@ -3595,6 +3996,6 @@ export const SCENE_CLIENT = `'use strict';
   // not dropped. applyReading merges, so the two orders produce the same page.
   connectStream();
 
-  window.__apexScene.ready = refresh();
+  testApi.ready = refresh();
 })();
 `;

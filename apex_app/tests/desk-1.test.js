@@ -735,7 +735,7 @@ describe('DESK-1 review - the persona surface reads a real signal and invents no
     });
   });
 
-  it('reports ULTRON only when a real standing-order routine has run', async () => {
+  it('reports ULTRON only when a real standing-order routine is explicitly active', async () => {
     await withServer(async ({ app, get }) => {
       const before = await get('/api/desk/persona');
       assert.notEqual(before.body.persona, 'ULTRON', 'ULTRON appeared with no routine');
@@ -745,7 +745,7 @@ describe('DESK-1 review - the persona surface reads a real signal and invents no
       const realList = app.standingOrders.list.bind(app.standingOrders);
       app.standingOrders.list = () => {
         const view = realList();
-        return { ...view, orders: [{ id: 'so_desk1', title: 'a real routine', enabled: true, runnable: true, runCount: 3 }] };
+        return { ...view, orders: [{ id: 'so_desk1', title: 'a real routine', enabled: true, runnable: true, running: true, runCount: 3 }] };
       };
       const after = await get('/api/desk/persona');
       assert.equal(after.body.persona, 'ULTRON');
@@ -804,7 +804,7 @@ describe('DESK-1 final - persona and status mode are separate', () => {
     assert.equal(line.locked, true);
   });
 
-  it('PS-ULTRON: only a real routine maps to ULTRON', async () => {
+  it('PS-ULTRON: only an explicit active-run signal maps to ULTRON', async () => {
     await withServer(async ({ app, get }) => {
       const before = await get('/api/desk/persona');
       assert.notEqual(before.body.persona, 'ULTRON');
@@ -812,7 +812,7 @@ describe('DESK-1 final - persona and status mode are separate', () => {
       const realList = app.standingOrders.list.bind(app.standingOrders);
       app.standingOrders.list = () => {
         const view = realList();
-        return { ...view, orders: [{ id: 'so_final', title: 'a real routine', enabled: true, runnable: true, runCount: 2 }] };
+        return { ...view, orders: [{ id: 'so_final', title: 'a real routine', enabled: true, runnable: true, running: true, runCount: 2 }] };
       };
       const after = await get('/api/desk/persona');
       assert.equal(after.body.persona, 'ULTRON');

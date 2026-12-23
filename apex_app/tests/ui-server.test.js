@@ -132,6 +132,17 @@ async function waitFor(check, what, timeoutMs = 5000) {
 }
 
 describe('startup and authentication', () => {
+  test('scene test hooks require server-side harness configuration; URL parameters cannot enable them', async () => {
+    const ordinary = await uiOn(tempDir(), { server: { sceneTestMode: false } });
+    const ordinaryResponse = await request(ordinary.base, '/scene?scene-test=1', { bearer: TOKEN });
+    assert.equal(ordinaryResponse.status, 200);
+    assert.doesNotMatch(await ordinaryResponse.text(), /data-apex-scene-test-mode/);
+
+    const harness = await uiOn(tempDir(), { server: { sceneTestMode: true } });
+    const harnessResponse = await request(harness.base, '/scene', { bearer: TOKEN });
+    assert.equal(harnessResponse.status, 200);
+    assert.match(await harnessResponse.text(), /data-apex-scene-test-mode="1"/);
+  });
   test('the server refuses a non-loopback host and a token that is too short', () => {
     const dir = tempDir();
     const app = offlineApp(dir);

@@ -1,0 +1,111 @@
+{
+  "schema": "apex.t53.step1.screenshot-manifest/1",
+  "branch": "arena/8cc53870-a-p-e-x",
+  "sourceHead": "b1bd48b2f701d16412436ae75c8d0d3cd5ee5cd7",
+  "status": "AUTOMATED_CAPTURED_IN_CI; VISUAL_REVIEW_UNVERIFIED",
+  "imagesViewed": false,
+  "reason": "CI run 50600430541 generated the screenshots on this documentation-only head, but downloading the stage-a-review artifact failed with EOF. The files were not retrieved or visually inspected.",
+  "ciEvidence": {
+    "runId": "50600430541",
+    "runUrl": "https://github.com/Rahulrr324/A.P.E.X/actions/runs/50600430541",
+    "browser": "Microsoft Edge 159.0.4402.55 (headless system binary)",
+    "sceneArtifact": "stage-a-review",
+    "sceneArtifactEvidence": "4 viewport images, 337930 bytes, generated manifest + contact sheet",
+    "deskCaptureSuite": "t49-desk.spec.mjs",
+    "deskCaptures": 8,
+    "retrieval": "FAILED_EOF"
+  },
+  "targets": [
+    {
+      "surface": "/scene",
+      "viewport": { "name": "desktop", "width": 1600, "height": 900 },
+      "expectedPath": "reports/screens/stage-a-scene/desktop.jpg",
+      "artifactPath": "stage-a-review/desktop.jpg",
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
+    },
+    {
+      "surface": "/scene",
+      "viewport": { "name": "laptop", "width": 1280, "height": 720 },
+      "expectedPath": "reports/screens/stage-a-scene/laptop.jpg",
+      "artifactPath": "stage-a-review/laptop.jpg",
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
+    },
+    {
+      "surface": "/scene",
+      "viewport": { "name": "tablet", "width": 768, "height": 1024 },
+      "expectedPath": "reports/screens/stage-a-scene/tablet.jpg",
+      "artifactPath": "stage-a-review/tablet.jpg",
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
+    },
+    {
+      "surface": "/scene",
+      "viewport": { "name": "phone", "width": 390, "height": 844 },
+      "expectedPath": "reports/screens/stage-a-scene/phone.jpg",
+      "artifactPath": "stage-a-review/phone.jpg",
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
+    },
+    {
+      "surface": "/desk",
+      "viewport": { "name": "desktop", "width": 1600, "height": 900 },
+      "expectedPath": "reports/screenshots/desk-parity/desk-parity-desktop-1600x900.png",
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
+    },
+    {
+      "surface": "/desk",
+      "viewport": { "name": "desktop", "width": 1600, "height": 900 },
+      "state": "unavailable",
+      "expectedPath": "reports/screenshots/desk-parity/desk-parity-desktop-1600x900-unavailable.png",
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
+    },
+    {
+      "surface": "/desk",
+      "viewport": { "name": "laptop", "width": 1280, "height": 720 },
+      "expectedPath": "reports/screenshots/desk-parity/desk-parity-laptop-1280x720.png",
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
+    },
+    {
+      "surface": "/desk",
+      "viewport": { "name": "laptop", "width": 1280, "height": 720 },
+      "state": "unavailable",
+      "expectedPath": "reports/screenshots/desk-parity/desk-parity-laptop-1280x720-unavailable.png",
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
+    },
+    {
+      "surface": "/desk",
+      "viewport": { "name": "tablet", "width": 768, "height": 1024 },
+      "expectedPath": "reports/screenshots/desk-parity/desk-parity-tablet-768x1024.png",
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
+    },
+    {
+      "surface": "/desk",
+      "viewport": { "name": "tablet", "width": 768, "height": 1024 },
+      "state": "unavailable",
+      "expectedPath": "reports/screenshots/desk-parity/desk-parity-tablet-768x1024-unavailable.png",
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
+    },
+    {
+      "surface": "/desk",
+      "viewport": { "name": "phone", "width": 390, "height": 844 },
+      "expectedPath": "reports/screenshots/desk-parity/desk-parity-phone-390x844.png",
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
+    },
+    {
+      "surface": "/desk",
+      "viewport": { "name": "phone", "width": 390, "height": 844 },
+      "state": "unavailable",
+      "expectedPath": "reports/screenshots/desk-parity/desk-parity-phone-390x844-unavailable.png",
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
+    }
+  ],
+  "reviewSetExtras": [
+    {
+      "path": "stage-a-review/manifest.json",
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED"
+    },
+    {
+      "path": "stage-a-review/contact-sheet.html",
+      "status": "CAPTURED_IN_CI_ARTIFACT_NOT_RETRIEVED",
+      "notAReviewedImage": true
+    }
+  ]
+}

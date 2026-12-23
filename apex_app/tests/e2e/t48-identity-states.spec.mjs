@@ -58,7 +58,7 @@ let baseUrl = null;
 let browser = null;
 
 test.beforeAll(async () => {
-  fixture = await startT44Ui({ withRepo: true });
+  fixture = await startT44Ui({ withRepo: true, sceneTestMode: true });
   baseUrl = fixture.base;
   if (resolution.executable) {
     browser = await chromium.launch({ executablePath: resolution.executable, headless: true });
@@ -153,30 +153,44 @@ test('A4/item 4: ULTRON appears while a standing-order routine is running, and o
   // Now run it through the product's own route. The route is `/invoke` - the deck's "Invoke Now"
   // button posts to it - and I first wrote `/run` here, which does not exist. A test that posts to a
   // route nobody implements gets a 404 and would have looked like a product failure.
-  const invoked = await fixture.post(`/api/standing-orders/${encodeURIComponent(orderId)}/invoke`, {});
-  expect([200, 201, 202], `the order must accept a run: ${JSON.stringify(invoked.body)}`).toContain(invoked.status);
-
-  // The page polls the identity route; wait for it to show ULTRON rather than sleeping a fixed time.
-  await expect
-    .poll(async () => page.evaluate(async () => {
+  // The identity is an active-run signal, so observe the in-flight request concurrently. Waiting for the
+  // invoke response first would only see its completed state and would turn historical completion into
+  // a false running claim.
+  const invokePromise = fixture.post(`/api/standing-orders/${encodeURIComponent(orderId)}/invoke`, {});
+  invokePromise.catch(() => {});
+  let activeSnapshot = null;
+  await expect.poll(async () => {
+    activeSnapshot = await page.evaluate(async () => {
       const response = await fetch('/scene/identity');
-      const body = await response.json();
-      return { id: body.id, drivenBy: body.drivenBy, running: body.signals?.standingOrderRunning };
-    }), { timeout: 20_000 })
+      return response.json();
+    });
+    return { id: activeSnapshot.id, drivenBy: activeSnapshot.drivenBy, running: activeSnapshot.signals?.standingOrderRunning };
+  }, { timeout: 20_000, intervals: [5, 10, 20, 50] })
     .toMatchObject({ id: 'ultron', drivenBy: 'standing-order-running', running: true });
 
-  // And the DOM follows: the badge says ULTRON, the accent is ultron's, and the selector is locked.
-  await expect.poll(async () => page.evaluate(async () => {
-    // Nudge the page through its own refresh path so the assertion is about the page, not about a
-    // fetch the test made.
-    await window.__apexScene.refreshIdentity?.();
+  // Feed the captured, server-authored active snapshot through the same renderer used by the page's poll.
+  // This ties the transient real API state to the visible badge without racing the very fast local action.
+  const liveDom = await page.evaluate((resolved) => {
+    window.__apexScene.applyIdentity(resolved);
     return {
       persona: document.querySelector('#scene-mode')?.textContent ?? null,
       id: document.querySelector('#scene-mode')?.getAttribute('data-identity') ?? null,
       accent: document.documentElement.getAttribute('data-accent'),
       selectorAbsent: !document.querySelector('#scene-identity'),
     };
-  }), { timeout: 20_000 }).toMatchObject({ persona: 'ULTRON', id: 'ultron', accent: 'ultron', selectorAbsent: true });
+  }, activeSnapshot);
+  expect(liveDom).toMatchObject({ persona: 'ULTRON', id: 'ultron', accent: 'ultron', selectorAbsent: true });
+
+  const invoked = await invokePromise;
+  expect([200, 201, 202], `the order must accept a run: ${JSON.stringify(invoked.body)}`).toContain(invoked.status);
+
+  // Once the operation resolves, its live running signal clears and the page returns to the base identity.
+  await expect.poll(async () => page.evaluate(async () => {
+    await window.__apexScene.refreshIdentity?.();
+    const response = await fetch('/scene/identity');
+    const body = await response.json();
+    return { id: body.id, running: body.signals?.standingOrderRunning };
+  }), { timeout: 20_000 }).toMatchObject({ running: false });
 
   // Pause the order: the routine stops running, so ULTRON must go away.
   const paused = await fixture.post(`/api/standing-orders/${encodeURIComponent(orderId)}/toggle`, {});
@@ -211,7 +225,7 @@ test.describe('A4/item 4: ENGAGED, exercised against an injected critical incide
   let incidentBase = null;
 
   test.beforeAll(async () => {
-    incidentFixture = await startT44Ui({ withRepo: true, withIncident: true });
+    incidentFixture = await startT44Ui({ withRepo: true, withIncident: true, sceneTestMode: true });
     incidentBase = incidentFixture.base;
   });
   test.afterAll(async () => {
@@ -250,7 +264,7 @@ test.describe('A4/item 4: ENGAGED, exercised against an injected critical incide
         selectorAbsent: !document.querySelector('#scene-identity'),
         preview: document.querySelector('#scene-preview-tag')?.hidden === false,
       })), { timeout: 20_000 }).toMatchObject({
-        persona: 'PERSONA UNAVAILABLE', identity: 'engaged', accent: 'red', locked: 'true',
+        persona: 'PERSONA UNAVAILABLE', identity: 'engaged', accent: 'engaged', locked: 'true',
         drivenBy: 'critical-incident', selectorAbsent: true, preview: false,
       });
 
@@ -421,7 +435,7 @@ test.describe('/scene: the shared persona/status pair', () => {
 
   test('an incident ALONE reports ENGAGED with the existing identity semantics unchanged', async ({}, testInfo) => {
     // The incident fixture is its own server: an incident is a property of the MACHINE the page reads.
-    const f = await startT44Ui({ withRepo: true, withIncident: true });
+    const f = await startT44Ui({ withRepo: true, withIncident: true, sceneTestMode: true });
     try {
       const { context, page } = await openOn(f, f.base, testInfo);
       try {
@@ -454,7 +468,7 @@ test.describe('/scene: the shared persona/status pair', () => {
     // THE CASE THE WHOLE CHANGE EXISTS FOR. Before the resolver returned a second field, this state was
     // unrepresentable: lockdown outranked the incident and returned a single id, so "EDITH and ENGAGED"
     // could not be said at once by any surface.
-    const f = await startT44Ui({ withRepo: true, withIncident: true });
+    const f = await startT44Ui({ withRepo: true, withIncident: true, sceneTestMode: true });
     try {
       const { context, page } = await openOn(f, f.base, testInfo);
       try {

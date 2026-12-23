@@ -354,6 +354,15 @@ export const DESK_CSS = `/* DESK-1 — /desk stylesheet. PROVISIONAL: no human v
   --font: "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif;
   --mono: "Cascadia Mono", Consolas, "SF Mono", "DejaVu Sans Mono", monospace;
 }
+/* Persona identity is read from /api/desk/persona and styled here. No local selector can set it.
+   The root carries the resolver's data attribute so both inherited UI and the Core canvas read one palette. */
+html[data-identity="classic"], html[data-identity="quiet"] { --accent: #00E5FF; --accent-dim: rgba(0,229,255,.45); --accent-warm: #00E5FF; --accent-rgb: 0,229,255; }
+html[data-identity="tactical"] { --accent: #FF8A24; --accent-dim: rgba(255,138,36,.45); --accent-warm: #FFB000; --accent-rgb: 255,138,36; }
+html[data-identity="overwatch"] { --accent: rgba(181,248,245,.82); --accent-dim: rgba(181,248,245,.38); --accent-warm: #DCEBFF; --accent-rgb: 181,248,245; }
+html[data-identity="synthesis"] { --accent: #9A7BFF; --accent-dim: rgba(154,123,255,.42); --accent-warm: #FFB000; --accent-rgb: 154,123,255; }
+html[data-identity="ultron"] { --accent: #56616D; --accent-dim: rgba(86,97,109,.45); --accent-warm: #FF4D27; --accent-rgb: 86,97,109; }
+html[data-identity="engaged"] { --accent: #E10600; --accent-dim: rgba(225,6,0,.42); --accent-warm: #FFB000; --accent-rgb: 225,6,0; }
+html[data-identity="unavailable"] { --accent: #7FA3C7; --accent-dim: rgba(127,163,199,.3); --accent-warm: #DCEBFF; --accent-rgb: 127,163,199; }
 
 * { box-sizing: border-box; }
 
@@ -1133,6 +1142,7 @@ export const DESK_CLIENT = `'use strict';
     var name = line && typeof line.persona === 'string' ? line.persona : '';
     var status = line && typeof line.status === 'string' ? line.status : '';
     var preview = line ? line.preview === true : false;
+    document.documentElement.setAttribute('data-identity', line && typeof line.id === 'string' ? line.id : 'unavailable');
 
     // THE PERSONA SLOT HOLDS A PERSONA OR NOTHING. A status mode never goes here - it is rendered as a
     // separate element below - so the five allowed names are the only strings that can occupy this slot.

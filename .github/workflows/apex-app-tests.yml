@@ -296,6 +296,59 @@ jobs:
           text = open(log, encoding='utf-8', errors='replace').read() if os.path.exists(log) else ''
           match = re.search(r'^T31_BROWSER_SUMMARY (\{.*\})$', text, re.M)
           parts = [f'step={outcome}']
+          t536_match = re.search(r'^\s*T53_6_BEAM_ORIGIN_SUMMARY (\[.*\])$', text, re.M)
+          if t536_match:
+              try:
+                  t536_readings = json.loads(t536_match.group(1))
+                  compact = [
+                      {
+                          'viewport': reading['viewport'],
+                          'beamCount': reading['beamCount'],
+                          'ringRadius': reading['ringRadius'],
+                          'maxStartError': reading['maxStartError'],
+                          'interiorCrossing': reading['interiorCrossing'],
+                      }
+                      for reading in t536_readings
+                  ]
+                  parts.append('T53-6 beam-origin readings=' + json.dumps(compact, separators=(',', ':')))
+              except Exception as error:
+                  parts.append(f'T53-6 readings could not be parsed: {error}')
+          t537_match = re.search(r'^\s*T53_7_COMMAND_RECEIPTS (.+)$', text, re.M)
+          t537_annotations = []
+          if t537_match:
+              try:
+                  t537_receipts = json.loads(t537_match.group(1))
+                  outcomes = sum(len(group.get('phrases', [])) for group in t537_receipts.get('results', []))
+                  parts.append(
+                      'T53-7 command receipts: browser=' + str(t537_receipts.get('browserVersion'))
+                      + f', outcomes={outcomes} (per-case records below)'
+                  )
+                  by_phrase = {}
+                  for group in t537_receipts.get('results', []):
+                      viewport = group.get('viewport') or {}
+                      dimensions = f"{viewport.get('width')}x{viewport.get('height')}"
+                      for case in group.get('phrases', []):
+                          receipt = case.get('receipt') or {}
+                          record = {
+                              'surface': group.get('surface'),
+                              'viewport': dimensions,
+                              'routeKind': receipt.get('routeKind'),
+                              'actionInvoked': receipt.get('actionInvoked'),
+                              'ecpDecision': receipt.get('ecpDecision'),
+                              'verified': receipt.get('verified'),
+                              'authorizesExecution': receipt.get('authorizesExecution'),
+                              'result': receipt.get('result'),
+                              'fixtureGitRead': case.get('fixtureGitRead'),
+                              'summary': receipt.get('summary'),
+                              'visibleReply': case.get('visibleReply'),
+                          }
+                          by_phrase.setdefault(case.get('phrase'), []).append(record)
+                  for phrase, records in by_phrase.items():
+                      t537_annotations.append(json.dumps(
+                          {'phrase': phrase, 'cases': records}, ensure_ascii=False, separators=(',', ':')
+                      ))
+              except Exception as error:
+                  parts.append(f'T53-7 receipts could not be parsed: {error}')
           desk_annotations = []
           level = 'notice'
           if not match:
@@ -419,6 +472,9 @@ jobs:
           for detail in desk_annotations:
               detail = detail.replace('%', '%25').replace('\r', '').replace('\n', ' ')
               print('::notice title=desk-parity::' + detail)
+          for detail in t537_annotations:
+              detail = detail.replace('%', '%25').replace('\r', '').replace('\n', ' ')
+              print('::notice title=T53-7-command-receipts::' + detail)
           PY
       # T-32 Step 2 (2026-11-19): the HUD experience result. Reticle posture per Core state, the
       # plane ordering, the contrast audit totals, the focus traversal and the acknowledgement

@@ -40,6 +40,7 @@ import { RING_LAYERS, BOOT_BUDGET_MS, IDENTITIES, ACCENT_BY_IDENTITY, identitySt
 export const VIEWPORTS = Object.freeze([
   { name: 'desktop', width: 1600, height: 900 },
   { name: 'laptop', width: 1280, height: 720 },
+  { name: 'tablet', width: 768, height: 1024 },
   { name: 'phone', width: 390, height: 844 },
 ]);
 
@@ -279,12 +280,44 @@ async function measureScene(page) {
 
     // A1.8: panels scroll internally and reach their last child.
     const panels = [];
+    let panelDiagnostics = null;
+    const diagnosticBox = (element) => {
+      if (!element) return null;
+      const box = element.getBoundingClientRect();
+      return { x: box.x, y: box.y, top: box.top, right: box.right, bottom: box.bottom, left: box.left, width: box.width, height: box.height };
+    };
+    const diagnosticState = (element) => {
+      if (!element) return null;
+      const style = window.getComputedStyle(element);
+      return {
+        box: diagnosticBox(element), overflowY: style.overflowY,
+        scrollHeight: element.scrollHeight, clientHeight: element.clientHeight, scrollTop: element.scrollTop,
+      };
+    };
+    const childState = (child, panel) => {
+      if (!child) return null;
+      const box = child.getBoundingClientRect();
+      const panelBox = panel.getBoundingClientRect();
+      const style = window.getComputedStyle(child);
+      const intersectsPanel = box.bottom > panelBox.top && box.top < panelBox.bottom
+        && box.right > panelBox.left && box.left < panelBox.right;
+      return {
+        box: { x: box.x, y: box.y, top: box.top, right: box.right, bottom: box.bottom, left: box.left, width: box.width, height: box.height },
+        visible: box.width > 0 && box.height > 0 && style.display !== 'none'
+          && style.visibility !== 'hidden' && Number(style.opacity) > 0 && intersectsPanel,
+        display: style.display, visibility: style.visibility, opacity: style.opacity, intersectsPanel,
+      };
+    };
     for (const node of document.querySelectorAll('.module-body')) {
       const style = window.getComputedStyle(node);
       const last = node.lastElementChild;
+      const label = node.id || node.parentElement?.id || 'module-body';
+      const rail = node.closest('.scene-rail');
       let lastVisible = null;
       let lastScrolledIntoView = null;
-      const before = node.scrollTop;
+      const panelBefore = diagnosticState(node);
+      const railBefore = diagnosticState(rail);
+      const lastChildBefore = childState(last, node);
       if (last) {
         last.scrollIntoView({ block: 'nearest' });
         const box = last.getBoundingClientRect();
@@ -292,9 +325,17 @@ async function measureScene(page) {
         lastVisible = box.height > 0 && box.width > 0;
         lastScrolledIntoView = box.bottom <= parent.bottom + 1 && box.top >= parent.top - 1;
       }
-      node.scrollTop = before;
+      const panelAfter = diagnosticState(node);
+      const railAfter = diagnosticState(rail);
+      const lastChildAfter = childState(last, node);
+      if (label === 'module-clock-list') {
+        panelDiagnostics = { label, panel: { before: panelBefore, after: panelAfter }, rail: { before: railBefore, after: railAfter },
+          lastChild: { before: lastChildBefore, after: lastChildAfter } };
+      }
+      node.scrollTop = panelBefore.scrollTop;
+      if (rail && railBefore) rail.scrollTop = railBefore.scrollTop;
       panels.push({
-        label: node.id || node.parentElement?.id || 'module-body',
+        label,
         clientHeight: node.clientHeight,
         scrollHeight: node.scrollHeight,
         overflowY: style.overflowY,
@@ -393,6 +434,7 @@ async function measureScene(page) {
     return {
       coreBox,
       points,
+      panelDiagnostics,
       ancestors,
       largestOther,
       liveState,
@@ -641,7 +683,10 @@ async function measureScene(page) {
  */
 export function judgeIdentityStructure() {
   const ids = IDENTITIES.map((entry) => entry.id);
-  const accents = ids.map((id) => ACCENT_BY_IDENTITY[id] ?? null);
+  // `quiet` is the calmer presentation of JARVIS/classic, not another identity. All five persona
+  // accents plus the two state signals stay distinct; the deliberate classic/quiet alias is exempt.
+  const accentIds = ids.filter((id) => id !== 'quiet');
+  const accents = accentIds.map((id) => ACCENT_BY_IDENTITY[id] ?? null);
   const FIELDS = ['ringCount', 'tickCount', 'blockCount', 'ringSpacing', 'density', 'speedMultiplier'];
   const structures = ids.map((id) => ({ id, structure: identityStructure(id) }));
   let pairsChecked = 0;
@@ -657,7 +702,7 @@ export function judgeIdentityStructure() {
       }
     }
   }
-  if (new Set(accents).size !== ids.length) problems.push('two identities share an accent');
+  if (new Set(accents).size !== accentIds.length) problems.push('two persona/state signals share an accent');
   const table = structures
     .map((entry) => `${entry.id}[rings ${entry.structure.ringCount}, ticks ${entry.structure.tickCount}, blocks ${entry.structure.blockCount}, spacing ${entry.structure.ringSpacing}]`)
     .join(' ');
@@ -719,6 +764,9 @@ function toMeasurementRow(viewport, verdicts, measured) {
     // The remaining gates are carried on the row so a reader of the JSON has the whole picture, even
     // though the text writer only has a column for some of them.
     scenePanels: verdicts.panels,
+    // One bounded F-02 diagnostic for the historically failing module; it is evidence only and does
+    // not participate in the reachability verdict.
+    scenePanelDiagnostics: measured.panelDiagnostics,
     sceneHorizontal: verdicts.horizontal,
     sceneAnimation: verdicts.animation,
     sceneStateWord: measured.stateWord,
@@ -800,7 +848,7 @@ export async function walkScene({
       url.searchParams.set('token', token);
       await page.goto(url.href, { waitUntil: 'load' });
       // Assert we are ON the scene before measuring it. Without this, the `//scene` bug above produced
-      // three viewports of confident, precise, entirely wrong measurements of a different page.
+      // four viewports of confident, precise, entirely wrong measurements of a different page.
       const sceneIdentity = await page.evaluate(() => ({
         scene: document.body?.getAttribute('data-scene') ?? null,
         hasCore: !!document.getElementById('core-stage'),
@@ -821,7 +869,7 @@ export async function walkScene({
       // middle of its own start-up measures the start-up.
       //
       // The wait is bounded and the failure is a THROW rather than a silent continue: a boot that never
-      // settles must fail the walk by name, not produce three viewports of geometry for a page that
+      // settles must fail the walk by name, not produce four viewports of geometry for a page that
       // never finished loading. A held boot (a failed readiness check) also throws here - the overlay is
       // deliberately still up in that case, and reporting it as a layout failure would name the wrong
       // thing.
@@ -1018,7 +1066,7 @@ export async function walkScene({
           failures.push(`${viewport.name}: ${name} FAILED - ${detail}`);
         }
       }
-      // A2's state word must be one of the seven, and the attribute must agree with the text.
+      // A2's state word must be one of the eight, and the attribute must agree with the text.
       const expectedAttr = String(measured.stateWord ?? '').toLowerCase().replace(/ /g, '-');
       if (!measured.stateWord) failures.push(`${viewport.name}: the Core has no state word`);
       if (measured.stateAttr !== expectedAttr) {

@@ -925,6 +925,7 @@ export function createUiServer({
   chatTimeoutMs = UI_LIMITS.chatTimeoutMs,
   now = () => new Date(),
   allowNonLoopback = false,
+  sceneTestMode = false,
 } = {}) {
   if (!app || typeof app.controller?.handle !== 'function' || typeof app.controller?.approveTask !== 'function') {
     throw new Error('createUiServer requires an APEX application');
@@ -1700,25 +1701,33 @@ export function createUiServer({
   // timestamp on the reading says when it was actually taken, which is what the module's age stamp
   // reports - a cached git reading shown as "20s ago" is honest, and one shown as "now" would not be.
   var SLOW_SAMPLE_MS = 2000;
-  var slowCache = { processes: null, git: null, at: null };
+  var slowCache = { processes: null, ports: null, git: null, at: null };
 
   function refreshSlowTelemetry() {
     try {
-      slowCache.processes = app.processInspector && typeof app.processInspector.inspect === 'function'
-        ? (() => {
-          const inspected = app.processInspector.inspect({ limit: 8 });
-          const inner = inspected.processes ?? {};
-          return {
-            available: true,
-            platform: inspected.platform ?? null,
-            inspectedAt: inspected.inspectedAt ?? null,
-            top: Array.isArray(inner.topProcesses) ? inner.topProcesses.slice(0, 8) : [],
-            loadAverage: inner.loadAverage ?? null,
-          };
-        })()
-        : { available: false, reason: 'NO_PROCESS_INSPECTOR' };
+      if (app.processInspector && typeof app.processInspector.inspect === 'function') {
+        const inspected = app.processInspector.inspect({ limit: 8 });
+        const inner = inspected.processes ?? {};
+        slowCache.processes = {
+          available: true,
+          platform: inspected.platform ?? null,
+          inspectedAt: inspected.inspectedAt ?? null,
+          top: Array.isArray(inner.topProcesses) ? inner.topProcesses.slice(0, 8) : [],
+          loadAverage: inner.loadAverage ?? null,
+        };
+        const portReading = inspected.ports ?? null;
+        slowCache.ports = {
+          available: !!(portReading && portReading.verified === true && Array.isArray(portReading.ports)),
+          inspectedAt: portReading && portReading.inspectedAt ? portReading.inspectedAt : (inspected.inspectedAt ?? null),
+          top: portReading && Array.isArray(portReading.ports) ? portReading.ports.slice(0, 8) : [],
+        };
+      } else {
+        slowCache.processes = { available: false, reason: 'NO_PROCESS_INSPECTOR' };
+        slowCache.ports = { available: false, reason: 'NO_PROCESS_INSPECTOR' };
+      }
     } catch (err) {
       slowCache.processes = { available: false, reason: singleLine(err.message, 160) };
+      slowCache.ports = { available: false, reason: singleLine(err.message, 160) };
     }
     try {
       const root = app.workspaceRoot ?? app.workspaces?.defaultRoot ?? app.perception?.workspaceRoot ?? null;
@@ -1750,6 +1759,7 @@ export function createUiServer({
     // Both of these come from the slow cache rather than a fresh read, because both shell out
     // synchronously. See refreshSlowTelemetry for why that distinction is load-bearing.
     reading.processes = slowCache.processes ?? { available: false, reason: 'NOT_YET_SAMPLED' };
+    reading.ports = slowCache.ports ?? { available: false, reason: 'NOT_YET_SAMPLED' };
     reading.git = slowCache.git ?? { available: false, reason: 'NOT_YET_SAMPLED' };
     return reading;
   }
@@ -2512,7 +2522,7 @@ export function createUiServer({
       // test can watch the console gate go red. It cannot hide a violation, only add one, and it is
       // required to present the exact probe token - so it is not a way to serve arbitrary attributes.
       const probe = url.searchParams.get('csp-probe') === '1' ? CSP_VIOLATION_PROBE : null;
-      res.end(scenePageWith({ probe }));
+      res.end(scenePageWith({ probe, testMode: sceneTestMode === true }));
       return;
     }
     if (method === 'GET' && url.pathname === '/api/input/focus') {
@@ -2817,12 +2827,14 @@ export function createUiServer({
         // needed -> act -> verify -> summary) derived from what the dispatch REALLY did, and the
         // reply text split into token chunks the HUD reveals one by one. Both are additive: the
         // receipt fields the browser gates pin are untouched.
+        const ecp = receipt.ecpDecision ?? 'not_applicable';
+        // ECP decisions are `allow` / `deny`; the stage vocabulary is owner-facing, not an
+        // authorization authority. Unknown or non-applicable decisions must not imply refusal.
+        const approveStatus = ecp === 'allow' ? 'done' : ecp === 'deny' ? 'refused' : 'not-needed';
         const stageList = [
           { stage: 'ack', status: 'done' },
           { stage: 'plan', status: 'done', detail: receipt.routeKind ?? null },
-          receipt.ecpDecision
-            ? { stage: 'approve', status: receipt.ecpDecision === 'authorized' ? 'done' : 'refused', detail: String(receipt.ecpDecision) }
-            : { stage: 'approve', status: 'not-needed', detail: null },
+          { stage: 'approve', status: approveStatus, detail: approveStatus === 'not-needed' ? null : String(ecp) },
           { stage: 'act', status: receipt.actionInvoked ? (receipt.verified === true ? 'done' : 'attempted') : 'none', detail: receipt.actionInvoked ?? null },
           { stage: 'verify', status: receipt.verified === true ? 'verified' : (receipt.verified === false ? 'failed' : 'not-run'), detail: null },
           { stage: 'summary', status: 'done', detail: null },

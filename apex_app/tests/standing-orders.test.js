@@ -287,6 +287,38 @@ describe('T-44 standing orders: every run is a governed operation', () => {
   });
 });
 
+// -------------------------------------------------------------------------------- live status ---
+
+describe('Standing Order live status', () => {
+  test('list() reports only an in-flight execution as running, never historical runCount', async () => {
+    const base = appWith({ root: gitWorkspace() });
+    const dir = tempDir();
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    const engine = new StandingOrdersEngine({
+      dataDir: dir,
+      registry: base.registry,
+      lockdown: () => false,
+      controller: { runAction: async () => {}, standingOrderRun: async () => pending },
+    });
+    const order = engine.create({ title: 'live status', eventType: 'manual_invoke', capabilityId: 'git.status_detailed' });
+    const before = engine.list().orders.find((item) => item.orderId === order.orderId);
+    assert.equal(before.running, false);
+
+    const invocation = engine.invoke(order.orderId);
+    await Promise.resolve();
+    const during = engine.list().orders.find((item) => item.orderId === order.orderId);
+    assert.equal(during.running, true, JSON.stringify(during));
+    assert.equal(during.runCount, 0, 'an in-flight run is not retroactively counted as a verified run');
+
+    release({ step: { verification: { outcome: 'success_verified' }, summary: 'verified', operationId: 'op_probe' } });
+    await invocation;
+    const after = engine.list().orders.find((item) => item.orderId === order.orderId);
+    assert.equal(after.running, false);
+    assert.equal(after.runCount, 1);
+  });
+});
+
 // ------------------------------------------------------------------------------ the rate limits ---
 
 describe('T-44 standing orders: the cooldown and the hourly limit', () => {

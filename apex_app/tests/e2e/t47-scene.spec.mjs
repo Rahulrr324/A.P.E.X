@@ -24,6 +24,7 @@ import { resolveBrowser, noBrowserDiagnostic } from '../../src/ui/browser-binary
 import { walkScene, judgeScene, VIEWPORTS, OVERLAP_POINT_FRACTIONS } from './scene-walk.mjs';
 import { writeMeasurements } from './measurements.mjs';
 import { SCENE_GATES } from '../../src/ui/layout-gates.js';
+import { startT44Ui } from './t44-fixtures.mjs';
 
 const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const reportPath = join(appRoot, 'reports', 'scene-walk.json');
@@ -55,7 +56,7 @@ test.beforeAll(async () => {
   mkdirSync(screenshotDir, { recursive: true });
   server = spawn(process.execPath, ['bin/apex-serve.js'], {
     cwd: appRoot,
-    env: { ...process.env, APEX_DATA_DIR: dataDir, APEX_UI_PORT: '0' },
+    env: { ...process.env, APEX_DATA_DIR: dataDir, APEX_UI_PORT: '0', APEX_TEST_HARNESS: '1', APEX_SCENE_TEST_MODE: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stderr = '';
@@ -80,7 +81,7 @@ test.afterAll(async () => {
 /**
  * One walk, run once, shared by every gate test below.
  *
- * The walk is expensive (three viewports, a real browser, a second of frame counting each) and running
+ * The walk is expensive (four viewports, a real browser, a second of frame counting each) and running
  * it once means every gate judges the SAME measurements. Three walks would let the Core be inside the
  * viewport for one gate and outside it for the next.
  */
@@ -305,7 +306,20 @@ test('A1 scene: every panel with overflow has its own working scroller (F-02)', 
   const result = await walk();
   for (const row of result.rows) {
     const panels = row.scenePanels;
-    expect(panels.ok, `${row.viewport.name}: ${(panels.failures ?? []).join('; ')}`).toBe(true);
+    const panelDiagnostic = row.scenePanelDiagnostics;
+    const compactPanelDiagnostic = panelDiagnostic ? (() => {
+      const rect = (box) => box ? [box.x, box.y, box.width, box.height].map((value) => Number(value.toFixed(1))).join(',') : 'null';
+      const state = (side) => `${rect(side?.box)}/${side?.overflowY ?? '?'}/${side?.scrollHeight ?? '?'}/${side?.clientHeight ?? '?'}/${side?.scrollTop ?? '?'}`;
+      return `panel ${state(panelDiagnostic.panel.before)}>${state(panelDiagnostic.panel.after)}; `
+        + `rail ${state(panelDiagnostic.rail.before)}>${state(panelDiagnostic.rail.after)}; `
+        + `last ${rect(panelDiagnostic.lastChild.before?.box)}>${rect(panelDiagnostic.lastChild.after?.box)} `
+        + `visible ${panelDiagnostic.lastChild.before?.visible}>${panelDiagnostic.lastChild.after?.visible}`;
+    })() : '';
+    expect(
+      panels.ok,
+      `${row.viewport.name}: ${(panels.failed ?? []).map((item) => `${item.label}: ${item.reason}`).join('; ')}`
+        + (panels.ok || !compactPanelDiagnostic ? '' : ` | F-02 diagnostic: ${compactPanelDiagnostic}`),
+    ).toBe(true);
   }
 });
 
@@ -735,7 +749,9 @@ test('A-REV 2: a module with no data is not visible and not interactive', async 
   // And a hidden module contributes no interactive elements.
   const interactiveInHidden = await page.evaluate(() => {
     const hidden = Array.from(document.querySelectorAll('.module')).filter((m) => m.hidden || getComputedStyle(m).display === 'none');
-    return hidden.reduce((total, module) => total + module.querySelectorAll('button, a[href], input, select, textarea').length, 0);
+    return hidden.reduce((total, module) => total + Array.from(module.querySelectorAll('button, a[href], input, select, textarea, [tabindex]'))
+      .filter((control) => !control.disabled && control.tabIndex >= 0 && control.getClientRects().length > 0
+        && getComputedStyle(control).visibility !== 'hidden').length, 0);
   });
   expect(interactiveInHidden).toBe(0);
   } finally {
@@ -819,6 +835,246 @@ test('A-REV 3: every beam endpoint is within 20px of the module box it points at
   }
 });
 
+test('T53-6: rendered beam starts stay on the Core ring and paths clear the Core at four viewports', async ({}, testInfo) => {
+  const { page, close } = await scenePage();
+  const viewportCases = [
+    { name: 'desktop', width: 1600, height: 900 },
+    { name: 'laptop', width: 1280, height: 720 },
+    { name: 'tablet', width: 768, height: 1024 },
+    { name: 'phone', width: 390, height: 844 },
+  ];
+  const readings = [];
+  try {
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__apexScene
+      && typeof window.__apexScene.positionBeams === 'function'
+      && Array.isArray(window.__apexScene.beams), null, { timeout: 30_000 });
+
+    for (const viewport of viewportCases) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      // A resize drives the shipped positionBeams() path. Wait until non-empty module and actual path
+      // geometry agree and the measured layout/path data stays stable; the test never writes beam geometry.
+      await page.waitForFunction(({ width, height }) => {
+        const api = window.__apexScene;
+        const core = document.getElementById('core-stage');
+        const band = document.getElementById('beam-band');
+        if (!api || typeof api.positionBeams !== 'function' || !Array.isArray(api.beams) || !core || !band
+          || innerWidth !== width || innerHeight !== height) return false;
+        const paths = Array.from(band.querySelectorAll('svg.beam-svg path.beam'));
+        const modules = Array.from(document.querySelectorAll('.module'))
+          .filter((module) => !module.hidden && getComputedStyle(module).display !== 'none'
+            && module.querySelectorAll('.module-body > *').length > 0);
+        if (paths.length === 0 || api.beams.length !== paths.length || modules.length !== paths.length
+          || paths.some((path) => !path.getAttribute('d') || path.getTotalLength() <= 0)) return false;
+        const rect = (element) => {
+          const box = element.getBoundingClientRect();
+          return [box.left, box.top, box.width, box.height].map((value) => Math.round(value * 100) / 100);
+        };
+        const key = JSON.stringify({
+          core: rect(core),
+          modules: modules.map((module) => [module.id, rect(module)]),
+          paths: paths.map((path) => [path.getAttribute('data-beam'), path.getAttribute('d'), path.getAttribute('transform')]),
+        });
+        const now = Date.now();
+        if (window.__t536StableKey !== key) {
+          window.__t536StableKey = key;
+          window.__t536StableSince = now;
+          return false;
+        }
+        return now - window.__t536StableSince >= 300;
+      }, viewport, { timeout: 30_000 });
+
+      const reading = await page.evaluate(({ name, width, height }) => {
+        const core = document.getElementById('core-stage');
+        const box = core.getBoundingClientRect();
+        const center = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        // positionBeams defines its circular attachment ring as 48.5% of the measured Core-stage
+        // diameter. Derive the radius from this viewport's rendered box, not from source text or the
+        // scene's in-memory beam coordinates; getScreenCTM below measures the actual rendered paths.
+        const ringRadius = Math.min(box.width, box.height) * 0.485;
+        const paths = Array.from(document.querySelectorAll('#beam-band svg.beam-svg path.beam'));
+        const beams = paths.map((path) => {
+          const pathModule = path.getAttribute('data-beam');
+          const module = document.getElementById(pathModule);
+          const moduleBox = module.getBoundingClientRect();
+          const target = { x: moduleBox.left + moduleBox.width / 2, y: moduleBox.top + moduleBox.height / 2 };
+          const start = new DOMPoint(path.getPointAtLength(0).x, path.getPointAtLength(0).y)
+            .matrixTransform(path.getScreenCTM());
+          const dx = start.x - center.x;
+          const dy = start.y - center.y;
+          const distance = Math.hypot(dx, dy);
+          const targetDx = target.x - center.x;
+          const targetDy = target.y - center.y;
+          const facingDot = dx * targetDx + dy * targetDy;
+          const totalLength = path.getTotalLength();
+          let minAfterStartRadius = Infinity;
+          const samples = Math.max(512, Math.ceil(totalLength * 4));
+          for (let index = 1; index <= samples; index += 1) {
+            const local = path.getPointAtLength((totalLength * index) / samples);
+            const point = new DOMPoint(local.x, local.y).matrixTransform(path.getScreenCTM());
+            minAfterStartRadius = Math.min(minAfterStartRadius, Math.hypot(point.x - center.x, point.y - center.y));
+          }
+          return {
+            module: pathModule,
+            start: { x: Number(start.x.toFixed(3)), y: Number(start.y.toFixed(3)) },
+            startRadius: Number(distance.toFixed(3)),
+            startError: Number(Math.abs(distance - ringRadius).toFixed(3)),
+            facingTarget: facingDot > 0,
+            minAfterStartRadius: Number(minAfterStartRadius.toFixed(3)),
+            // Exclude t=0 itself, then test sampled rendered centerline points strictly against the ring.
+            interiorCrossing: minAfterStartRadius < ringRadius,
+          };
+        });
+        return {
+          viewport: { name, width, height },
+          beamCount: beams.length,
+          coreCenter: { x: Number(center.x.toFixed(3)), y: Number(center.y.toFixed(3)) },
+          ringRadius: Number(ringRadius.toFixed(3)),
+          maxStartError: Number(Math.max(...beams.map((beam) => beam.startError)).toFixed(3)),
+          interiorCrossing: beams.some((beam) => beam.interiorCrossing),
+          beams,
+        };
+      }, viewport);
+      readings.push(reading);
+      expect(reading.beamCount, `${viewport.name}: at least one rendered beam is required`).toBeGreaterThan(0);
+      expect(reading.maxStartError, `${viewport.name}: maximum rendered start-to-ring error`).toBeLessThanOrEqual(2);
+      for (const beam of reading.beams) {
+        expect(beam.facingTarget, `${viewport.name} ${beam.module}: beam start must face its target module`).toBe(true);
+        expect(beam.interiorCrossing, `${viewport.name} ${beam.module}: sampled rendered path entered the Core circle`).toBe(false);
+      }
+    }
+    await testInfo.attach('t53-6-beam-origin-readings.json', {
+      body: JSON.stringify({ schema: 'apex.t53-6-beam-origin/1', readings }, null, 2),
+      contentType: 'application/json',
+    });
+    console.log(`T53_6_BEAM_ORIGIN_SUMMARY ${JSON.stringify(readings)}`);
+  } finally {
+    await close();
+  }
+});
+
+
+test('T53 review: scene test hooks are absent by default and exposed only by harness configuration', async () => {
+  const fixture = await startT44Ui({ withRepo: false, sceneTestMode: false });
+  const browser = await getBrowser();
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await context.newPage();
+  try {
+    await page.goto(`${fixture.base}/scene?token=${encodeURIComponent(fixture.token)}&scene-test=1`, { waitUntil: 'domcontentloaded' });
+    const ordinary = await page.evaluate(() => ({
+      marker: document.body.hasAttribute('data-apex-scene-test-mode'),
+      scene: Object.hasOwn(window, '__apexScene'),
+      fps: Object.hasOwn(window, '__apexFps'),
+    }));
+    expect(ordinary).toEqual({ marker: false, scene: false, fps: false });
+
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
+    const harness = await page.evaluate(() => ({
+      marker: document.body.getAttribute('data-apex-scene-test-mode'),
+      scene: Object.hasOwn(window, '__apexScene'),
+      required: ['positionBeams', 'live', 'applyReading', 'applyIdentity', 'refresh', 'boot']
+        .every((name) => typeof window.__apexScene?.[name] === 'function'),
+      beams: Array.isArray(window.__apexScene?.beams),
+    }));
+    expect(harness).toEqual({ marker: '1', scene: true, required: true, beams: true });
+  } finally {
+    await context.close();
+    await fixture.stop();
+  }
+});
+
+test('T53 review: every rendered beam clears ENGAGED and EXECUTING glyph boxes by at least 3px', async ({}, testInfo) => {
+  const { page, close } = await scenePage();
+  const viewports = [
+    { name: 'desktop', width: 1600, height: 900 },
+    { name: 'laptop', width: 1280, height: 720 },
+    { name: 'tablet', width: 768, height: 1024 },
+    { name: 'phone', width: 390, height: 844 },
+  ];
+  const readings = [];
+  try {
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__apexScene?.live?.().seq > 0
+      && Array.isArray(window.__apexScene.beams)
+      && document.querySelectorAll('.module:not([hidden]) .module-body > *').length > 0, null, { timeout: 30_000 });
+    for (const viewport of viewports) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.waitForFunction(() => {
+        const api = window.__apexScene;
+        const paths = document.querySelectorAll('#beam-band path.beam');
+        return api?.live?.().seq > 0 && api.beams?.length > 0 && paths.length === api.beams.length
+          && Array.from(paths).every((path) => path.getTotalLength() > 0);
+      }, null, { timeout: 30_000 });
+      const measured = await page.evaluate(({ name, width, height }) => {
+        const labels = ['ENGAGED', 'EXECUTING'].map((word) => {
+          const el = document.querySelector(`.core-state-label[data-state-label="${word}"]`);
+          if (!el) return { word, missing: true };
+          const box = el.getBBox();
+          const matrix = el.getScreenCTM();
+          const corners = [
+            new DOMPoint(box.x, box.y), new DOMPoint(box.x + box.width, box.y),
+            new DOMPoint(box.x + box.width, box.y + box.height), new DOMPoint(box.x, box.y + box.height),
+          ].map((point) => point.matrixTransform(matrix));
+          return {
+            word,
+            box: {
+              left: Math.min(...corners.map((point) => point.x)),
+              right: Math.max(...corners.map((point) => point.x)),
+              top: Math.min(...corners.map((point) => point.y)),
+              bottom: Math.max(...corners.map((point) => point.y)),
+            },
+          };
+        });
+        const paths = Array.from(document.querySelectorAll('#beam-band svg.beam-svg path.beam'));
+        const pairs = [];
+        for (const path of paths) {
+          const total = path.getTotalLength();
+          const samples = Math.max(64, Math.ceil(total * 8));
+          const step = total / samples;
+          const matrix = path.getScreenCTM();
+          for (const label of labels) {
+            if (!label.box) continue;
+            let min = Infinity;
+            for (let index = 0; index <= samples; index += 1) {
+              const local = path.getPointAtLength((total * index) / samples);
+              const point = new DOMPoint(local.x, local.y).matrixTransform(matrix);
+              const dx = Math.max(label.box.left - point.x, 0, point.x - label.box.right);
+              const dy = Math.max(label.box.top - point.y, 0, point.y - label.box.bottom);
+              min = Math.min(min, Math.hypot(dx, dy));
+            }
+            // Samples are <= 0.125 CSS px apart; subtract the half-step bound so clearance is conservative.
+            const strokeWidth = Number.parseFloat(getComputedStyle(path).strokeWidth) || 0;
+            pairs.push({ beam: path.getAttribute('data-beam'), label: label.word, strokeWidth,
+              clearance: Math.max(0, min - step / 2 - strokeWidth / 2) });
+          }
+        }
+        return {
+          viewport: { name, width, height },
+          runtimeSeq: window.__apexScene.live().seq,
+          beamCount: paths.length,
+          labels,
+          pairs,
+        };
+      }, viewport);
+      readings.push(measured);
+      expect(measured.runtimeSeq, `${viewport.name}: actual served telemetry must be observed`).toBeGreaterThan(0);
+      expect(measured.beamCount, `${viewport.name}: at least one rendered beam is required`).toBeGreaterThan(0);
+      expect(measured.labels.filter((entry) => !entry.missing).map((entry) => entry.word).sort()).toEqual(['ENGAGED', 'EXECUTING']);
+      expect(measured.pairs.length, `${viewport.name}: every beam must be paired with both glyph boxes`).toBe(measured.beamCount * 2);
+      for (const pair of measured.pairs) {
+        expect(pair.clearance, `${viewport.name} ${pair.beam} / ${pair.label} rendered clearance`).toBeGreaterThanOrEqual(3);
+      }
+    }
+    await testInfo.attach('t53-beam-label-clearance.json', {
+      body: JSON.stringify({ schema: 'apex.t53-beam-label-clearance/1', readings }, null, 2),
+      contentType: 'application/json',
+    });
+    console.log(`T53_BEAM_LABEL_CLEARANCE ${JSON.stringify(readings)}`);
+  } finally {
+    await close();
+  }
+});
+
 test('A-REV 3: content coverage is published as a fraction, before and after', async () => {
   const { page, close } = await scenePage();
   try {
@@ -863,7 +1119,7 @@ test('A-REV 3: content coverage is published as a fraction, before and after', a
 
   // The measured BEFORE figure must also be non-zero now that the walk computes it correctly.
   //
-  // Run 47784536563 printed "before 0.0%" on all three viewports because the before-pass emptied the list
+  // Run 47784536563 printed "before 0.0%" on all four viewports because the before-pass emptied the list
   // it then measured - the array was spliced into itself. A 0.0% before is not a small number, it is the
   // signature of that bug, so the walk's own figure is asserted from the row rather than trusted.
   const walked = await walk();
@@ -911,6 +1167,62 @@ test('A-REV 6: the rendered structure changes with the identity, not just the co
     }
   }
   expect(failures, failures.join(' | ')).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
+test('T53-4: segmented progress arc is visible and its measured length follows 0, 0.5 and 1.0', async () => {
+  const { page, close } = await scenePage();
+  try {
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__apexScene && typeof window.__apexScene.setProgress === 'function', null, { timeout: 30_000 });
+    const readings = await page.evaluate(() => {
+      const measure = (value) => {
+        window.__apexScene.setProgress(value);
+        const blocks = Array.from(document.querySelectorAll('.progress-arc .pblock'));
+        const allLength = blocks.reduce((sum, path) => sum + path.getTotalLength(), 0);
+        const activeLength = blocks.filter((path) => path.classList.contains('on'))
+          .reduce((sum, path) => sum + path.getTotalLength(), 0);
+        return { blockCount: blocks.length, allLength, activeLength };
+      };
+      return { zero: measure(0), half: measure(0.5), full: measure(1) };
+    });
+    expect(readings.zero.blockCount).toBeGreaterThanOrEqual(20);
+    expect(readings.zero.activeLength).toBe(0);
+    expect(readings.half.activeLength).toBeGreaterThan(0);
+    expect(readings.half.activeLength / readings.half.allLength).toBeCloseTo(0.5, 1);
+    expect(readings.full.activeLength).toBeCloseTo(readings.full.allLength, 5);
+  } finally {
+    await close();
+  }
+});
+
+test('T53-1: unavailable persona keeps its honest chip but uses the JARVIS cyan Core palette and bloom', async () => {
+  const { page, close } = await scenePage();
+  try {
+    await page.goto(sceneHref(), { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__apexScene && typeof window.__apexScene.applyIdentity === 'function', null, { timeout: 30_000 });
+    const rendered = await page.evaluate(() => {
+      window.__apexScene.applyIdentity({ id: null, preview: false, locked: false, drivenBy: null });
+      const coreRing = document.querySelector('.core-ring');
+      const bloom = document.querySelector('.core-bloom');
+      const bloomRing = document.querySelector('.bloom-ring');
+      return {
+        chip: document.querySelector('#scene-mode')?.textContent ?? null,
+        identity: document.documentElement.getAttribute('data-identity'),
+        accentName: document.documentElement.getAttribute('data-accent'),
+        ringStroke: coreRing ? getComputedStyle(coreRing).stroke : null,
+        bloomStroke: bloomRing ? getComputedStyle(bloomRing).stroke : null,
+        bloomOpacity: bloom ? Number(getComputedStyle(bloom).opacity) : 0,
+        bloomFilter: bloom?.getAttribute('filter') ?? null,
+      };
+    });
+    expect(rendered).toMatchObject({
+      chip: 'PERSONA UNAVAILABLE', identity: 'unavailable', accentName: 'unavailable',
+      ringStroke: 'rgb(0, 229, 255)', bloomStroke: 'rgb(0, 229, 255)', bloomOpacity: 0.9,
+      bloomFilter: 'url(#core-bloom-filter)',
+    });
   } finally {
     await close();
   }
@@ -1244,7 +1556,7 @@ test('B1: at least eight modules are visible on desktop, and each declares its s
   const { page, close } = await liveScene();
   try {
   await waitForLive(page);
-  // The walk measures all three viewports; this asserts the DESKTOP floor B1 asks for, on the page itself.
+  // The walk measures all four viewports; this asserts the DESKTOP floor B1 asks for, on the page itself.
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.waitForTimeout(300);
   const result = await page.evaluate(() => {
@@ -1270,7 +1582,7 @@ test('B1: at least eight modules are visible on desktop, and each declares its s
 
   expect(result.visible.length, `desktop must show at least 8 modules; shown: ${result.visible.map((m) => m.id).join(', ')}`)
     .toBeGreaterThanOrEqual(8);
-  // EVERY visible module declares all three, or it is not a live module - it is a decoration with a heading.
+  // EVERY visible module declares all four, or it is not a live module - it is a decoration with a heading.
   for (const module of result.visible) {
     expect(module.source, `${module.id} must declare a source endpoint`).toBeTruthy();
     expect(module.tier, `${module.id} must declare an evidence tier`).toBeTruthy();

@@ -249,6 +249,7 @@ export class StandingOrdersEngine {
   #operations;
   #lockdown;
   #controller;
+  #activeRuns = new Map();
 
   constructor({
     dataDir,
@@ -410,6 +411,8 @@ export class StandingOrdersEngine {
       // halted rather than merely paused.
       runnable: order.enabled && this.#reasonsFor(order.action.capabilityId).length === 0 && !lockdownActive,
       forbiddenReasons: this.#reasonsFor(order.action.capabilityId),
+      // This is live in-process state, never reconstructed from historical runCount/lastRunAt.
+      running: this.#activeRuns.has(order.orderId),
     }));
     return {
       schema: STANDING_ORDERS_SCHEMA,
@@ -559,6 +562,18 @@ export class StandingOrdersEngine {
   // One run. `triggeredBy` is what caused it, recorded verbatim in history so the owner can see whether
   // an order fired on its own event or because someone pressed Invoke.
   async #run(order, triggeredBy) {
+    const active = this.#activeRuns.get(order.orderId) ?? 0;
+    this.#activeRuns.set(order.orderId, active + 1);
+    try {
+      return await this.#executeRun(order, triggeredBy);
+    } finally {
+      const remaining = (this.#activeRuns.get(order.orderId) ?? 1) - 1;
+      if (remaining > 0) this.#activeRuns.set(order.orderId, remaining);
+      else this.#activeRuns.delete(order.orderId);
+    }
+  }
+
+  async #executeRun(order, triggeredBy) {
     const at = this.#now();
     const runId = `sor_${this.#idFactory().replace(/-/g, '').slice(0, 16)}`;
 
