@@ -1854,3 +1854,72 @@ jobs:
           fi
           details="${details//$'\n'/ }"
           echo "::error title=apex-test-details::${details:0:30000}"
+
+  # =================================================================================================
+  # desktop-smoke: the first real run of the apex_desktop shell. Steps 1-7 were verified only by
+  # pure-Node checks because the environment they were written in cannot download the Electron
+  # binary (its postinstall fetch fails). A GitHub runner can download it and provides xvfb, so
+  # this job installs Electron with scripts enabled (NO --ignore-scripts) and runs the existing
+  # smoke script unchanged from the repo root.
+  #
+  # This job must not be weakened to pass: no --no-sandbox, no disabled tray/hotkey/overlay, no
+  # changes to smoke.mjs or main.js, no skipped steps. If the smoke fails, that is a real signal
+  # about the shell - report it, do not hide it.
+  # =================================================================================================
+  desktop-smoke:
+    name: Desktop shell smoke (Linux, xvfb)
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Electron (apex_desktop devDependency)
+        working-directory: apex_desktop
+        run: npm ci
+      - name: Install Electron binary and configure the SUID sandbox helper
+        working-directory: apex_desktop
+        run: |
+          node node_modules/electron/install.js
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+          stat -c '%U:%G %a %n' node_modules/electron/dist/chrome-sandbox
+      - name: Desktop unit tests
+        working-directory: apex_desktop
+        run: npm test
+      - name: Desktop shell smoke under xvfb
+        run: bash -o pipefail -c 'xvfb-run -a node apex_desktop/smoke/smoke.mjs 2>&1 | tee smoke-output.txt'
+      - name: Instance smoke under xvfb
+        run: bash -o pipefail -c 'xvfb-run -a node apex_desktop/smoke/instance-smoke.mjs 2>&1 | tee -a smoke-output.txt'
+      - name: Show smoke output on failure
+        if: failure()
+        run: |
+          if [ -s smoke-output.txt ]; then
+            node -e '
+              const fs = require("fs");
+              let s = fs.readFileSync("smoke-output.txt", "utf8").trim();
+              if (s.length > 4000) s = s.slice(-4000);
+              const esc = s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+              console.log("::error title=smoke-output::" + esc);
+            '
+          else
+            echo "::error title=smoke-output::smoke-output.txt was missing or empty"
+          fi
+      - name: Show smoke output on success
+        if: success()
+        run: |
+          if [ -s smoke-output.txt ]; then
+            node -e '
+              const fs = require("fs");
+              let s = fs.readFileSync("smoke-output.txt", "utf8").trim();
+              if (s.length > 4000) s = s.slice(-4000);
+              const esc = s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+              console.log("::notice title=smoke-output::" + esc);
+            '
+          else
+            echo "::notice title=smoke-output::smoke-output.txt was missing or empty"
+          fi
