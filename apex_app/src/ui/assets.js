@@ -7343,7 +7343,18 @@ async function verifyCandidate(candidateId, button) {
   if (candidate) candidate.busy = true;
   renderCandidates();
   try {
-    const data = await api('/api/workshop/verify-file', { method: 'POST', body: { candidateId } });
+    let data;
+    try {
+      data = await api('/api/workshop/verify-file', { method: 'POST', body: { candidateId } });
+    } catch (firstError) {
+      // One retry on a failed request. The server may have completed the verification and written
+      // the record (the listing then shows the candidate verified) while this page never received
+      // the response to attach: without a retry the row keeps the badge but no verification record,
+      // so its selection checkbox stays disabled with nothing for the owner to press but Verify
+      // again by hand. Re-running the check is idempotent on the server's side; a second failure
+      // still surfaces through the catch below.
+      data = await api('/api/workshop/verify-file', { method: 'POST', body: { candidateId } });
+    }
     // Re-resolve from the live array: the listing refresh may have replaced every object while the request
     // was in flight, and writing to the stale one is how the counts went missing.
     const current = liveCandidate(candidateId, candidate);
@@ -8080,6 +8091,13 @@ function renderPerception(result) {
   }
 }
 
+// How long a stage-to-workshop outcome (staged/refused) stays on the status line before a ledger
+// refresh may replace it with the steady-state counts. stageToWorkshop schedules that refresh itself,
+// and the refresh used to overwrite the confirmation within a poll interval of it being set - the
+// owner (and the T-41 walk) could miss "staged <id>" entirely while the proposal row already showed
+// the staged candidate. The hold is presentation only; the lists still re-render underneath it.
+let evolutionStatusHoldUntil = 0;
+
 function renderEvolution(result) {
   if (!els.evolutionProposals) return;
   const value = result?.ok === true ? result.value : null;
@@ -8091,7 +8109,7 @@ function renderEvolution(result) {
   }
   const proposals = Array.isArray(value.proposals) ? value.proposals : [];
   const status = value.status || {};
-  if (els.evolutionStatus) {
+  if (els.evolutionStatus && Date.now() >= evolutionStatusHoldUntil) {
     setWorkspaceStatus(els.evolutionStatus, proposals.length === 0
       ? 'No evolution proposal is recorded. Nothing has been proposed, verified or promoted.'
       : proposals.length + ' proposal(s): ' + (status.verified ?? 0) + ' with a passing sandbox result, '
@@ -8259,6 +8277,7 @@ async function stageToWorkshop(proposalId, button) {
     if (els.evolutionStatus) {
       els.evolutionStatus.textContent = 'staged ' + proposalId + ' as ' + data.candidateId
         + '. The file is in the sandbox; it has not been verified or applied.';
+      evolutionStatusHoldUntil = Date.now() + 15000;
     }
     scheduleEventRefresh();
   } catch (err) {
@@ -8267,6 +8286,7 @@ async function stageToWorkshop(proposalId, button) {
       els.evolutionStatus.textContent = code === 'IMMUTABLE_GOVERNANCE_BOUNDARY'
         ? 'REFUSED IMMUTABLE_GOVERNANCE_BOUNDARY: ' + String(err.message || err)
         : (code ? 'refused ' + code + ': ' : 'the staging was refused: ') + String(err.message || err);
+      evolutionStatusHoldUntil = Date.now() + 15000;
     }
   } finally {
     button.disabled = false;
