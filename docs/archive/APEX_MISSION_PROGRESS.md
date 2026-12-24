@@ -1,3 +1,5 @@
+Archived vision only. Superseded by docs/APEX_MASTER_BUILD_SPEC.md.
+
 # APEX Mission Progress (T-25 through T-29)
 
 ## Repository state verified from GitHub

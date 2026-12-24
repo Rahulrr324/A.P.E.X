@@ -29,21 +29,16 @@
 // not touch main.js, smoke.mjs, or the sandbox.
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { electronSpawnSpec, resolveElectronBinary } from '../src/electron-binary.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url)); // apex_desktop/smoke
 const APEX_DESKTOP_DIR = resolve(HERE, '..'); // apex_desktop
 const APEX_APP_DIR = resolve(HERE, '..', '..', 'apex_app'); // apex_app
 const SERVER_SCRIPT = join(APEX_APP_DIR, 'bin', 'apex-serve.js');
-const ELECTRON_BIN = join(
-  APEX_DESKTOP_DIR,
-  'node_modules',
-  '.bin',
-  process.platform === 'win32' ? 'electron.cmd' : 'electron',
-);
 
 const FIRST_LIVE_MS = 2_000;
 const SECOND_EXIT_TIMEOUT_MS = 10_000;
@@ -207,20 +202,21 @@ async function main() {
   step(`page served: HTTP 200 ${pageType} (${pageBytes} bytes)`);
 
   // ---- 5. launch the FIRST shell; it must still be running after 2 s ----
-  if (!existsSync(ELECTRON_BIN)) {
-    fatal(`electron launcher not found at ${ELECTRON_BIN} — run: cd apex_desktop && npm install`);
+  const electronResolution = resolveElectronBinary({ desktopDir: APEX_DESKTOP_DIR });
+  if (!electronResolution.exists) {
+    fatal(`electron binary not found at ${electronResolution.executable} — run: cd apex_desktop && npm install`);
   }
   const shellEnv = { ...process.env, APEX_UI_URL: url };
-  const spawnShell = () =>
-    spawn(ELECTRON_BIN, ['.'], {
+  const spawnShell = () => {
+    const spec = electronSpawnSpec(electronResolution, ['.'], {
       cwd: APEX_DESKTOP_DIR,
       env: shellEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
-      // electron.cmd on Windows needs a shell; POSIX spawns the binary directly.
-      ...(process.platform === 'win32' ? { shell: true } : {}),
     });
+    return spawn(spec.command, spec.args, spec.options);
+  };
 
-  step(`first shell: ${ELECTRON_BIN} . (cwd=${APEX_DESKTOP_DIR}, APEX_UI_URL=${url})`);
+  step(`first shell: ${electronResolution.executable} . (cwd=${APEX_DESKTOP_DIR}, shell=false, APEX_UI_URL=${url})`);
   firstShell = spawnShell();
   const firstExit = childExitPromise(firstShell);
   let firstOut = '';
@@ -238,7 +234,7 @@ async function main() {
   step(`first shell running, pid ${firstShell.pid}`);
 
   // ---- 6. launch the SECOND shell; it must exit 0 within 10 s ----
-  step(`second shell: ${ELECTRON_BIN} . (same cwd and env)`);
+  step(`second shell: ${electronResolution.executable} . (same cwd and env, shell=false)`);
   secondShell = spawnShell();
   const secondExit = childExitPromise(secondShell);
   let secondOut = '';

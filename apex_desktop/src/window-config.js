@@ -1,21 +1,24 @@
 // Window sizes for the apex_desktop shell. Pure Node, no Electron import, so `node --test`
 // can run this module without the runtime.
 //
-// Exactly two sizes exist, and both are T-46 measured sizes (reports/T46_EXPERIENCE_BASELINE.md):
-// the deck's gates — header ≤ 64 px, no document scroll, deck ≤ 1 viewport, command bar visible
-// without scrolling — were verified at 1600x900 and 1280x720. This follows ADR_NATIVE_SHELL.md
-// constraint 2: the shell states its window size explicitly, and the stated size is one T-46
-// measured. An unmeasured size is a shape no gate has covered, so resolveWindowSize refuses
-// rather than guesses, and null/undefined falls back to the explicit default below.
+// Exactly three sizes exist, and all three are T-46 measured desktop sizes:
+//   - 1536x864 (1920x1080 at 125% Windows DPI scaling, the default so the window fits
+//     without horizontal overflow or clipped right-edge controls on scaled 1080p displays)
+//   - 1600x900 (unscaled desktop baseline)
+//   - 1280x720 (laptop baseline)
+// An unmeasured size is a shape no gate has covered, so resolveWindowSize refuses rather
+// than guesses, and null/undefined falls back to the explicit default below.
+
+export const MIN_WINDOW_SIZE = Object.freeze({ minWidth: 1100, minHeight: 700 });
 
 export const WINDOW_SIZES = Object.freeze([
+  Object.freeze({ width: 1536, height: 864 }),
   Object.freeze({ width: 1600, height: 900 }),
   Object.freeze({ width: 1280, height: 720 }),
 ]);
 
-// The default is a product decision (ADR_NATIVE_SHELL.md, constraint 2), not a browser
-// preference: 1600x900 is the first measured desktop size in the T-46 baseline, and it is
-// stated here so no window ever opens at "whatever the runtime chose".
+// The default is 1536x864 so a 1920x1080 display at 125% Windows scaling (1536x864 logical
+// desktop) opens fully inside the screen work area without clipping the right edge.
 export const DEFAULT_WINDOW_SIZE = WINDOW_SIZES[0];
 
 export function isMeasuredSize(size) {

@@ -1,3 +1,5 @@
+Archived vision only. Superseded by docs/APEX_MASTER_BUILD_SPEC.md.
+
 # T-24 Implementation Report
 
 ## Starting state

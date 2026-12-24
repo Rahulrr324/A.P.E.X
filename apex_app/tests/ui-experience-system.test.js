@@ -107,17 +107,18 @@ describe('experience system: served markup and design tokens', () => {
   });
 
   test('the Part 4 tokens are the shipped values', () => {
+    // APEX v3 (L-163): the token set is the v3 palette in the task prompt.
     const values = tokens(UI_CSS);
-    assert.equal(values['--bg-void'], '#05080f');
-    assert.equal(values['--bg-deep'], '#0a1220');
-    assert.equal(values['--glass'], 'rgba(12, 28, 48, 0.55)');
-    assert.equal(values['--arc-cyan'], '#00e5ff');
-    assert.equal(values['--armor-gold'], '#ffb000');
-    assert.equal(values['--armor-red'], '#e10600');
-    assert.equal(values['--ok-green'], '#2bff88');
-    assert.equal(values['--text'], '#dcebff');
-    assert.equal(values['--text-dim'], '#7fa3c7');
-    assert.equal(UI_CSS.includes('--radius: 2px'), true);
+    assert.equal(values['--bg-void'], '#070c14');
+    assert.equal(values['--bg-deep'], '#0b1420');
+    assert.equal(values['--glass'], 'rgba(11, 20, 32, 0.72)');
+    assert.equal(values['--arc-cyan'], '#55c8ff');
+    assert.equal(values['--armor-gold'], '#ffb454');
+    assert.equal(values['--armor-red'], '#ff6b6b');
+    assert.equal(values['--ok-green'], '#46d39a');
+    assert.equal(values['--text'], '#e7eef7');
+    assert.equal(values['--text-dim'], '#a8b9cb');
+    assert.equal(UI_CSS.includes('--radius: 12px'), true);
     assert.equal(/font-variant-numeric:\s*tabular-nums/.test(UI_CSS), true);
     assert.match(UI_CSS, /:focus-visible/);
     assert.match(UI_CSS, /@media \(prefers-reduced-motion: reduce\)/);
@@ -163,10 +164,11 @@ describe('experience system: served markup and design tokens', () => {
       const ratio = contrastRatio(v[foreground], v[background]);
       assert.ok(ratio >= 4.5, `${foreground} on ${background} is ${ratio.toFixed(2)}:1 (needs 4.5:1)`);
     }
-    // The danger fill is documented as a fill/border colour; its text-safe variant is the
-    // one used for text (see --armor-red-text).
-    assert.ok(contrastRatio(v['--armor-red'], v['--bg-void']) < 4.5,
-      'the raw danger fill stays a fill colour; text uses --armor-red-text');
+    // APEX v3 (L-163): the v3 danger fill #ff6b6b itself clears 4.5:1 on --bg-void
+    // (7.06:1), so it is text-safe as well as a fill; --armor-red-text remains the
+    // softer variant used for body text.
+    assert.ok(contrastRatio(v['--armor-red'], v['--bg-void']) >= 4.5,
+      'the v3 danger fill is text-safe on --bg-void');
   });
 });
 

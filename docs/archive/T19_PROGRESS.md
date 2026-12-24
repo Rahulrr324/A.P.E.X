@@ -1,3 +1,5 @@
+Archived vision only. Superseded by docs/APEX_MASTER_BUILD_SPEC.md.
+
 # T-19 Progress Checkpoint
 
 - Branch: main

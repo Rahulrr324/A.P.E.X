@@ -5,6 +5,7 @@
 // One self-contained contract program (client-contract.js) is rendered verbatim below,
 // so nothing serialized into the browser can depend on Node module scope.
 import { CLIENT_CONTRACT_SOURCE } from './client-contract.js';
+import { PRESENCE_SOURCE } from './presence.js';
 
 export const UI_PAGE = `<!doctype html>
 <html lang="en">
@@ -92,21 +93,13 @@ export const UI_PAGE = `<!doctype html>
        session, Quick boot, Run Boot Sequence, and the six system badges - are in #measures-panel, which
        the Measures button opens and Escape closes. Every one of them keeps its id. -->
   <div class="topbar-actions">
-    <!-- T-32 Step 1: the command dispatch is reachable from the top bar, so Tab reaches it before the
-         workspace tabs, and Ctrl+K or / opens it from anywhere. -->
-    <button id="command-trigger" type="button" class="hud-chip" aria-keyshortcuts="Control+K" aria-controls="chat-text">
-      Command <kbd>Ctrl K</kbd>
-    </button>
-    <!-- T-40 Step 3: the command and keyboard reference. It opens as a panel rather than a modal, so the
-         owner can read it while still typing in the bar, and Escape closes it without losing the line. -->
-    <button id="hud-help-toggle" type="button" class="hud-chip" aria-keyshortcuts="?" aria-controls="hud-command-help" aria-expanded="false">
+    <button id="hud-help-toggle" type="button" class="quiet small" aria-keyshortcuts="?" aria-controls="hud-command-help" aria-expanded="false">
       Help <kbd>?</kbd>
     </button>
     <!-- T-46 STEP 1: the popover. It is a panel, not a modal: it never traps focus, Escape closes it and
          returns focus to this button, and everything it carries is also reachable from the System view.
-         The overlay toggle moved INTO it in the second pass: the band keeps two buttons and two
-         selects, and the toggle is one click away behind a button that is itself one click away. A HUD's
-         status band is not a toolbox. -->
+         Command lives inside #measures-panel alongside the posture and display controls so the
+         first-open status band stays uncluttered while keeping every shortcut (Ctrl+K, ?) live. -->
     <button id="measures-trigger" type="button" class="hud-chip" aria-expanded="false"
             aria-controls="measures-panel" aria-keyshortcuts="Escape">
       Measures
@@ -122,6 +115,14 @@ export const UI_PAGE = `<!doctype html>
      changed is WHERE the reading is drawn, not what it says. -->
 <div id="measures-panel" class="measures-panel" role="group" aria-label="System measures and display settings" hidden>
   <p class="measures-title">Measures <span class="measures-hint">readings the header has no room for · Esc closes</span></p>
+  <div class="measures-group">
+    <p class="measures-key">Dispatch</p>
+    <div class="measures-row">
+      <button id="command-trigger" type="button" class="quiet small" aria-keyshortcuts="Control+K" aria-controls="chat-text">
+        Command <kbd>Ctrl K</kbd>
+      </button>
+    </div>
+  </div>
   <div class="measures-group">
     <p class="measures-key">System</p>
     <div class="measures-row">
@@ -235,7 +236,10 @@ export const UI_PAGE = `<!doctype html>
     <!-- T-37 Step 3: the dispatch receipt. The router answers with a structured record - route kind,
          capability, ECP decision, whether it verified - and this renders that record. It never
          guesses: a refused line shows the refusal, and an unmatched line says it went to the
-         pipeline rather than pretending the router understood it. -->
+         pipeline rather than pretending the router understood it.
+         APEX v3: the raw receipt sits behind a Details toggle; the reply itself stays in the
+         conversation as one plain sentence. -->
+    <button id="dispatch-details" type="button" class="dispatch-details" aria-expanded="false" hidden>Details</button>
     <dl id="dispatch-receipt" class="facts" hidden></dl>
   </form>
 </section>
@@ -271,6 +275,13 @@ export const UI_PAGE = `<!doctype html>
   </aside>
   <section class="stage" data-depth-plane="z3" aria-label="APEX Core">
     <div class="core-wrap">
+      <!-- APEX v3: .core-box is exactly the reticle's painted box, so the particle canvas behind
+           the SVG covers the Core and nothing else (never the whole stage column). -->
+      <div class="core-box">
+      <!-- APEX v3: the particle field behind the SVG. One canvas, DPR <= 2, ~900 points in a 3D
+           sphere, four orbital bands, additive light. It is aria-hidden decoration: the Core's state
+           is already announced by #core-state and #core-caption. -->
+      <canvas id="core-particles" class="core-particles" aria-hidden="true"></canvas>
       <svg class="core" id="core-reticle" data-depth-plane="z2" viewBox="0 0 240 240" role="img" aria-label="APEX Core status" data-ack-state="idle" data-ack-count="0">
         <defs>
           <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
@@ -308,9 +319,38 @@ export const UI_PAGE = `<!doctype html>
           <path d="M120 208 A88 88 0 0 1 32 120"/>
           <path d="M32 120 A88 88 0 0 1 120 32"/>
         </g>
+        <!-- APEX v3: tick ruler, two broken arcs, compass marker, hexagon frame, orbit ring and the
+             heart. Every one is decoration over the same authoritative state; none of them invents
+             a reading. The six diagnostic sectors are built by the client from real values. -->
+        <circle id="core-ticks" class="core-ticks" cx="120" cy="120" r="96" aria-hidden="true"/>
+        <g id="core-arcs" class="core-arcs" aria-hidden="true">
+          <path class="core-arc arc-a" d="M120 26 A94 94 0 0 1 208 84"/>
+          <path class="core-arc arc-b" d="M32 156 A94 94 0 0 1 120 214"/>
+        </g>
+        <g id="core-compass" class="core-compass" aria-hidden="true">
+          <path class="compass-marker" d="M120 20 l6 12 h-12 z"/>
+        </g>
+        <polygon id="core-hexagon" class="core-hexagon" aria-hidden="true"
+                 points="120,54 177.16,87 177.16,153 120,186 62.84,153 62.84,87"/>
+        <g id="core-orbit" class="core-orbit">
+          <circle class="orbit-ring" cx="120" cy="120" r="88" aria-hidden="true"/>
+          <circle id="orbit-core" class="orbit-dot orbit-core" cx="120" cy="32" r="4.5"
+                  tabindex="0" role="button" aria-label="Core status: online"/>
+          <circle id="orbit-approvals" class="orbit-dot orbit-approvals" cx="43.6" cy="164" r="4.5"
+                  tabindex="0" role="button" aria-label="Approvals: none waiting"/>
+          <circle id="orbit-cloud" class="orbit-dot orbit-cloud" cx="196.4" cy="164" r="4.5"
+                  tabindex="0" role="button" aria-label="Cloud thinking: off"/>
+        </g>
+        <g id="core-sectors" class="core-sectors" aria-hidden="true"></g>
+        <circle id="core-heart" class="core-heart" cx="120" cy="120" r="11" aria-hidden="true"/>
       </svg>
+      </div>
       <div class="core-state" id="core-state" role="status" aria-live="polite">Degraded</div>
       <p class="core-caption" id="core-caption">Waiting for an authoritative owner snapshot.</p>
+      <!-- APEX v3: the presence line. ONE aria-live="polite" region for the presence line only. -->
+      <p class="presence-line" id="presence-line" role="status" aria-live="polite"></p>
+      <!-- APEX v3: proactive notices. Real buttons, keyboard reachable, max three. -->
+      <div class="presence-notices" id="presence-notices" role="group" aria-label="Notices" hidden></div>
       <!-- T-35 Step 1: which rung of the visual ladder the deck is on, and why. -->
       <span id="stepdown-state" class="badge" role="status" aria-live="polite"
             data-stage="0" data-source="auto">Step-down: reading…</span>
@@ -366,10 +406,12 @@ export const UI_PAGE = `<!doctype html>
       <p id="briefing-delta-status" class="workspace-status" role="status" aria-live="polite">Loading what changed…</p>
       <ul id="briefing-delta" class="work"></ul>
       <div class="row">
-        <label for="briefing-ack-reason" class="visually-hidden">Reason for this checkpoint</label>
-        <input id="briefing-ack-reason" type="text" maxlength="240" placeholder="optional reason for this checkpoint">
         <button id="briefing-acknowledge" type="button" class="small">Acknowledge briefing</button>
         <span id="briefing-ack-status" class="meta" role="status" aria-live="polite"></span>
+      </div>
+      <div class="row" hidden>
+        <label for="briefing-ack-reason" class="visually-hidden">Reason for this checkpoint</label>
+        <input id="briefing-ack-reason" type="text" maxlength="240" placeholder="optional reason for this checkpoint">
       </div>
       <p class="meta">Acknowledging writes a checkpoint of what the stores hold now; it authorizes nothing and changes no other record.</p>
     </section>
@@ -1153,20 +1195,26 @@ export const UI_CSS = `/* T-30 Package 5 (2026-11-19): design tokens from the ma
    The legacy aliases below keep every pre-existing rule meaningful, so the tokens changed
    the vocabulary without silently restyling rules that were never reviewed. */
 :root {
-  --bg-void: #05080f;
-  --bg-deep: #0a1220;
-  --glass: rgba(12, 28, 48, 0.55);
-  --glass-strong: rgba(16, 34, 58, 0.82);
-  --arc-cyan: #00e5ff;
-  --armor-gold: #ffb000;
-  --armor-red: #e10600;
-  --armor-red-text: #ff6b5a;
-  --ok-green: #2bff88;
-  --text: #dcebff;
-  --text-dim: #7fa3c7;
-  --line: rgba(84, 132, 176, 0.28);
-  --line-strong: rgba(0, 229, 255, 0.42);
-  --radius: 2px;
+  /* APEX v3 tokens (2026-12-24): the "one mind, five facets" palette. Body text is the Segoe UI
+     stack; mono is reserved for times, ids and numbers. */
+  --bg-void: #070c14;
+  --bg-deep: #0b1420;
+  --glass: rgba(11, 20, 32, 0.72);
+  --glass-strong: rgba(11, 20, 32, 0.94);
+  --arc-cyan: #55c8ff;
+  --armor-gold: #ffb454;
+  --armor-red: #ff6b6b;
+  --armor-red-text: #ff8f8f;
+  --ok-green: #46d39a;
+  --text: #e7eef7;
+  --text-dim: #a8b9cb;
+  /* #74889d measures 4.33:1 on the glass composite surface — below AA. #829ab2 is the same hue
+     lightened to clear 4.5:1 on every shipped surface (5.43:1 worst case); AA wins over the
+     nominal token value (see L-163). */
+  --text-muted: #829ab2;
+  --line: rgba(27, 43, 64, 0.9);
+  --line-strong: rgba(85, 200, 255, 0.45);
+  --radius: 12px;
   --bg0: var(--bg-void);
   --bg1: var(--bg-deep);
   --panel: var(--glass);
@@ -1175,10 +1223,10 @@ export const UI_CSS = `/* T-30 Package 5 (2026-11-19): design tokens from the ma
   --gold: var(--armor-gold);
   --red: var(--armor-red);
   --green: var(--ok-green);
-  --muted: var(--text-dim);
-  --font-display: "Orbitron", "Rajdhani", "Segoe UI", sans-serif;
-  --font-body: "Exo 2", "Inter", "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", "Share Tech Mono", "Consolas", monospace;
+  --muted: var(--text-muted);
+  --font-display: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-body: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
   /* T-46 STEP 3 (2026-11-19): presentation MODES are three more axes on top of the palette.
      A mode has to be a different deck and not a different tint, so each one sets all five:
        palette   --cyan, --gold, --line-strong, --muted
@@ -1248,8 +1296,34 @@ body::before {
 .hud-help-table th:first-child, .hud-help-table td:first-child { width: 30%; }
 .item .title, .item .meta, .workspace-status, #perception-budget, #perception-summary .title,
 #perception-observations .title, #briefing-perception { overflow-wrap: anywhere; }
-.skip-link { position: absolute; left: -999px; top: 0; }
-.skip-link:focus { left: 1rem; top: 1rem; z-index: 100; background: var(--panel-strong); padding: .5rem; border-radius: 8px; }
+/* Visually hidden IN PLACE rather than parked off-screen so negative coordinates never affect scroll boxes. */
+.skip-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.skip-link:focus {
+  position: fixed;
+  left: 1rem;
+  top: 1rem;
+  z-index: 100;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: .5rem;
+  overflow: visible;
+  clip-path: none;
+  clip: auto;
+  background: var(--panel-strong);
+  border-radius: 8px;
+}
 .topbar {
   display: grid;
   grid-template-columns: auto 1fr auto;
@@ -1293,9 +1367,15 @@ h1 { margin: 0; font-family: var(--font-display); font-size: 1.35rem; letter-spa
   grid-template-columns: minmax(18rem, 1fr) minmax(22rem, 1.35fr) minmax(18rem, 1fr);
   gap: 1rem; padding: 1rem 1.25rem 6rem; align-items: start;
 }
-.rail, .panel, .stage {
+.rail, .panel {
   background: rgba(12, 28, 48, var(--panel-alpha, 0.55)); border: 1px solid var(--line); border-radius: var(--radius);
   backdrop-filter: blur(12px);
+}
+.stage {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
 }
 .panel { padding: 1rem; min-width: 0; }
 .rail { padding: .85rem; display: grid; gap: 1rem; align-content: start; }
@@ -1407,9 +1487,9 @@ h3 { margin: .8rem 0 .4rem; font-size: .85rem; color: var(--gold); }
   overflow-wrap: anywhere;
 }
 .deck pre { white-space: pre-wrap; }
-/* The Core's caption keeps its own tighter cap (the Core's fit), above the blanket 544px cap: a
-   blanket must never LOOSEN what an element's own rule bounded. */
-#core-caption { max-width: min(32rem, 544px, calc(var(--core-fit, 24rem) * 1px)); }
+/* The Core's caption keeps its own tighter cap (the Core's fit and min(52vh, 38vw)), above the blanket
+   544px cap: a blanket must never LOOSEN what an element's own rule bounded. */
+#core-caption { max-width: min(32rem, 40vh, 26vw, calc(var(--core-fit, 24rem) * 1px)); }
 
 /* The dispatch receipt - the post-dispatch rows the review names (reply, stages, receipt, tier row) -
    is rendered inside the command bar's form, not the deck, so it gets the same 544px cap and wrap. */
@@ -1438,7 +1518,7 @@ h3 { margin: .8rem 0 .4rem; font-size: .85rem; color: var(--gold); }
    paragraph under a 425px reticle on a laptop, so the widest thing in the deck was the sentence
    describing the Core - the hosted walk named it. This is the rule that wins; the T-46 block's
    duplicate was an earlier edit that landed beside it. */
-.core-caption { color: var(--muted); font-size: .82rem; text-align: center; margin: 0; max-width: min(32rem, calc(var(--core-fit, 24rem) * 1px)); }
+.core-caption { color: var(--muted); font-size: .82rem; text-align: center; margin: 0; max-width: min(32rem, 40vh, 26vw, calc(var(--core-fit, 24rem) * 1px)); }
 body[data-core-state="idle"] .core-halo { animation: breathe 3.2s ease-in-out infinite; }
 body[data-core-state="thinking"] .core-ring.outer { animation-duration: 4s; stroke: var(--gold); }
 body[data-core-state="awaiting_approval"] .core-ring.outer { stroke: var(--gold); stroke-dasharray: 2 8; }
@@ -1540,15 +1620,17 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
   .diff-table th:nth-child(1), .diff-table td:nth-child(1),
   .diff-table th:nth-child(2), .diff-table td:nth-child(2) { width: 2.4rem; }
   .telemetry-table th:nth-child(2), .telemetry-table td:nth-child(2) { width: 3.4rem; }
-  /* T-46 STEP 1: the phone. A layout of its own rather than the desktop one narrowed: the Core is the
-     first thing in the deck, the cards stack under it full width, the command bar is docked to the
+  /* T-46 STEP 1 / STEP B: the phone. A layout of its own rather than the desktop one narrowed: the Core
+     is the first thing in the deck, the cards stack under it full width, the command bar is docked to the
      bottom edge, and the navigation becomes a bottom bar of its own. */
-  body[data-layout="mobile"] .topbar { height: 56px; min-height: 56px; max-height: 56px; padding: 0 .6rem; grid-template-columns: auto 1fr auto; gap: .4rem; }
-  body[data-layout="mobile"] .topbar h1 { font-size: .9rem; letter-spacing: .16em; }
-  body[data-layout="mobile"] .topbar-meta { gap: .25rem; }
-  body[data-layout="mobile"] .strip-item { padding: .05rem .28rem; }
+  body[data-layout="mobile"] .topbar { height: 52px; min-height: 52px; max-height: 52px; padding: 0 .45rem; grid-template-columns: auto minmax(0, 1fr) auto; gap: .3rem; }
+  body[data-layout="mobile"] .topbar h1 { font-size: .82rem; letter-spacing: .14em; }
+  body[data-layout="mobile"] .brand-mark { width: 1.5rem; height: 1.5rem; font-size: .78rem; }
+  body[data-layout="mobile"] .topbar-meta { gap: .2rem; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  body[data-layout="mobile"] .topbar-meta::-webkit-scrollbar { display: none; }
+  body[data-layout="mobile"] .strip-item { padding: .04rem .24rem; }
   body[data-layout="mobile"] .strip-key { display: none; }
-  body[data-layout="mobile"] .topbar .badge, body[data-layout="mobile"] .topbar .meta { font-size: .62rem; }
+  body[data-layout="mobile"] .topbar .badge, body[data-layout="mobile"] .topbar .meta { font-size: .58rem; padding: .06rem .28rem; }
   body[data-layout="mobile"] #mode { display: none; }
   body[data-layout="mobile"] .topbar-actions .quiet.small { display: none; }
   body[data-layout="mobile"] .shell, body[data-layout="mobile"] .workspace { flex-direction: column; }
@@ -1558,8 +1640,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
        the Core's bottom twice. A flex column has one axis and no placement to disagree with. */
     display: flex;
     flex-direction: column;
-    gap: .5rem;
-    padding: .5rem .55rem .6rem;
+    gap: .4rem;
+    padding: .35rem .5rem .45rem;
     overflow-y: auto;
   }
   body[data-layout="mobile"] .stage {
@@ -1574,28 +1656,31 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
     display: flex;
     flex-direction: column;
     flex: 0 0 auto;
-    gap: .5rem;
+    gap: .4rem;
     overflow: visible;
-    padding: .4rem;
+    padding: .25rem;
   }
   body[data-layout="mobile"] .stage > * { flex: 0 0 auto; width: 100%; }
-  body[data-layout="mobile"] .core { width: min(62vw, 15rem); }
+  body[data-layout="mobile"] .core,
+  body[data-layout="mobile"] #core-reticle { width: min(62vw, 15.5rem); }
   body[data-layout="mobile"] .core-wrap { order: -2; }
   body[data-layout="mobile"] .rail {
     order: 1;
     flex: 0 0 auto;
+    align-self: stretch;
+    max-height: none;
     grid-auto-rows: auto;
     grid-template-columns: minmax(0, 1fr);
     width: 100%;
     overflow: visible;
   }
-  body[data-layout="mobile"] .rail .panel { overflow: visible; }
+  body[data-layout="mobile"] .rail .panel { overflow-y: auto; max-height: 92px; }
   /* T-46 STEP 1: on a phone the two side panels keep a bounded height and scroll inside themselves.
      Unbounded they measured 811px and 141px, which put the Core's own captions between the Core and the
      mission list - and an owner had to scroll past a paragraph to reach their alerts. The Core's state
      and caption are NOT in these panels: they stay directly under the Core, which is the reading. */
   body[data-layout="mobile"] .stage > #exec-comms-panel,
-  body[data-layout="mobile"] .stage > #conversation-panel { max-height: 34vh; overflow-y: auto; }
+  body[data-layout="mobile"] .stage > #conversation-panel { max-height: 92px; overflow-y: auto; }
   /* The command bar is the last thing in the shell and stays on the bottom edge. */
   body[data-layout="mobile"] .command-bar { order: 4; padding: .35rem .55rem; }
   body[data-layout="mobile"] .command-bar #chat-text { min-height: 1.9rem; }
@@ -1646,11 +1731,21 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
    with no way to reach it is a measured failure: the panel rules never set overflow:hidden.
    ============================================================================================ */
 
-/* The document is exactly one viewport tall and is not a scroll container. This is the one place the
-   milestone uses overflow:hidden, and it is safe because the band below is a real scroll region: no
-   content is unreachable, it is one scroll inside a different element. */
-html, body { height: 100%; overflow: hidden; }
-body { display: flex; flex-direction: column; min-height: 0; }
+/* The document fits the viewport natively (100dvh with 100vh fallback) WITHOUT root overflow:hidden
+   clamping. The shell and workspace band manage internal scroll containers cleanly so nothing overflows
+   the document vertically or horizontally while evaluateDocumentFit / evaluateSceneDocumentFit can
+   still catch any genuine overflow. */
+html { height: 100%; }
+body {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: visible;
+}
 
 /* The shell holds the navigation, the command strip and the deck; the workspace views are its
    siblings. Both scroll the same way, so switching between Deck and System does not change the shape
@@ -1688,31 +1783,31 @@ body { display: flex; flex-direction: column; min-height: 0; }
   overflow-x: hidden;
 }
 
-/* ---------------------------------------------------------------- the header: one 64px band --- */
+/* ---------------------------------------------------------------- the header: one 54px band --- */
 .topbar {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: .75rem;
+  gap: .55rem;
   align-items: center;
   flex: 0 0 auto;
-  height: 64px;
-  min-height: 64px;
-  max-height: 64px;
-  padding: 0 1rem 0 1.1rem;
+  height: 54px;
+  min-height: 54px;
+  max-height: 54px;
+  padding: 0 .85rem 0 .95rem;
   overflow: hidden;
   border-bottom: 1px solid var(--line);
-  background: rgba(5, 8, 15, 0.86);
+  background: rgba(5, 8, 15, 0.88);
   backdrop-filter: blur(14px);
 }
-.topbar h1 { font-size: 1.05rem; letter-spacing: .22em; line-height: 1; }
+.topbar h1 { font-size: .95rem; letter-spacing: .2em; line-height: 1; }
 .topbar .sub { display: none; }
-.brand { gap: .6rem; }
-.brand-mark { width: 1.9rem; height: 1.9rem; font-size: .95rem; }
-.topbar-meta, .topbar-actions { flex-wrap: nowrap; gap: .4rem; min-width: 0; }
+.brand { gap: .5rem; }
+.brand-mark { width: 1.65rem; height: 1.65rem; font-size: .85rem; }
+.topbar-meta, .topbar-actions { flex-wrap: nowrap; gap: .35rem; min-width: 0; }
 .topbar-meta { justify-content: center; }
 .topbar-actions { justify-content: flex-end; }
-.topbar .meta, .topbar .badge { font-size: .7rem; padding: .1rem .45rem; white-space: nowrap; }
-.topbar select.small, .topbar .quiet.small, .topbar .hud-chip { font-size: .7rem; padding: .18rem .5rem; }
+.topbar .meta, .topbar .badge { font-size: .68rem; padding: .08rem .4rem; white-space: nowrap; }
+.topbar select.small, .topbar .quiet.small, .topbar .hud-chip { font-size: .68rem; padding: .15rem .48rem; }
 .topbar .hud-chip kbd { display: none; }
 
 /* The compact strip: five readings, each a key and a value, in one line. The values are written by
@@ -1737,7 +1832,7 @@ body { display: flex; flex-direction: column; min-height: 0; }
 /* ---------------------------------------------------------------- the measures popover --------- */
 .measures-panel {
   position: fixed;
-  top: 68px;
+  top: 52px;
   right: 1rem;
   z-index: 45;
   width: min(34rem, calc(100vw - 2rem));
@@ -1761,47 +1856,54 @@ body { display: flex; flex-direction: column; min-height: 0; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
-  gap: .65rem;
-  padding: .65rem .9rem .7rem;
+  gap: .6rem;
+  padding: .45rem .85rem .5rem;
   align-items: stretch;
   min-height: 0;
   flex: 1 1 auto;
-  /* The deck fills the band exactly. A deck taller than the band scrolls the band, which the spec
-     measures: the deck itself must not exceed one viewport. */
-  overflow: hidden;
+  /* The deck fills the band cleanly while allowing scrolling when needed rather than silent clipping. */
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 .stage {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto auto;
-  gap: .5rem;
+  gap: .35rem;
   min-height: 0;
   min-width: 0;
-  padding: .5rem;
-  overflow: hidden;
+  padding: .25rem;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
-/* The Core leads. It takes the stage's spare vertical space, and it is bounded by the SHORTER of the
-   two dimensions the stage offers, so on a laptop it cannot push the panels below the fold. */
+/* The Core leads. It takes the stage's spare vertical space, and it is bounded by min(52vh, 38vw) and
+   the SHORTER of the two dimensions the stage offers, so it hits the Step B diameter target cleanly and
+   never sits inside a card box. */
 .core-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: .35rem;
-  padding: .2rem;
+  gap: .2rem;
+  padding: .1rem;
   min-height: 0;
-  overflow: hidden;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 .core {
-  width: min(34rem, 100%, calc(var(--core-fit, 24rem) * 1px));
+  width: min(34rem, 40vh, 26vw, 100%, calc(var(--core-fit, 24rem) * 1px));
   height: auto;
-  filter: drop-shadow(0 0 18px rgba(0, 229, 255, 0.25));
+  filter: drop-shadow(0 0 18px rgba(85, 200, 255, 0.25));
 }
-.core-state { font-size: 1.15rem; }
+.core-state { font-size: 1.05rem; line-height: 1.15; }
 /* T-46 STEP 1: the caption sits UNDER the Core and is bounded by it. At 34rem it was 526px of
    paragraph on a laptop whose reticle is 425px - so the widest thing in the deck was the sentence
    describing the Core, not the Core. Bounding it to the fit is also the better typography. */
 
-.stage > #exec-comms-panel, .stage > #conversation-panel { overflow-y: auto; max-height: 22vh; }
+.stage > #exec-comms-panel, .stage > #conversation-panel { overflow-y: auto; max-height: 13vh; }
 /* T-46 STEP 1: a line of prose is not a competitor for width. The exec-comms headline and its body run
    at a readable measure instead of the stage's full width - 713px of single-line sentence was, by
    measurement, the widest thing in the deck and it outgrew the Core at both desktop viewports.
@@ -1810,30 +1912,39 @@ body { display: flex; flex-direction: column; min-height: 0; }
    reticle is 425px, so the panel's message line was still the widest thing in the deck. Whatever the
    Core is, prose is not wider than it. The ch value stays as the readable maximum. */
 #exec-comms-panel, #exec-comms-panel p, #exec-comms-panel .exec-comms-line {
-  max-width: min(46ch, calc(var(--core-fit, 24rem) * 1px));
+  max-width: min(46ch, 40vh, 26vw, calc(var(--core-fit, 24rem) * 1px));
 }
-/* T-52 REVIEW item a: the conversation column follows the Core's fit, but the fit variable resolves
-   slightly over the Core's painted 544px, which made this panel's meta line the widest content in the
-   deck. The Core's width is the hard contract: never wider than 544px. */
-#conversation-panel, #conversation-panel p { max-width: min(66ch, 544px, calc(var(--core-fit, 24rem) * 1px)); }
+/* T-52 REVIEW item a: the conversation column follows the Core's fit, bounded by min(52vh, 38vw) so its
+   prose lines can never outgrow the Core's painted width at any viewport. */
+#conversation-panel, #conversation-panel p { max-width: min(66ch, 40vh, 26vw, 544px, calc(var(--core-fit, 24rem) * 1px)); }
 
-/* The rails are columns of panels beside the Core. Each panel scrolls inside itself, so a rail never
-   grows the band and never hides its last row. */
+/* The rails are columns of panels beside the Core. Each panel scrolls inside itself, and each rail
+   sizes to its bounded content (align-self: start, max-height: min(46vh, 360px)) so an <aside class="rail">
+   never stretches across the entire deck height to eclipse the Core's painted area. */
 .rail {
   display: grid;
-  grid-auto-rows: minmax(0, 1fr);
-  gap: .6rem;
+  grid-auto-rows: minmax(0, auto);
+  gap: .5rem;
   min-height: 0;
   min-width: 0;
+  max-height: min(46vh, 360px);
   padding: 0;
-  align-content: stretch;
-  /* T-46 STEP 1: the RAIL scrolls. A column of two panels - two active missions and a task graph - is
-     720px of content in a 720px column, and overflow:hidden here clipped 24 elements the owner could
-     not reach. The rail is the scroll container and each panel keeps its own; both are measured. */
+  align-self: start;
+  align-content: start;
   overflow-y: auto;
   overflow-x: hidden;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
 }
-.rail .panel { overflow-y: auto; min-height: 0; }
+[data-depth-plane="z3"].rail {
+  background: transparent;
+  backdrop-filter: none;
+  border: 0;
+  box-shadow: none;
+}
+.rail .panel { overflow-y: auto; min-height: 0; max-height: 20vh; }
 .deck .panel { padding: .6rem .7rem; }
 .deck .panel h2 { font-size: .82rem; }
 .deck .panel li { font-size: .74rem; }
@@ -1927,7 +2038,7 @@ body[data-motion="reduced"] *, body[data-motion="reduced"] *::before { animation
   :root { --line: rgba(190, 215, 240, 0.5); --muted: #b9cde3; --glass: rgba(8, 18, 30, 0.9); }
 }
 body[data-contrast="high"] { --line: rgba(205, 226, 246, 0.6); --line-strong: rgba(0, 229, 255, 0.9); --muted: #c3d6ea; --glass: rgba(6, 14, 24, 0.94); }
-body[data-contrast="high"] .panel, body[data-contrast="high"] .rail, body[data-contrast="high"] .stage { border-width: 2px; }
+body[data-contrast="high"] .panel, body[data-contrast="high"] .rail { border-width: 2px; }
 body[data-contrast="high"]::before { display: none; }
 @media (prefers-reduced-motion: reduce) {
   body { animation: none; }
@@ -1988,7 +2099,6 @@ body[data-motion="reduced"] #hud-grid { opacity: 0.25; }
 /* The glass surface for the focal plane: the same tokens, at the Part 4 blur range, with the panel
    radius the spec asks for and tabular numerals wherever a counter is drawn. */
 [data-depth-plane="z3"] .panel,
-[data-depth-plane="z3"].stage,
 [data-depth-plane="z3"].rail,
 [data-depth-plane="z3"] .view,
 [data-depth-plane="z3"].view {
@@ -1996,6 +2106,12 @@ body[data-motion="reduced"] #hud-grid { opacity: 0.25; }
   backdrop-filter: blur(var(--surface-blur));
   border-radius: var(--radius);
   transition: border-color var(--motion-panel) ease, box-shadow var(--motion-panel) ease;
+}
+[data-depth-plane="z3"].stage {
+  background: transparent;
+  backdrop-filter: none;
+  border: 0;
+  box-shadow: none;
 }
 [data-depth-plane="z4"] {
   background: var(--glass-strong);
@@ -2017,7 +2133,7 @@ body[data-motion="reduced"] #hud-grid { opacity: 0.25; }
    caught it ("the reticle is square at desktop: Expected 144 Received 260"), which is exactly what
    that assertion is for. */
 #core-reticle {
-  width: min(34rem, 100%, calc(var(--core-fit, 24rem) * 1px));
+  width: min(34rem, 40vh, 26vw, 100%, calc(var(--core-fit, 24rem) * 1px));
   /* T-46 STEP 1: the reticle is a flex item of .core-wrap, and a column flex item's automatic minimum
      is content-based - so with height: auto the box took the WIDTH it had been given (357px) as its
      height and stopped being square. It is its own size now: flex-shrink 0, an explicit 1/1, and
@@ -2027,6 +2143,11 @@ body[data-motion="reduced"] #hud-grid { opacity: 0.25; }
   height: auto;
   min-height: 0;
   transition: filter var(--motion-posture) ease;
+}
+@media (max-width: 720px) {
+  body[data-layout="mobile"] #core-reticle {
+    width: min(62vw, 15.5rem);
+  }
 }
 #core-reticle .reticle-azimuth { transform-origin: 120px 120px; animation: spin var(--reticle-spin-azimuth) linear infinite; }
 #core-reticle .reticle-telemetry { transform-origin: 120px 120px; animation: spin var(--reticle-spin-telemetry) linear infinite reverse; }
@@ -2154,25 +2275,30 @@ body[data-motion="reduced"] .core, body[data-motion="reduced"] .core-halo { anim
 .boot-lines { font-family: var(--font-mono); color: var(--muted); max-width: 36rem; width: 100%; }
 .boot-lines div { padding: .2rem 0; }
 
-/* T-36 Step 2 (2026-11-21): the boot sequence panel. It is deliberately NOT a full-screen
-   blocker: the backdrop takes no pointer events and the panel sits in the lower-left corner, so
-   the emergency controls above it stay clickable while the machine wakes. The hidden attribute is
-   used rather than a class, so the element is out of the tab order entirely while it is away. */
+/* T-36 Step 2 / T-46 STEP B: the boot sequence overlay.
+   Isolated as an opaque full-viewport opening surface while active so the underlying Deck chrome never
+   bleeds through mid-boot (Defect 2). It remains role="region" (never aria-modal), never traps focus,
+   finishes inside the 4 s budget, runs once per session, and dismisses immediately on Escape or any key. */
 .hud-boot {
-  position: fixed; inset: 0; z-index: 60; pointer-events: none;
-  display: flex; align-items: flex-end; justify-content: flex-start;
-  padding: 1.25rem;
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: auto;
+  background: rgba(5, 8, 15, 0.97);
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
 }
 .hud-boot[hidden] { display: none; }
 .hud-boot-panel {
   pointer-events: auto;
-  background: rgba(9, 16, 28, 0.96);
-  border: 1px solid rgba(0, 229, 255, 0.35);
+  background: rgba(9, 16, 28, 0.98);
+  border: 1px solid rgba(0, 229, 255, 0.38);
   border-radius: 4px;
-  padding: 1rem 1.25rem;
-  max-width: 34rem;
+  padding: 1.2rem 1.4rem;
+  max-width: 36rem;
   width: 100%;
-  box-shadow: 0 0 24px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
 }
 .hud-boot-message { font-family: var(--font-mono); color: var(--cyan); letter-spacing: .04em; margin: 0 0 .6rem; }
 .hud-boot-steps { list-style: none; margin: 0 0 .75rem; padding: 0; font-family: var(--font-mono); font-size: .82rem; }
@@ -2316,7 +2442,7 @@ body[data-hud-flat="true"] .topbar {
   backdrop-filter: none;
   transition: none;
 }
-body[data-hud-flat="true"] .panel, body[data-hud-flat="true"] .rail, body[data-hud-flat="true"] .stage { background: var(--panel-solid, rgba(9, 16, 28, 0.96)); }
+body[data-hud-flat="true"] .panel, body[data-hud-flat="true"] .rail { background: var(--panel-solid, rgba(9, 16, 28, 0.96)); }
 /* T-35 Step 2: the handoff form. Two columns with minmax(0, ...) on the control side so a long
    device id shrinks instead of widening the page. */
 .handoff-form {
@@ -2400,17 +2526,183 @@ body[data-hud-posture="overlay"] .work { gap: .4rem; }
   .tactical-overlay-strip { font-size: .72rem; gap: .15rem .6rem; }
   .badge-row { gap: .3rem; }
 }
+
+/* T-46 STEP B: keep the first screen to a bounded set of controls without removing a workspace.
+   The fifteen buttons stay in the same DOM order and Tab order. The strip scrolls horizontally when
+   they do not fit; only the painted portion is part of the first-screen interactive inventory. */
+nav.nav {
+  width: min(100%, 48rem);
+  max-width: 48rem;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+nav.nav .nav-item { flex: 0 0 auto; }
+
+/* On a wide desktop the two stage panels sit beside the Core, not below it. Their height therefore
+   does not consume the Core's vertical room, while equal side tracks keep the Core centred. The deck
+   gives the stage enough width for the Core's min(52vh, 38vw) target and two readable panel columns. */
+@media (min-width: 1101px) {
+  .deck { grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr) minmax(0, 1fr); }
+  .stage {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2.3fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .stage > .core-wrap { grid-column: 2; grid-row: 1; }
+  .stage > #exec-comms-panel,
+  .stage > #conversation-panel {
+    max-width: 100%;
+    max-height: min(46vh, 360px);
+    overflow: auto;
+  }
+  .stage > #exec-comms-panel { grid-column: 1; grid-row: 1; }
+  .stage > #conversation-panel { grid-column: 3; grid-row: 1; }
+}
+
+/* The later 1100px rule sets .rail .panel to overflow:visible. Restore the phone's per-panel
+   scrollers after that rule. A rail itself sizes to its panels and is not a second clipping layer. */
+body[data-layout="mobile"] nav.nav {
+  width: 100%;
+  max-width: none;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+body[data-layout="mobile"] .deck .rail { overflow: visible; }
+body[data-layout="mobile"] .deck .rail .panel,
+body[data-layout="mobile"] .deck .stage > .panel { overflow: auto; }
+/* The inherited desktop prose caps include 38vw. On a phone that made the two stage panels about
+   145px wide inside a 390px viewport. They are stage rows, not prose columns, so let them use the
+   full content width and let the Core caption use the same width as the reticle. */
+body[data-layout="mobile"] .stage > #exec-comms-panel,
+body[data-layout="mobile"] .stage > #conversation-panel { width: 100%; max-width: 100%; }
+body[data-layout="mobile"] #core-caption { max-width: min(100%, 62vw); }
+
+/* ==============================================================================================
+   APEX v3: the living Core and the presence surface.
+   ============================================================================================== */
+.core-wrap { position: relative; }
+.core-box {
+  position: relative; line-height: 0;
+  width: min(34rem, 40vh, 26vw, 100%, calc(var(--core-fit, 24rem) * 1px));
+}
+body[data-layout="mobile"] .core-box { width: min(62vw, 15.5rem); }
+.core-particles {
+  /* 84% of the reticle box, centred: the particle sphere sits inside the rings, and its painted
+     square stays smaller than the Core's painted circle (0.84^2 = 0.71 < pi/4 = 0.785), so the
+     Core remains the largest painted area on the first screen. */
+  position: absolute; inset: 8%; width: 84%; height: 84%;
+  pointer-events: none; z-index: 0;
+}
+/* No z-index here on purpose: #core-reticle is the z2 plane (z-index 20), and a z-index on this
+   higher-specificity selector would override the plane ordering the T-32 gate measures. The
+   canvas at z-index 0 stays behind the reticle either way. */
+.core-box > .core { position: relative; }
+.dispatch-details {
+  font: inherit; font-size: .78rem; cursor: pointer; margin-top: .35rem;
+  padding: .25rem .6rem; color: var(--text-2, var(--text-dim));
+  background: transparent; border: 1px solid var(--line); border-radius: 6px;
+}
+.dispatch-details:hover, .dispatch-details:focus-visible { border-color: var(--cyan); color: var(--cyan); }
+.dispatch-details:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+.core-ticks { fill: none; stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 1 6; opacity: .55; }
+.core-arcs .core-arc { fill: none; stroke: var(--cyan); stroke-width: 1.5; stroke-linecap: round; opacity: .5; }
+.core-compass .compass-marker { fill: var(--cyan); opacity: .85; }
+.core-hexagon { fill: none; stroke: rgba(140, 225, 255, .62); stroke-width: 1.4; }
+.orbit-ring { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 6; opacity: .55; }
+.orbit-dot { cursor: pointer; stroke: #070c14; stroke-width: 1; transition: fill var(--motion-posture) ease, r var(--motion-posture) ease; }
+.orbit-dot[data-state="ok"] { fill: var(--cyan); }
+.orbit-dot[data-state="warn"] { fill: var(--gold); }
+.orbit-dot[data-state="bad"] { fill: var(--red); }
+.orbit-dot[data-state="off"], .orbit-dot[data-state="unavailable"] { fill: #5c6f84; }
+.orbit-dot:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.core-sector { fill: var(--line-strong); stroke: #070c14; stroke-width: .5; opacity: .18; cursor: pointer; transition: fill var(--motion-posture) ease, opacity var(--motion-posture) ease; }
+.core-sector[data-state="ok"] { fill: var(--cyan); opacity: .22; }
+.core-sector[data-state="warn"] { fill: var(--gold); opacity: .38; }
+.core-sector[data-state="bad"] { fill: var(--red); opacity: .42; }
+.core-sector[data-state="off"], .core-sector[data-state="unavailable"] { fill: #5c6f84; opacity: .12; }
+.core-sector:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.core-heart { fill: #eaf7ff; filter: drop-shadow(0 0 8px rgba(150, 226, 255, .9)); animation: core-heartbeat 3.2s ease-in-out infinite; transform-origin: 120px 120px; transform-box: view-box; }
+@keyframes core-heartbeat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+/* The acknowledgement pulse on a real heartbeat, and the working/listening postures. */
+#core-reticle.beating #core-heart { animation: core-heartbeat .9s ease-in-out 1; }
+body[data-motion-level="2"] .core-ring.outer { stroke-width: calc(var(--state-weight, 1.5) * 1.15); }
+body[data-motion-level="3"] .core-ring.outer { animation-duration: 2.4s; }
+body[data-motion-level="3"] .core-ring.mid { animation-duration: 1.8s; }
+body[data-motion-level="0"] .core-heart, body[data-motion-level="0"] .core-ring, body[data-motion-level="0"] .core-halo { animation: none !important; }
+/* The presence line: one aria-live region, one sentence. */
+.presence-line {
+  /* flex: none — a shrinking flex item paints its wrapped text over the badge below it; the
+     lockdown line is long, and the overlap was visible in the v3 evidence shots. */
+  flex: none;
+  margin: .15rem 0 0; min-height: 1.2em; text-align: center; line-height: 1.35;
+  font-size: .95rem; color: var(--text); max-width: min(32rem, 40vh, 26vw, 544px);
+}
+#stepdown-state { flex: none; }
+/* Lockdown scales the reticle to .88 (the posture rule above); the particle field follows it. */
+body[data-core-state="lockdown"] .core-particles { transform: scale(.88); }
+.presence-notices { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; margin-top: .35rem; }
+.presence-notices[hidden] { display: none; }
+.presence-notice {
+  display: inline-flex; gap: .35rem; align-items: center; cursor: pointer;
+  border: 1px solid var(--line-strong); border-radius: 999px; padding: .2rem .6rem;
+  background: rgba(85, 200, 255, .08); color: var(--text); font-size: .78rem;
+}
+.presence-notice:hover, .presence-notice:focus-visible { border-color: var(--cyan); background: rgba(85, 200, 255, .16); }
+.presence-notice:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.presence-notice.safety { border-color: var(--red); background: rgba(255, 107, 107, .12); }
+.presence-notice-action { color: var(--cyan); font-size: .72rem; }
+/* Day rhythm: a subtle ambient tint that follows the local hour. It never drops below the contrast
+   floor because it is a translucent overlay behind the text, not a text colour. */
+body[data-tint="morning"]::after, body[data-tint="day"]::after,
+body[data-tint="evening"]::after, body[data-tint="night"]::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+}
+body[data-tint="morning"]::after { background: radial-gradient(circle at 50% 30%, rgba(85, 200, 255, .05), transparent 60%); }
+body[data-tint="day"]::after { background: radial-gradient(circle at 50% 30%, rgba(85, 200, 255, .03), transparent 60%); }
+body[data-tint="evening"]::after { background: radial-gradient(circle at 50% 30%, rgba(255, 180, 84, .05), transparent 60%); }
+body[data-tint="night"]::after { background: radial-gradient(circle at 50% 30%, rgba(27, 43, 64, .10), transparent 70%); }
+/* Dark scrollbars everywhere. */
+* { scrollbar-color: #1b2b40 #070c14; scrollbar-width: thin; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: #070c14; }
+::-webkit-scrollbar-thumb { background: #1b2b40; border-radius: 6px; border: 2px solid #070c14; }
+::-webkit-scrollbar-thumb:hover { background: #2a4258; }
+@media (prefers-reduced-motion: reduce) {
+  .core-heart, .core-arcs .core-arc, .orbit-dot, .core-sector { animation: none !important; transition: none !important; }
+}
 `;
 
 
 export const UI_CLIENT = `'use strict';
-${CLIENT_CONTRACT_SOURCE}\nconst els = {
+${CLIENT_CONTRACT_SOURCE}
+// APEX v3: the presence layer. Same source as src/ui/presence.js, rendered verbatim so the browser
+// and the Node tests run one implementation. It is pure: no DOM, no timers, no network.
+${PRESENCE_SOURCE}
+const {
+  evaluatePresence, presenceState, motionFor, lineFor, facetForMode, dayTint,
+} = APEX_PRESENCE;
+const els = {
   turns: document.getElementById('turns'),
   form: document.getElementById('chat-form'),
   text: document.getElementById('chat-text'),
   // T-32 Step 1: the command trigger and the reticle the acknowledgement pulse is written to.
   commandTrigger: document.getElementById('command-trigger'),
   coreReticle: document.getElementById('core-reticle'),
+  // APEX v3: the presence surface and the Core's living ornaments.
+  coreParticles: document.getElementById('core-particles'),
+  coreSectors: document.getElementById('core-sectors'),
+  coreHeart: document.getElementById('core-heart'),
+  coreHexagon: document.getElementById('core-hexagon'),
+  coreTicks: document.getElementById('core-ticks'),
+  coreCompass: document.getElementById('core-compass'),
+  coreArcs: document.getElementById('core-arcs'),
+  orbitCore: document.getElementById('orbit-core'),
+  orbitApprovals: document.getElementById('orbit-approvals'),
+  orbitCloud: document.getElementById('orbit-cloud'),
+  presenceLine: document.getElementById('presence-line'),
+  presenceNotices: document.getElementById('presence-notices'),
   send: document.getElementById('send'),
   activity: document.getElementById('activity'),
   session: document.getElementById('session'),
@@ -2588,6 +2880,7 @@ ${CLIENT_CONTRACT_SOURCE}\nconst els = {
   councilRun: document.getElementById('council-run'),
   councilStatus: document.getElementById('council-status'),
   dispatchReceipt: document.getElementById('dispatch-receipt'),
+  dispatchDetails: document.getElementById('dispatch-details'),
   councilSynthesis: document.getElementById('council-synthesis'),
   councilCompile: document.getElementById('council-compile'),
   councilCompileStatus: document.getElementById('council-compile-status'),
@@ -2833,6 +3126,38 @@ const state = {
   // deck that is still verifying its own readiness is not Idle and not Degraded.
   bootSequence: { active: false, running: false, dismissed: false, startedAt: null, steps: [], triggered: false, report: null, error: null },
 };
+// APEX v3: the presence layer's local record. It is client state only - the pure module holds none -
+// and it is declared here, beside the rest of the client state, so the header strip can feed it from
+// the same pass that writes the readings it quotes.
+const presenceLocal = {
+  stored: { lastNoticeAt: 0, seenKeys: [], seenTypes: [] },
+  activeNotices: [],
+  pendingEvents: [],
+  lastHeartbeatAt: null,
+  lastHiddenAt: null,
+  greetingShown: false,
+  greetingUntil: 0,
+  welcomeBackUntil: 0,
+  welcomeBackLine: null,
+  speakingUntil: 0,
+  commandFocused: false,
+  offline: false,
+  cloudOn: false,
+  localOn: false,
+  progress: null,
+  beatTimer: null,
+};
+// The six diagnostic sectors. Each is a real annular sector (r 52-70) whose fill and opacity come
+// from the value the page already holds; hover or focus shows "name = value" and Enter opens the
+// panel. A missing value is grey and says "unavailable" - never a zero.
+const PRESENCE_SECTORS = [
+  { id: 'core', name: 'core', view: 'deck' },
+  { id: 'events', name: 'event stream', view: 'system' },
+  { id: 'approvals', name: 'approvals', view: 'approvals' },
+  { id: 'watchpoints', name: 'watchpoints', view: 'sentinel' },
+  { id: 'cloud', name: 'cloud thinking', view: 'system' },
+  { id: 'runtime', name: 'local runtime', view: 'system' },
+];
 let eventStreamDegraded = false;
 
 function showBanner(text) {
@@ -3650,6 +3975,7 @@ function renderApprovalCentre(result) {
   if (owner.text) {
     setWorkspaceStatus(els.approvalState, owner.text, owner.state);
     renderList(els.approvalItems, [], approvalItemNode, 'Unavailable: pending approvals could not be read.');
+    renderList(els.approvals, [], approvalItemNode, 'Unavailable: pending approvals could not be read.');
     return;
   }
   const sources = value?.sources || {};
@@ -3675,6 +4001,7 @@ function renderApprovalCentre(result) {
     ? 'No pending requests were found in the readable stores; other owners are unavailable.'
     : (value.truncated ? 'Requests exist, but this bounded page did not return an item.' : 'No pending approval requests are recorded.');
   renderList(els.approvalItems, value.items, approvalItemNode, emptyMessage);
+  renderList(els.approvals, value.items, approvalItemNode, emptyMessage);
 }
 
 function renderSentinel(result) {
@@ -4599,7 +4926,11 @@ async function compileCouncilRecommendation() {
 function renderDispatchReceipt(receipt) {
   if (!els.dispatchReceipt) return;
   els.dispatchReceipt.replaceChildren();
-  if (!receipt) { els.dispatchReceipt.hidden = true; return; }
+  if (!receipt) {
+    els.dispatchReceipt.hidden = true;
+    if (els.dispatchDetails) { els.dispatchDetails.hidden = true; els.dispatchDetails.setAttribute('aria-expanded', 'false'); }
+    return;
+  }
   const rows = [
     ['Route', String(receipt.routeKind || 'unknown')],
     // T-51 amendment: WHICH TIER answered — 'deterministic', 'local' or 'cloud'. Shown on every
@@ -4627,7 +4958,9 @@ function renderDispatchReceipt(receipt) {
   for (const [term, value] of rows) {
     els.dispatchReceipt.append(el('dt', null, term), el('dd', null, value));
   }
-  els.dispatchReceipt.hidden = false;
+  // APEX v3: the raw receipt starts collapsed behind Details; the plain reply is the visible text.
+  els.dispatchReceipt.hidden = true;
+  if (els.dispatchDetails) { els.dispatchDetails.hidden = false; els.dispatchDetails.setAttribute('aria-expanded', 'false'); }
   els.dispatchReceipt.dataset.verified = receipt.verified === true ? 'yes' : 'no';
   els.dispatchReceipt.dataset.route = String(receipt.routeKind || 'unknown');
   els.dispatchReceipt.dataset.tier = String(receipt.tier || 'deterministic');
@@ -7010,7 +7343,18 @@ async function verifyCandidate(candidateId, button) {
   if (candidate) candidate.busy = true;
   renderCandidates();
   try {
-    const data = await api('/api/workshop/verify-file', { method: 'POST', body: { candidateId } });
+    let data;
+    try {
+      data = await api('/api/workshop/verify-file', { method: 'POST', body: { candidateId } });
+    } catch (firstError) {
+      // One retry on a failed request. The server may have completed the verification and written
+      // the record (the listing then shows the candidate verified) while this page never received
+      // the response to attach: without a retry the row keeps the badge but no verification record,
+      // so its selection checkbox stays disabled with nothing for the owner to press but Verify
+      // again by hand. Re-running the check is idempotent on the server's side; a second failure
+      // still surfaces through the catch below.
+      data = await api('/api/workshop/verify-file', { method: 'POST', body: { candidateId } });
+    }
     // Re-resolve from the live array: the listing refresh may have replaced every object while the request
     // was in flight, and writing to the stale one is how the counts went missing.
     const current = liveCandidate(candidateId, candidate);
@@ -7747,6 +8091,13 @@ function renderPerception(result) {
   }
 }
 
+// How long a stage-to-workshop outcome (staged/refused) stays on the status line before a ledger
+// refresh may replace it with the steady-state counts. stageToWorkshop schedules that refresh itself,
+// and the refresh used to overwrite the confirmation within a poll interval of it being set - the
+// owner (and the T-41 walk) could miss "staged <id>" entirely while the proposal row already showed
+// the staged candidate. The hold is presentation only; the lists still re-render underneath it.
+let evolutionStatusHoldUntil = 0;
+
 function renderEvolution(result) {
   if (!els.evolutionProposals) return;
   const value = result?.ok === true ? result.value : null;
@@ -7758,7 +8109,7 @@ function renderEvolution(result) {
   }
   const proposals = Array.isArray(value.proposals) ? value.proposals : [];
   const status = value.status || {};
-  if (els.evolutionStatus) {
+  if (els.evolutionStatus && Date.now() >= evolutionStatusHoldUntil) {
     setWorkspaceStatus(els.evolutionStatus, proposals.length === 0
       ? 'No evolution proposal is recorded. Nothing has been proposed, verified or promoted.'
       : proposals.length + ' proposal(s): ' + (status.verified ?? 0) + ' with a passing sandbox result, '
@@ -7926,6 +8277,7 @@ async function stageToWorkshop(proposalId, button) {
     if (els.evolutionStatus) {
       els.evolutionStatus.textContent = 'staged ' + proposalId + ' as ' + data.candidateId
         + '. The file is in the sandbox; it has not been verified or applied.';
+      evolutionStatusHoldUntil = Date.now() + 15000;
     }
     scheduleEventRefresh();
   } catch (err) {
@@ -7934,6 +8286,7 @@ async function stageToWorkshop(proposalId, button) {
       els.evolutionStatus.textContent = code === 'IMMUTABLE_GOVERNANCE_BOUNDARY'
         ? 'REFUSED IMMUTABLE_GOVERNANCE_BOUNDARY: ' + String(err.message || err)
         : (code ? 'refused ' + code + ': ' : 'the staging was refused: ') + String(err.message || err);
+      evolutionStatusHoldUntil = Date.now() + 15000;
     }
   } finally {
     button.disabled = false;
@@ -8183,6 +8536,7 @@ async function refresh() {
     state.comms = null;
     renderExecComms();
   }
+  measureCoreFit();
   return snapshot !== null;
 }
 
@@ -8205,7 +8559,7 @@ function renderExecComms() {
   }
   const mode = runtimePersonaMode();
   if (!mode || !set.framings[mode]) {
-    els.execCommsHeadline.textContent = 'Executive comms unavailable: no authoritative runtime persona signal is available.';
+    els.execCommsHeadline.textContent = 'Executive comms unavailable.';
     els.execCommsHeadline.dataset.state = 'unavailable';
     delete els.execCommsHeadline.dataset.mode;
     delete els.execCommsHeadline.dataset.persona;
@@ -8214,13 +8568,13 @@ function renderExecComms() {
     const witAllowed = set.signals?.witAllowed === true;
     els.execCommsHeadline.dataset.witAllowed = witAllowed ? 'true' : 'false';
     els.execCommsHeadline.dataset.core = set.signals?.coreState ?? 'unavailable';
-    renderList(els.execCommsLines, [], () => null, 'No runtime persona signal is available.');
+    renderList(els.execCommsLines, [], () => null, 'No persona voice is reported yet.');
     if (els.execCommsTone) {
       els.execCommsTone.dataset.witAllowed = witAllowed ? 'true' : 'false';
       const reasons = Array.isArray(set.signals?.witWithheldBecause) ? set.signals.witWithheldBecause : [];
       els.execCommsTone.textContent = witAllowed
-        ? 'Persona identity is unavailable until runtime reports it. wit allowed by the current safety signals.'
-        : 'Persona identity is unavailable until runtime reports it. wit withheld'
+        ? 'Persona identity is unavailable. wit allowed — nothing is wrong on this deck.'
+        : 'Persona identity is unavailable. wit withheld'
           + (reasons.length ? ' — ' + reasons.join('; ') : ' because safety signals are unavailable') + '.';
     }
     if (els.execCommsPanel) els.execCommsPanel.dataset.witAllowed = witAllowed ? 'true' : 'false';
@@ -8298,6 +8652,9 @@ function setView(view) {
       loadNeural();
     }
   }
+  // Returning to the deck re-fits the Core: while another workspace was up the stage had no box,
+  // and the command section may have grown (an open receipt) since the last measurement.
+  if (view === 'deck') measureCoreFit();
 }
 
 const VIEW_ORDER = ['deck', 'conversations', 'missions', 'tasks', 'approvals', 'sentinel', 'memory',
@@ -9405,6 +9762,13 @@ function syncHeaderStrip() {
     els.watchpointsCompact.textContent = breached === null ? '—' : String(breached);
     els.watchpointsCompact.dataset.count = breached === null ? 'unknown' : (Number(breached) > 0 ? 'some' : 'none');
   }
+  // APEX v3: the presence layer reads the same cloud/local readings the strip just wrote, so the
+  // orbit dot and the cloud sector cannot disagree with the switch.
+  const cloudBlock = state.last && state.last.cloud ? state.last.cloud : null;
+  presenceLocal.cloudOn = Boolean(cloudBlock && cloudBlock.enabled === true);
+  presenceLocal.localOn = Boolean(cloudBlock && cloudBlock.tiers && cloudBlock.tiers.local
+    && cloudBlock.tiers.local.enabled === true);
+  if (typeof renderPresenceLine === 'function') renderPresenceLine();
 }
 
 // The phone layout is a decision of the client, not of the stylesheet alone: data-layout on the body
@@ -9421,6 +9785,12 @@ function applyLayout() {
   }
   document.body.dataset.layout = mobile ? 'mobile' : 'desktop';
   measureCoreFit();
+  // The stylesheet can arrive after the client's first synchronous layout read. Re-measure once the
+  // browser has painted so the computed-grid fallback and the wide-viewport signal cannot freeze a
+  // startup Core at the fallback size.
+  if (typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => measureCoreFit());
+  }
 }
 
 // The Core is sized by the space it actually has, not by a constant. The stage offers a column of a
@@ -9440,9 +9810,31 @@ function measureCoreFit() {
   if (box.width === 0 || box.height === 0) return;
   // The state line and the caption are measured rather than assumed, because both wrap differently at
   // different widths.
+  // At the wide breakpoint the stage panels share the Core's row (see the final responsive CSS),
+  // so their heights are not reserved from the Core's vertical room. On the stacked layouts they
+  // remain part of the same column and must still be included.
+  const wideViewport = typeof window.matchMedia === 'function'
+    && window.matchMedia('(min-width: 1101px)').matches === true;
+  let panelsBesideCore = wideViewport;
+  if (stage && typeof window.getComputedStyle === 'function') {
+    try {
+      const layout = window.getComputedStyle(stage);
+      const computedBesideCore = layout.display === 'grid'
+        && String(layout.gridTemplateColumns ?? '').split(/\s+/).filter(Boolean).length === 3
+        && String(layout.gridTemplateRows ?? '').split(/\s+/).filter(Boolean).length === 1;
+      panelsBesideCore = panelsBesideCore || computedBesideCore;
+    } catch {
+      // The wide-viewport signal above still covers browsers with incomplete computed-style shims.
+    }
+  }
   const reserved = (document.getElementById('core-state')?.getBoundingClientRect().height ?? 0)
     + (document.getElementById('core-caption')?.getBoundingClientRect().height ?? 0)
-    + 18;
+    + (document.getElementById('presence-line')?.getBoundingClientRect().height ?? 0)
+    + (document.getElementById('presence-notices')?.getBoundingClientRect().height ?? 0)
+    + (document.getElementById('stepdown-state')?.getBoundingClientRect().height ?? 0)
+    + (panelsBesideCore ? 0 : (document.getElementById('exec-comms-panel')?.getBoundingClientRect().height ?? 0))
+    + (panelsBesideCore ? 0 : (document.getElementById('conversation-panel')?.getBoundingClientRect().height ?? 0))
+    + 24;
   // The stage's padding is part of the box and not part of the room: subtract it before fitting.
   let horizontalPadding = 0;
   let verticalPadding = 0;
@@ -9456,9 +9848,12 @@ function measureCoreFit() {
       verticalPadding = 0;
     }
   }
+  const vw = Number(window.innerWidth) || box.width;
+  const vh = Number(window.innerHeight) || box.height;
+  const targetBound = vw <= 720 ? Math.min(vw * 0.62, 248) : Math.min(vh * 0.40, vw * 0.26);
   const width = Math.max(96, box.width - horizontalPadding);
   const room = Math.max(96, box.height - verticalPadding - reserved);
-  const fit = Math.max(96, Math.min(width, room));
+  const fit = Math.max(96, Math.min(width, room, targetBound));
   document.body.style.setProperty('--core-fit', String(Math.round(fit)));
 }
 
@@ -10593,6 +10988,18 @@ document.querySelectorAll('.nav-item').forEach((button) => {
   button.addEventListener('click', () => setView(button.dataset.view));
 });
 
+// APEX v3: the receipt's Details toggle. One button, keyboard-reachable, expands the raw record.
+if (els.dispatchDetails && els.dispatchReceipt) {
+  els.dispatchDetails.addEventListener('click', () => {
+    const open = els.dispatchReceipt.hidden;
+    els.dispatchReceipt.hidden = !open;
+    els.dispatchDetails.setAttribute('aria-expanded', String(open));
+    // Opening the receipt grows the command section and shrinks the stage row; re-fit the Core
+    // to the room it actually has now instead of letting it spill over the nav.
+    measureCoreFit();
+  });
+}
+
 if (els.form) {
   els.form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -10600,6 +11007,7 @@ if (els.form) {
     const text = els.text.value;
     if (text.trim().length === 0) return;
     state.thinking = true;
+    presenceLocal.lastCommand = text.trim();
     applyCoreProjection();
     showBanner('');
     els.send.disabled = true;
@@ -10619,6 +11027,14 @@ if (els.form) {
           ? String(receipt.routeKind) + ' · verified'
           : String(receipt.routeKind) + ' · ' + String(receipt.summary || '').slice(0, 80);
       }
+      // APEX v3: a real receipt is the only thing that may claim a reply. The presence speaks for
+      // three seconds from now, then returns to the previous state - no timer-driven state change
+      // beyond that window, and no claim before the receipt exists.
+      presenceLocal.lastExchange = typeof receipt.summary === 'string' && receipt.summary.trim() !== ''
+        ? receipt.summary.trim()
+        : (typeof receipt.routeKind === 'string' ? receipt.routeKind : null);
+      presenceLocal.speakingUntil = Date.now() + 3000;
+      renderPresenceLine();
       if (receipt.routeKind !== 'command_bar') await refresh();
     } catch (error) {
       showBanner(error.message);
@@ -10878,8 +11294,13 @@ let eventHealthGeneration = 0;
 function markEventDegraded(reason) {
   eventHealthGeneration += 1;
   eventStreamDegraded = true;
+  presenceLocal.offline = true;
   if (els.connectivity) els.connectivity.textContent = 'Degraded';
   applyCoreProjection(reason || 'Event stream is unavailable.');
+  // APEX v3: the real connection path says so on the presence line, once, and the notice is a real
+  // button to the System view rather than a modal.
+  pushPresenceEvent('connection', { safety: false, degraded: true });
+  renderPresenceLine();
 }
 
 function armWatchdog() {
@@ -10920,6 +11341,13 @@ async function synchronizeAfterReconcile() {
     if (els.connectivity) els.connectivity.textContent = 'Connected';
     applyCoreProjection();
     armWatchdog();
+    // APEX v3: a real reconciliation restores the connection. The presence line says so only on
+    // this path, never on a timer or a guess.
+    if (presenceLocal.offline) {
+      presenceLocal.offline = false;
+      pushPresenceEvent('connection_restored', { safety: false });
+    }
+    renderPresenceLine();
   }
   snapshotSyncInFlight = false;
   if (eventRefreshRequested) {
@@ -10988,6 +11416,14 @@ function acceptHeartbeat(event) {
     return;
   }
   armWatchdog();
+  // APEX v3: a real heartbeat is the beat. It also proves the stream is alive, so a line that had
+  // said "Connection lost" is corrected here rather than on a timer.
+  presenceBeatPulse();
+  if (presenceLocal.offline) {
+    presenceLocal.offline = false;
+    pushPresenceEvent('connection_restored', { safety: false });
+    renderPresenceLine();
+  }
   if (state.eventCursor.streamId === data.streamId && eventStreamDegraded) synchronizeAfterReconcile();
 }
 
@@ -11009,17 +11445,44 @@ function connectEvents(forceReconcile = false) {
     armWatchdog();
     if (els.connectivity) els.connectivity.textContent = state.eventReconciled && !eventStreamDegraded ? 'Connected' : 'Reconciling';
   };
-  source.addEventListener('hello', () => { if (source === eventSource) armWatchdog(); });
+  source.addEventListener('hello', () => {
+    if (source !== eventSource) return;
+    armWatchdog();
+    // APEX v3: the stream's own hello is the real "restored" path. It is only announced when the
+    // presence line had said the connection was lost.
+    if (presenceLocal.offline) {
+      presenceLocal.offline = false;
+      pushPresenceEvent('connection_restored', { safety: false });
+      renderPresenceLine();
+    }
+  });
   source.addEventListener('reconcile', acceptStateEvent);
   source.addEventListener('state-changed', acceptStateEvent);
   source.addEventListener('heartbeat', acceptHeartbeat);
   source.addEventListener('progress', (event) => {
+    let stage = null;
     try {
       const data = JSON.parse(event.data);
+      stage = typeof data.stage === 'string' ? data.stage : null;
       if (els.activity) els.activity.textContent = data.stage === 'model' ? 'waiting for the model…' : 'working: ' + data.stage;
     } catch (error) {
       if (els.activity) els.activity.textContent = 'working…';
     }
+    // APEX v3: the presence line uses the real stage names from this event - "Step i of m: stage" -
+    // and never invents a step. A progress event with no stage leaves the plain working line, and a
+    // step count is quoted only when the event itself carries one.
+    let index = null;
+    let total = null;
+    try {
+      const data = JSON.parse(event.data);
+      if (Number.isFinite(Number(data.index))) index = Number(data.index);
+      if (Number.isFinite(Number(data.total))) total = Number(data.total);
+    } catch (error) {
+      index = null;
+      total = null;
+    }
+    presenceLocal.progress = { index, total, stage };
+    if (stage) renderPresenceLine();
     armWatchdog();
   });
   source.addEventListener('chat', () => {
@@ -11074,6 +11537,9 @@ applyLayout();
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('resize', () => { applyLayout(); }, { passive: true });
 }
+// APEX v3: the presence surface, the Core's ornaments and the particle field are wired before the
+// first strip paint, so the first reading the owner sees is already the living one.
+wirePresenceUI();
 // T-46 STEP 2 groundwork: prefers-reduced-motion is read once into state.reducedMotion by the motion
 // setup; nothing here overrides it.
 syncHeaderStrip();
@@ -11169,5 +11635,436 @@ if (typeof window !== 'undefined' && bootQuery().get('boot') === '1') {
   // operations, not a flag.
   state.bootSequence.sessionReveal = true;
 }
+// ================================================================================================
+// APEX v3: the presence layer, wired to real state.
+//
+// The pure module (APEX_PRESENCE, rendered above from src/ui/presence.js) decides. This section only
+// feeds it what the page really holds and paints what it answers. It adds no request, no timer of its
+// own for the line, and no fact: every number, name and item comes from the snapshot, a real event or
+// the local UI state.
+// ================================================================================================
+function pushPresenceEvent(type, extra) {
+  const event = Object.assign({ type: String(type) }, extra || {});
+  presenceLocal.pendingEvents.push(event);
+  if (presenceLocal.pendingEvents.length > 32) presenceLocal.pendingEvents.shift();
+}
+
+function presenceInput(now) {
+  const snapshot = state.last || {};
+  const runtime = snapshot.runtime || {};
+  const mode = runtimePersonaMode();
+  const watchpoints = state.watchpoints || null;
+  const briefing = snapshot.briefing || null;
+  const attention = state.attention || null;
+  const approvals = state.pendingApprovalCount;
+  return {
+    now,
+    core: state.core,
+    lockdown: state.core === 'lockdown',
+    offline: presenceLocal.offline === true,
+    speaking: now < presenceLocal.speakingUntil,
+    mode,
+    reducedMotion: state.reducedMotion === true,
+    quiet: mode === 'quiet',
+    witAllowed: Boolean(state.comms && state.comms.signals && state.comms.signals.witAllowed === true),
+    snapshot: {
+      approvals: approvals === null || approvals === undefined ? null : { count: approvals },
+      attention: attention ? { items: Array.isArray(attention.items) ? attention.items : [] } : null,
+      watchpoints: watchpoints ? {
+        breached: watchpoints.summary && watchpoints.summary.breachedCount !== undefined
+          ? watchpoints.summary.breachedCount : null,
+        total: watchpoints.summary && watchpoints.summary.totalCount !== undefined
+          ? watchpoints.summary.totalCount : null,
+      } : null,
+      briefing: briefing ? {
+        headline: typeof briefing.headline === 'string' ? briefing.headline : null,
+        deltaCount: briefing.deltaCount !== undefined ? briefing.deltaCount : null,
+      } : null,
+      agenda: snapshot.agenda || null,
+    },
+    events: presenceLocal.pendingEvents.slice(),
+    ui: {
+      commandFocused: presenceLocal.commandFocused === true,
+      commandText: els.text ? String(els.text.value || '') : '',
+      visibility: (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? 'hidden' : 'visible',
+      lastSeenAt: presenceLocal.lastHiddenAt,
+    },
+    clock: { hour: new Date(now).getHours() },
+    progress: presenceLocal.progress,
+    lockdownReason: (state.ownerSnapshots.lockdown && state.ownerSnapshots.lockdown.reason) || null,
+    stored: presenceLocal.stored,
+  };
+}
+
+function presenceGreetingLine(result, now) {
+  if (now < presenceLocal.welcomeBackUntil && presenceLocal.welcomeBackLine) {
+    return presenceLocal.welcomeBackLine;
+  }
+  if (!presenceLocal.greetingShown && result.state === 'awake' && state.stateReadAvailable === true) {
+    presenceLocal.greetingShown = true;
+    presenceLocal.greetingUntil = now + 8000;
+  }
+  if (now < presenceLocal.greetingUntil && result.greeting) return result.greeting;
+  return result.line;
+}
+
+function renderPresenceNotices(notices) {
+  const box = els.presenceNotices;
+  if (!box) return;
+  if (typeof box.replaceChildren === 'function') box.replaceChildren();
+  else while (box.firstChild) box.removeChild(box.firstChild);
+  if (!notices.length) { box.hidden = true; return; }
+  box.hidden = false;
+  for (const notice of notices) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'presence-notice' + (notice.safety ? ' safety' : '');
+    button.dataset.view = notice.view;
+    button.textContent = notice.text + ' ';
+    const action = document.createElement('span');
+    action.className = 'presence-notice-action';
+    action.textContent = 'Show me';
+    button.appendChild(action);
+    button.addEventListener('click', () => {
+      // A notice stays until it is acted on: "Show me" opens the panel and clears the chip.
+      presenceLocal.activeNotices = presenceLocal.activeNotices.filter((entry) => entry.id !== notice.id);
+      renderPresenceNotices(presenceLocal.activeNotices);
+      setView(notice.view);
+    });
+    box.appendChild(button);
+  }
+}
+
+function renderPresenceLine() {
+  const now = Date.now();
+  const result = evaluatePresence(presenceInput(now));
+  presenceLocal.stored = result.stored;
+  presenceLocal.pendingEvents.length = 0;
+  const line = presenceGreetingLine(result, now);
+  if (els.presenceLine) els.presenceLine.textContent = line;
+  document.body.dataset.presence = result.state;
+  document.body.dataset.motionLevel = String(result.motion);
+  document.body.dataset.tint = result.tint;
+  // Notices persist until acted on. evaluatePresence already deduped and rate-limited the new
+  // ones; merging them here keeps a shown chip from vanishing on the next unrelated render.
+  // Quiet and lockdown prune anything that is not a safety notice. Cap at three, oldest first.
+  const safetyOnly = result.state === 'lockdown' || result.facet === 'quiet';
+  if (safetyOnly) presenceLocal.activeNotices = presenceLocal.activeNotices.filter((entry) => entry.safety === true);
+  for (const notice of result.notices) {
+    if (!presenceLocal.activeNotices.some((entry) => entry.id === notice.id)) presenceLocal.activeNotices.push(notice);
+  }
+  while (presenceLocal.activeNotices.length > 3) {
+    const drop = presenceLocal.activeNotices.findIndex((entry) => entry.safety !== true);
+    presenceLocal.activeNotices.splice(drop === -1 ? 0 : drop, 1);
+  }
+  renderPresenceNotices(presenceLocal.activeNotices);
+  renderOrbitDots(result.counts);
+  renderCoreSectors();
+  return result;
+}
+
+function sectorValues() {
+  const definition = CORE_STATE_DEFINITIONS.find((entry) => entry.id === state.core);
+  const coreLabel = definition ? definition.label : String(state.core);
+  const coreState = (state.core === 'lockdown' || state.core === 'degraded' || state.core === 'uncertain') ? 'bad'
+    : state.core === 'awaiting_approval' ? 'warn'
+      : state.core === 'dormant' ? 'unavailable' : 'ok';
+  const stream = eventStreamDegraded ? 'bad' : (state.eventReconciled ? 'ok' : 'unavailable');
+  const approvals = state.pendingApprovalCount;
+  const approvalsState = (approvals === null || approvals === undefined) ? 'unavailable' : (approvals > 0 ? 'warn' : 'ok');
+  const breached = state.watchpoints && state.watchpoints.summary ? state.watchpoints.summary.breachedCount : null;
+  const total = state.watchpoints && state.watchpoints.summary ? state.watchpoints.summary.totalCount : null;
+  const watchState = (breached === null || breached === undefined || total === null || total === undefined)
+    ? 'unavailable' : (breached > 0 ? 'bad' : 'ok');
+  const cloud = presenceLocal.cloudOn === true ? 'ok' : (presenceLocal.cloudOn === false ? 'off' : 'unavailable');
+  const local = presenceLocal.localOn === true ? 'ok' : (presenceLocal.localOn === false ? 'off' : 'unavailable');
+  return [
+    { id: 'core', name: 'core', value: coreLabel, state: coreState },
+    { id: 'events', name: 'event stream', value: stream === 'ok' ? 'online' : stream === 'bad' ? 'degraded' : 'unavailable', state: stream },
+    { id: 'approvals', name: 'approvals', value: (approvals === null || approvals === undefined) ? 'unavailable' : (approvals === 0 ? 'clear' : String(approvals) + ' waiting'), state: approvalsState },
+    { id: 'watchpoints', name: 'watchpoints', value: watchState === 'unavailable' ? 'unavailable' : (breached === 0 ? 'nominal' : String(breached) + ' breached'), state: watchState },
+    { id: 'cloud', name: 'cloud thinking', value: cloud === 'ok' ? 'on' : cloud === 'off' ? 'off' : 'unavailable', state: cloud },
+    { id: 'runtime', name: 'local runtime', value: local === 'ok' ? 'on' : local === 'off' ? 'off' : 'unavailable', state: local },
+  ];
+}
+
+function buildCoreSectors() {
+  const host = els.coreSectors;
+  if (!host) return;
+  // A bare harness (the browser-free layout suite) has no createElementNS. The sectors are a
+  // progressive ornament: without the API the Core still renders, and the guard keeps the page from
+  // throwing on load.
+  if (typeof document === 'undefined' || typeof document.createElementNS !== 'function') return;
+  // The namespace comes from the reticle itself, so the shipped client carries no URI literal
+  // (the no-remote-origin guard forbids one, and a namespace is not an origin to fetch from).
+  const NS = host.namespaceURI;
+  const inner = 52;
+  const outer = 70;
+  const cx = 120;
+  const cy = 120;
+  PRESENCE_SECTORS.forEach((sector, index) => {
+    const start = (-90 + index * 60 + 2) * Math.PI / 180;
+    const end = (-90 + (index + 1) * 60 - 2) * Math.PI / 180;
+    const point = (r, a) => (cx + r * Math.cos(a)).toFixed(2) + ' ' + (cy + r * Math.sin(a)).toFixed(2);
+    const d = 'M ' + point(inner, start)
+      + ' L ' + point(outer, start)
+      + ' A ' + outer + ' ' + outer + ' 0 0 1 ' + point(outer, end)
+      + ' L ' + point(inner, end)
+      + ' A ' + inner + ' ' + inner + ' 0 0 0 ' + point(inner, start) + ' Z';
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('class', 'core-sector');
+    path.setAttribute('id', 'sector-' + sector.id);
+    path.setAttribute('tabindex', '0');
+    path.setAttribute('role', 'button');
+    path.dataset.view = sector.view;
+    const title = document.createElementNS(NS, 'title');
+    title.textContent = sector.name;
+    path.appendChild(title);
+    path.addEventListener('click', () => setView(sector.view));
+    path.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setView(sector.view); }
+    });
+    host.appendChild(path);
+  });
+}
+
+function renderCoreSectors() {
+  const values = sectorValues();
+  for (const value of values) {
+    const node = document.getElementById('sector-' + value.id);
+    if (!node) continue;
+    node.dataset.state = value.state;
+    const label = value.name + ' = ' + value.value;
+    node.setAttribute('aria-label', label);
+    const title = node.querySelector('title');
+    if (title) title.textContent = label;
+  }
+}
+
+function renderOrbitDots(counts) {
+  const core = els.orbitCore;
+  const approvals = els.orbitApprovals;
+  const cloud = els.orbitCloud;
+  if (core) {
+    core.dataset.state = (state.core === 'lockdown' || state.core === 'degraded') ? 'bad' : 'ok';
+    core.setAttribute('aria-label', 'Core status: ' + state.core);
+    core.setAttribute('title', 'Core status: ' + state.core);
+  }
+  if (approvals) {
+    const n = counts ? counts.approvals : null;
+    approvals.dataset.state = n === null || n === undefined ? 'unavailable' : (n > 0 ? 'warn' : 'ok');
+    const label = 'Approvals: ' + (n === null || n === undefined ? 'unavailable' : (n === 0 ? 'none waiting' : n + ' waiting'));
+    approvals.setAttribute('aria-label', label);
+    approvals.setAttribute('title', label);
+  }
+  if (cloud) {
+    cloud.dataset.state = presenceLocal.cloudOn === true ? 'ok' : 'off';
+    const label = 'Cloud thinking: ' + (presenceLocal.cloudOn === true ? 'on' : 'off');
+    cloud.setAttribute('aria-label', label);
+    cloud.setAttribute('title', label);
+  }
+}
+
+function wireCoreOrnaments() {
+  const bindings = [
+    [els.orbitCore, 'deck'],
+    [els.orbitApprovals, 'approvals'],
+    [els.orbitCloud, 'system'],
+  ];
+  for (const [node, view] of bindings) {
+    if (!node) continue;
+    node.addEventListener('click', () => setView(view));
+    node.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setView(view); }
+    });
+  }
+}
+
+// ---- the particle field ----------------------------------------------------------------------
+// One canvas behind the SVG. ~900 points in a 3D sphere, four orbital bands, additive light, deep
+// fade, cyan with ~5% warm sparks. One turn per 60 s, breathing +-3%. DPR is capped at 2, the point
+// buffers and colour tables are allocated once, and the loop pauses when the tab is hidden or the
+// canvas is off-screen. Reduced motion draws one still frame and never starts the loop.
+function startCoreParticles() {
+  const canvas = els.coreParticles;
+  if (!canvas || typeof canvas.getContext !== 'function') return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const COUNT = 900;
+  const BANDS = 4;
+  const WARM_EVERY = 20;
+  const px = new Float32Array(COUNT);
+  const py = new Float32Array(COUNT);
+  const pz = new Float32Array(COUNT);
+  const band = new Uint8Array(COUNT);
+  const warm = new Uint8Array(COUNT);
+  for (let i = 0; i < COUNT; i += 1) {
+    const t = (i + 0.5) / COUNT;
+    const z = 1 - 2 * t;
+    const r = Math.sqrt(Math.max(0, 1 - z * z));
+    const theta = i * 2.399963229728653;
+    px[i] = r * Math.cos(theta);
+    py[i] = z;
+    pz[i] = r * Math.sin(theta);
+    band[i] = i % BANDS;
+    warm[i] = i % WARM_EVERY === 0 ? 1 : 0;
+  }
+  // Precomputed colour tables: 24 alpha steps for each of the two spark colours, so the frame loop
+  // allocates nothing.
+  const ALPHA_STEPS = 24;
+  const cyan = [];
+  const warmColour = [];
+  for (let i = 0; i < ALPHA_STEPS; i += 1) {
+    const alpha = (i / (ALPHA_STEPS - 1)).toFixed(3);
+    cyan.push('rgba(150,226,255,' + alpha + ')');
+    warmColour.push('rgba(255,198,112,' + alpha + ')');
+  }
+  let raf = 0;
+  let running = false;
+  let pageVisible = true;
+  let onScreen = true;
+  let width = 0;
+  let height = 0;
+  let dpr = 1;
+
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+    width = Math.max(1, Math.round(rect.width * dpr));
+    height = Math.max(1, Math.round(rect.height * dpr));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+  }
+
+  function draw(time) {
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    const cx = w / 2;
+    const cy = h / 2;
+    const base = Math.min(w, h) * 0.46;
+    const breathe = 1 + 0.03 * Math.sin(time / 1000);
+    const motion = Number(document.body.dataset.motionLevel || '1');
+    const speed = motion === 0 ? 0 : (motion === 3 ? 2.5 : (motion === 2 ? 1.5 : 1));
+    const angle = (time / 60000) * Math.PI * 2 * speed;
+    const ca = Math.cos(angle);
+    const sa = Math.sin(angle);
+    const tilt = 0.42;
+    const ct = Math.cos(tilt);
+    const st = Math.sin(tilt);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < COUNT; i += 1) {
+      const x = px[i] * ca - pz[i] * sa;
+      const z = px[i] * sa + pz[i] * ca;
+      const y = py[i] * ct - z * st;
+      const zz = py[i] * st + z * ct;
+      const scale = 1 / (2.2 - zz);
+      const sx = cx + x * scale * base * breathe;
+      const sy = cy + y * scale * base * breathe;
+      if (sx < 0 || sy < 0 || sx > w || sy > h) continue;
+      const depth = Math.max(0, Math.min(1, (zz + 1) / 2));
+      const bandFactor = 0.55 + 0.45 * (band[i] / BANDS);
+      const alpha = (0.10 + 0.55 * depth) * bandFactor;
+      const step = Math.max(0, Math.min(ALPHA_STEPS - 1, Math.round(alpha * (ALPHA_STEPS - 1))));
+      const size = (0.8 + 1.4 * depth) * dpr;
+      ctx.fillStyle = warm[i] ? warmColour[step] : cyan[step];
+      ctx.fillRect(sx, sy, size, size);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function tick(time) {
+    if (!running) return;
+    draw(time);
+    raf = window.requestAnimationFrame(tick);
+  }
+
+  function update() {
+    const shouldRun = running && pageVisible && onScreen && state.reducedMotion !== true;
+    if (shouldRun && !raf && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      resize();
+      raf = window.requestAnimationFrame(tick);
+    } else if (!shouldRun && raf && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(raf);
+      raf = 0;
+    }
+  }
+
+  resize();
+  if (state.reducedMotion === true) {
+    draw(0);
+  } else {
+    running = true;
+    update();
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      pageVisible = document.visibilityState !== 'hidden';
+      update();
+    });
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('resize', () => { resize(); if (state.reducedMotion === true) draw(0); }, { passive: true });
+  }
+  if (typeof IntersectionObserver === 'function') {
+    const observer = new IntersectionObserver((entries) => {
+      onScreen = !entries.length || entries[0].isIntersecting !== false;
+      update();
+    });
+    observer.observe(canvas);
+  }
+}
+
+// The 1.2 s breathing pulse on a real heartbeat. The timer belongs to the client, not the module.
+function presenceBeatPulse() {
+  presenceLocal.lastHeartbeatAt = Date.now();
+  const core = els.coreReticle;
+  if (core) {
+    core.classList.add('beating');
+    if (presenceLocal.beatTimer) window.clearTimeout(presenceLocal.beatTimer);
+    presenceLocal.beatTimer = window.setTimeout(() => core.classList.remove('beating'), 1200);
+  }
+  renderPresenceLine();
+}
+
+function presenceVisibilityChange() {
+  const now = Date.now();
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    presenceLocal.lastHiddenAt = now;
+    return;
+  }
+  const away = presenceLocal.lastHiddenAt ? now - presenceLocal.lastHiddenAt : 0;
+  presenceLocal.lastHiddenAt = null;
+  if (away >= 20 * 60 * 1000) {
+    const briefing = (state.last && state.last.briefing) || null;
+    const delta = briefing && Number(briefing.deltaCount) > 0
+      ? briefing.deltaCount + ' briefing change(s)'
+      : null;
+    presenceLocal.welcomeBackLine = delta
+      ? 'Welcome back. While you were away: ' + delta + '.'
+      : 'Welcome back. Nothing changed.';
+    presenceLocal.welcomeBackUntil = now + 8000;
+  }
+  renderPresenceLine();
+}
+
+function wirePresenceUI() {
+  if (els.text && typeof els.text.addEventListener === 'function') {
+    els.text.addEventListener('focus', () => { presenceLocal.commandFocused = true; renderPresenceLine(); });
+    els.text.addEventListener('blur', () => { presenceLocal.commandFocused = false; renderPresenceLine(); });
+    els.text.addEventListener('input', () => { renderPresenceLine(); });
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', presenceVisibilityChange);
+  }
+  buildCoreSectors();
+  wireCoreOrnaments();
+  startCoreParticles();
+  renderPresenceLine();
+}
+
 setInterval(refresh, 15000);
 `;

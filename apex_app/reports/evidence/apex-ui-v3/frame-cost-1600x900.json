@@ -1,0 +1,16 @@
+{
+  "particles": 900,
+  "canvasOn": {
+    "frames": 120,
+    "avgMs": 110.48,
+    "p95Ms": 216.6,
+    "fps": 9.1
+  },
+  "canvasOff": {
+    "frames": 120,
+    "avgMs": 104.92,
+    "p95Ms": 166.6,
+    "fps": 9.5
+  },
+  "note": "Headless software-rendered Chromium (SwiftShader) in the sandbox; both numbers measured the same way. Canvas backing store capped at DPR<=2."
+}

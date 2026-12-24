@@ -1,0 +1,7 @@
+[instance] data dir: /tmp/apex-instance-smoke-vCo5zs (APEX_DATA_ISOLATED=1, APEX_EXPERIENCE_CAPTURE=off)
+[instance] server: node /home/user/A.P.E.X/apex_app/bin/apex-serve.js (cwd=/home/user/A.P.E.X/apex_app, APEX_UI_PORT=0, APEX_UI_HOST=127.0.0.1)
+[instance] open line: Open: http://127.0.0.1:44641/?token=7a0653fb40a16015e85dff71d4dc3e366809d1ea959fc34f
+[instance] server bound to 127.0.0.1 (not localhost): confirmed
+[instance] fetch: GET http://127.0.0.1:44641/?token=7a0653fb40a16015e85dff71d4dc3e366809d1ea959fc34f (token exchange, then page on the cookie)
+[instance] page served: HTTP 200 text/html; charset=utf-8 (85912 bytes)
+[instance] FAIL: electron binary not found at /home/user/A.P.E.X/apex_desktop/node_modules/electron/dist/electron — run: cd apex_desktop && npm install

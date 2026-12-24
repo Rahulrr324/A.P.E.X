@@ -53,9 +53,10 @@ import { startT46Ui, T46_SCHEMA, T46_GATES, T46_VIEWPORTS } from './t46-fixtures
 // on a deliberately broken fixture (a clipped panel, 20 buttons, a tiny Core) before this walk trusts
 // them to pass on the real deck.
 import {
-  evaluatePanelReachability, evaluateDocumentFit, evaluateInteractiveCount,
-  evaluateCoreSize, evaluateHorizontalOverflow,
-  evaluateCoreContainment, evaluateCoreCardFree, CORE_OVERLAP_POINTS,
+  evaluatePanelReachability, evaluateDocumentFit, evaluateSceneDocumentFit,
+  evaluateInteractiveCount, evaluateSceneInteractive,
+  evaluateCoreSize, evaluateHorizontalOverflow, evaluateHeader,
+  evaluateCoreContainment, evaluateCoreCardFree, evaluateBootIsolation, CORE_OVERLAP_POINTS,
 } from '../../src/ui/layout-gates.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -400,18 +401,21 @@ async function measureCore(page) {
     // layout could win and no owner would make.
     const CONTENT = ['p', 'pre', 'table', 'svg', 'img', 'canvas', 'li > span', 'li > strong',
       'li > em', 'dd', 'dt', 'span.value'];
+    const svg = document.getElementById('core-reticle');
     const samples = [];
     if (deck) {
       for (const node of deck.querySelectorAll(CONTENT.join(','))) {
+        // The Core is the subject of this comparison, never its own competitor. In particular, do
+        // not round a fractional Core width up and then compare it with the unrounded SVG box.
+        if (svg && (node === svg || svg.contains(node))) continue;
         const rect = node.getBoundingClientRect();
         if (rect.width === 0 || rect.height === 0) continue;
         const style = getComputedStyle(node);
         if (style.visibility === 'hidden' || style.display === 'none') continue;
-        samples.push({ tag: node.tagName.toLowerCase(), id: node.id || null, width: Math.round(rect.width), height: Math.round(rect.height) });
+        samples.push({ tag: node.tagName.toLowerCase(), id: node.id || null, width: Math.round(rect.width), rawWidth: rect.width, height: Math.round(rect.height) });
       }
     }
-    const widest = samples.slice().sort((a, b) => b.width - a.width)[0] ?? null;
-    const svg = document.getElementById('core-reticle');
+    const widest = samples.slice().sort((a, b) => b.rawWidth - a.rawWidth)[0] ?? null;
     const svgBox = svg ? svg.getBoundingClientRect() : null;
     // "Beside": each rail's vertical band overlaps the Core's, and it starts to the left or the right.
     const rails = [...document.querySelectorAll('.deck .rail')].map((node) => {
@@ -438,8 +442,8 @@ async function measureCore(page) {
       // `isWidest` is the brief's claim, and it is checked against the Core's own painted width rather
       // than against which element happens to top a list: the Core must be wider than every other
       // content box in the deck, and by a margin - "the largest thing on screen" is not a photo finish.
-      isWidest: widest ? (svgBox !== null && svgBox.width >= widest.width) : false,
-      largestBy: widest && svgBox ? Math.round(svgBox.width - widest.width) : null,
+      isWidest: widest ? (svgBox !== null && svgBox.width >= widest.rawWidth) : false,
+      largestBy: widest && svgBox ? Math.round(svgBox.width - widest.rawWidth) : null,
       stageWidth: stage ? Math.round(stage.getBoundingClientRect().width) : null,
       rails,
       railsBeside: rails.length > 0 && rails.every((rail) => rail.beside),
@@ -468,9 +472,33 @@ async function measureFirstScreenInventory(page) {
       if (box.width <= 1 || box.height <= 1) return null;
       const style = getComputedStyle(node);
       if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return null;
-      // Inside the viewport, allowing for a partly-visible element whose top is above the fold.
-      if (box.bottom < 0 || box.top > vh || box.right < 0 || box.left > vw) return null;
-      return box;
+      // A scroll container's content box is not its painted box. Intersect with every clipping
+      // ancestor and with the viewport, so off-screen rows inside a panel cannot compete with the
+      // Core by the area of content the owner cannot currently see.
+      let left = Math.max(box.left, 0);
+      let top = Math.max(box.top, 0);
+      let right = Math.min(box.right, vw);
+      let bottom = Math.min(box.bottom, vh);
+      let ancestor = node.parentElement;
+      while (ancestor && ancestor !== document.body) {
+        const ancestorStyle = getComputedStyle(ancestor);
+        const clipsX = ['hidden', 'clip', 'auto', 'scroll'].includes(ancestorStyle.overflowX);
+        const clipsY = ['hidden', 'clip', 'auto', 'scroll'].includes(ancestorStyle.overflowY);
+        if (clipsX || clipsY) {
+          const clip = ancestor.getBoundingClientRect();
+          if (clipsX) {
+            left = Math.max(left, clip.left);
+            right = Math.min(right, clip.right);
+          }
+          if (clipsY) {
+            top = Math.max(top, clip.top);
+            bottom = Math.min(bottom, clip.bottom);
+          }
+        }
+        ancestor = ancestor.parentElement;
+      }
+      if (right - left <= 1 || bottom - top <= 1) return null;
+      return { left, top, right, bottom, width: right - left, height: bottom - top };
     };
 
     const interactive = [];
@@ -496,7 +524,10 @@ async function measureFirstScreenInventory(page) {
         }
         scroller = scroller.parentElement;
       }
-      const inViewport = raw.bottom > 0 && raw.top < vh && raw.right > 0 && raw.left < vw;
+      // Use the same clipped, painted box as the area inventory. A raw rect inside a horizontal
+      // navigation strip can still be within the window while being completely clipped by the strip;
+      // counting that rect would make off-screen destinations look like first-screen controls.
+      const inViewport = painted(node) !== null;
       interactive.push({
         tag,
         id: node.id || null,
@@ -519,7 +550,10 @@ async function measureFirstScreenInventory(page) {
     for (const node of document.querySelectorAll('.deck *')) {
       if (coreRoot && (node === coreRoot || coreRoot.contains(node))) continue;
       const tag = node.tagName.toLowerCase();
-      if (['html', 'body', 'main', 'section', 'div'].includes(tag)) continue;
+      // Rails and stages are layout containers, not competing painted content. Their child text and
+      // lists are measured separately; counting the aside's transparent box made the Core lose area
+      // dominance even when every visible content box was smaller than the Core.
+      if (['html', 'body', 'main', 'section', 'div', 'aside'].includes(tag)) continue;
       const box = painted(node);
       if (!box) continue;
       const area = Math.round(box.width * box.height);
@@ -627,7 +661,9 @@ async function measureDocument(page) {
       deck: deckBox ? { height: Math.round(deckBox.height), bottom: Math.round(deckBox.bottom) } : null,
       deckScreens: deckBox ? Number((deckBox.height / window.innerHeight).toFixed(3)) : null,
       // The anti-gaming clause reads this: a deck only fits by clipping if the page clips it.
+      bodyOverflow: getComputedStyle(document.body).overflow,
       bodyOverflowY: getComputedStyle(document.body).overflowY,
+      htmlOverflow: getComputedStyle(doc).overflow,
       htmlOverflowY: getComputedStyle(doc).overflowY,
     };
   });
@@ -672,11 +708,6 @@ async function measurePanelInteriors(page) {
       const style = getComputedStyle(panel);
       const scrollable = style.overflowY === 'auto' || style.overflowY === 'scroll';
       const clipping = style.overflow === 'hidden' || style.overflowY === 'hidden' || style.overflowX === 'hidden';
-      // The reachability rule, in one sentence: content that goes past a box is fine if that box (or any
-      // ancestor between it and the band) can be scrolled to it. A panel is reachable when it scrolls
-      // itself, when it does not clip at all, or when its nearest clipping ancestor scrolls. The first
-      // version only checked the panel's own overflow and reported the rails - which scroll as a
-      // column, with each panel scrolling inside that - as unreachable content.
       const scrollingAncestor = (() => {
         let current = panel.parentElement;
         while (current && current !== document.body) {
@@ -687,22 +718,80 @@ async function measurePanelInteriors(page) {
         }
         return false;
       })();
-      let clippedContent = 0;
-      for (const child of panel.querySelectorAll('*')) {
-        const rect = child.getBoundingClientRect();
-        if (rect.width === 0 && rect.height === 0) continue;
-        if (rect.bottom > box.bottom + 2) clippedContent += 1;
+
+      // Prove the end of the panel is reachable, rather than inferring it from overflow-y:auto. Save
+      // every scroll position we touch: this measurement runs before the interactive inventory and
+      // must not leave the deck scrolled to its last row.
+      const scrollPositions = [{ node: panel, top: panel.scrollTop }];
+      let ancestor = panel.parentElement;
+      while (ancestor && ancestor !== document.body) {
+        scrollPositions.push({ node: ancestor, top: ancestor.scrollTop });
+        ancestor = ancestor.parentElement;
       }
+      const windowScroll = window.scrollY;
+      const last = panel.lastElementChild;
+      let lastChildScrolledIntoView = null;
+      let lastChildVisible = null;
+      if (last) {
+        // scrollIntoView({block:'nearest'}) can leave an already-visible, taller-than-panel list
+        // untouched. First bring the panel itself into view, then use its actual scroll range. At
+        // the range's end the last child's bottom is reachable even when the child is taller than
+        // the panel; requiring the whole child to fit would make ordinary lists impossible to pass.
+        panel.scrollIntoView({ block: 'nearest' });
+        panel.scrollTop = panel.scrollHeight;
+        const reachedBox = panel.getBoundingClientRect();
+        const lastBox = last.getBoundingClientRect();
+        const lastStyle = getComputedStyle(last);
+        const intersects = lastBox.bottom > reachedBox.top && lastBox.top < reachedBox.bottom
+          && lastBox.right > reachedBox.left && lastBox.left < reachedBox.right;
+        lastChildVisible = lastBox.width > 0 && lastBox.height > 0
+          && lastStyle.display !== 'none' && lastStyle.visibility !== 'hidden'
+          && Number(lastStyle.opacity) > 0 && intersects;
+        lastChildScrolledIntoView = lastBox.bottom <= reachedBox.bottom + 1 && intersects;
+      }
+      for (const entry of scrollPositions) entry.node.scrollTop = entry.top;
+      window.scrollTo(window.scrollX, windowScroll);
+
+      // A working panel scroller owns its overflow; the last-child proof above is what makes that
+      // overflow reachable. Only a non-scrolling panel can contribute silently clipped content here.
+      // When the panel is a rail, descendants inside a nested panel scroller belong to THAT panel's
+      // measurement, not to the rail's box. Counting them here made a correctly sized rail look as if
+      // its children were clipped after the probe had scrolled another panel.
+      let clippedContent = 0;
+      if (!scrollable) {
+        for (const child of panel.querySelectorAll('*')) {
+          let nestedScroller = false;
+          for (let owner = child.parentElement; owner && owner !== panel; owner = owner.parentElement) {
+            const ownerStyle = getComputedStyle(owner);
+            if ((ownerStyle.overflowY === 'auto' || ownerStyle.overflowY === 'scroll')
+              && owner.scrollHeight > owner.clientHeight + 1) {
+              nestedScroller = true;
+              break;
+            }
+          }
+          if (nestedScroller) continue;
+          const rect = child.getBoundingClientRect();
+          if (rect.width === 0 && rect.height === 0) continue;
+          if (rect.bottom > box.bottom + 2 || rect.top < box.top - 2) clippedContent += 1;
+        }
+      }
+      const hasOverflow = panel.scrollHeight > panel.clientHeight + 1;
+      const reachable = (!hasOverflow && clippedContent === 0)
+        || (scrollable && lastChildScrolledIntoView === true && lastChildVisible === true);
       rows.push({
         label: (panel.querySelector('h2, h3')?.textContent ?? '').trim().slice(0, 40) || null,
         height: Math.round(box.height),
         scrollHeight: Math.round(panel.scrollHeight),
         clientHeight: Math.round(panel.clientHeight),
+        overflowY: style.overflowY,
+        overflow: style.overflow,
         scrollable,
         clipping,
         clippedContent,
+        lastChildScrolledIntoView,
+        lastChildVisible,
         scrollingAncestor,
-        reachable: clippedContent === 0 || scrollable || (!clipping && scrollingAncestor) || scrollingAncestor,
+        reachable,
       });
     }
     const unreachable = rows.filter((row) => !row.reachable);
@@ -937,7 +1026,9 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     // =========================================================== PASS 1: MEASURE ===============
     for (const viewport of T46_VIEWPORTS) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      await page.goto(fixture.url(), { waitUntil: 'domcontentloaded', timeout: 30_000 });
+      // Layout is measured after the transient boot reveal, not while it is opening. The explicit
+      // fast path suppresses that reveal; the boot-specific passes below still exercise it for real.
+      await page.goto(fixture.url('?quick=1'), { waitUntil: 'domcontentloaded', timeout: 30_000 });
       // The deck is live once the owner snapshot has been projected: an Idle or Awaiting Core is the
       // signal, and waiting for it is what keeps every measurement below from running against the
       // placeholder the page paints before the first read answers.
@@ -1032,11 +1123,12 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         largestOther: row.inventory?.largestOther ?? null,
         centre: row.core?.centre ?? null,
       }),
-      documentVerdict: evaluateDocumentFit({
+      documentVerdict: evaluateSceneDocumentFit({
         scrollHeight: row.document?.scrollHeight ?? null,
         innerHeight: row.document?.innerHeight ?? null,
-        clippedInside: (row.interiors?.rows ?? []).reduce((sum, panel) => sum + Math.max(0, panel.clippedContent || 0), 0),
         bodyOverflowY: row.document?.bodyOverflowY ?? 'visible',
+        htmlOverflowY: row.document?.htmlOverflowY ?? 'visible',
+        clippedInside: (row.interiors?.rows ?? []).reduce((sum, panel) => sum + Math.max(0, panel.clippedContent || 0), 0),
       }),
       panelVerdicts: (row.interiors?.rows ?? []).map((panel) => evaluatePanelReachability(panel)),
       mobileStacked: row.mobile ? row.mobile.stacked : null,
@@ -1059,9 +1151,10 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       const where = `${viewport.width}x${viewport.height}`;
 
       if (!viewport.mobile) {
+        const headerVerdict = evaluateHeader({ height: header.height, rows: header.rows, viewport });
         gate(header.present === true, `header present @${where}`, 'a header element exists');
-        gate(header.height <= T46_GATES.headerMaxHeightPx,
-          `header height @${where}`, `${header.height}px must be <= ${T46_GATES.headerMaxHeightPx}px`);
+        gate(headerVerdict.ok === true && header.height <= T46_GATES.headerMaxHeightPx,
+          `header height @${where}`, `${header.height}px must be <= ${T46_GATES.headerMaxHeightPx}px (${JSON.stringify(headerVerdict.failures)})`);
         gate(header.rows === 1, `header is one row @${where}`, `${header.rows} row(s)`);
         gate(header.overflowing.length === 0, `nothing overflows the header @${where}`, JSON.stringify(header.overflowing));
         gate(header.strip['clock'] === true && header.strip['mode'] === true && header.strip['connectivity'] === true,
@@ -1088,6 +1181,10 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
 
         gate(commandBar.dockedToBottom === true, `the command bar is docked to the bottom @${where}`,
           `position ${commandBar.position}, bottom ${commandBar.box.bottom} of ${commandBar.viewport.height}`);
+      } else {
+        gate(header.present === true, `header present @${where}`, 'a header element exists');
+        gate(header.height <= (T46_GATES.headerMaxHeightMobilePx ?? 44),
+          `header height @${where}`, `${header.height}px must be <= ${T46_GATES.headerMaxHeightMobilePx ?? 44}px`);
       }
 
       gate(commandBar.present === true, `command bar present @${where}`, 'the bar exists');
@@ -1096,66 +1193,60 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       gate(commandBar.formVisible === true && commandBar.textVisible === true,
         `the command input is paintable @${where}`, 'form and textarea have a box');
 
-      // T-46 STEP A (2026-12-01): the STEP A verdicts.
-      //
-      // ALL FOUR ARE RECORDED, NOT ENFORCED, and that is a deliberate scope decision stated here rather
-      // than discovered later. Step A's deliverable is a gate that can tell the truth; Step B is where
-      // the layout is rebuilt to meet it. Enforcing Step B's targets against today's deck would turn CI
-      // red for a layout nobody has built yet, and Step A would then have failed at its own stated task.
-      //
-      // What Step A HAS established, for the first time, is the numbers. The first CI run with these
-      // gates measured them on the real deck:
-      //
-      //   desktop 1600x900   interactive 22/15 OVER   coreDia 544px (target 468, 116%)   areaRatio 0.811
-      //   laptop  1280x720   interactive 21/15 OVER   coreDia 425px (target 374, 114%)   areaRatio 0.751
-      //   phone   390x844    interactive 21/15 OVER   coreDia 351px (target 148, 237%)   areaRatio 0.552
-      //
-      // (These come from run 46826923980, head 69421da. An earlier comment in this file said 76/73/51;
-      // those numbers were never measured and the correction is noted here so the two cannot be
-      // confused by anyone reading the history.)
-      //
-      // Three of those are Step B's work list, and one of them is a genuine surprise: at 1600x900 the
-      // Core is 16% LARGER than min(52vh,38vw), and on the phone it is 137% larger. Step B's brief said
-      // "Core centred & LARGEST, diameter ~min(52vh,38vw)" - the rule as written would SHRINK today's
-      // Core. That is recorded rather than acted on, because a target that contradicts the measurement
-      // is the owner's decision, not mine.
-      //
-      // `ok` is still reported per viewport in the summary and in evidence.txt, so Step B can watch the
-      // status change without this file changing. The ledger row records exactly this status.
-      // The verdicts are computed once, when the baseline is built, and looked up here by viewport name.
-      // Reading them off `row` was a defect: `row` is the live measurement and does not carry them.
+      // T-46 STEP B: all shared layout-gate verdicts are enforced as real assertions, using the exact
+      // functions verified against deliberately broken fixtures in tests/t46-gate-integrity.test.js.
       const baselineRow = (run.baseline ?? []).find((entry) => entry.width === viewport.width
         && entry.height === viewport.height) ?? {};
       const failedPanels = (baselineRow.panelVerdicts ?? []).filter((verdict) => !verdict.ok);
-      // Recorded, not enforced. The rule now distinguishes a box that CLIPS (overflow hidden - a real
-      // defect, always) from content painted past its box inside a scrolling ancestor (the deck's
-      // rail-and-panel shape, reachable by design). On the first run the only failures reported were of
-      // the second kind, which is what exposed the rule's own error.
+      gate(failedPanels.length === 0,
+        `every panel is reachable without silent clipping @${where}`,
+        JSON.stringify(failedPanels.map((verdict) => ({ label: verdict.label, reason: verdict.reason }))));
       checkpoint(`panel-reachability-${where}`, {
         failed: failedPanels.map((verdict) => ({ label: verdict.label, reason: verdict.reason })),
         legacyUnreachable: interiors.unreachable.length,
       });
 
-      // The clipping half of F-01. `documentVerdict` fails on clipped content even when the clamped
-      // document reports no scroll - the reading the old gate could not produce.
       const docVerdict = baselineRow.documentVerdict ?? evaluateDocumentFit({
         scrollHeight: doc?.scrollHeight, innerHeight: doc?.innerHeight, clippedInside: 0,
+        bodyOverflowY: doc?.bodyOverflowY, htmlOverflowY: doc?.htmlOverflowY,
+        bodyOverflow: doc?.bodyOverflow, htmlOverflow: doc?.htmlOverflow,
       });
-      // Recorded, not enforced, for the reason stated above. The measurement is real: at 1600x900 the
-      // first run with this gate found 80 visible elements painted outside a box that cannot scroll to
-      // them, with bodyClamped true - i.e. exactly the condition F-01 could not see, now visible.
+      if (!viewport.mobile) {
+        gate(docVerdict.ok === true,
+          `unclamped document fits the viewport @${where}`,
+          JSON.stringify({
+            scrollHeight: docVerdict.scrollHeight,
+            innerHeight: docVerdict.innerHeight,
+            bodyClamped: docVerdict.bodyClamped,
+            clippedInside: docVerdict.clippedInside,
+            failures: docVerdict.failures,
+          }));
+      } else {
+        gate(docVerdict.bodyClamped === false && docVerdict.clippedInside === 0,
+          `mobile document is unclamped with zero silent clipping @${where}`,
+          JSON.stringify({
+            bodyClamped: docVerdict.bodyClamped,
+            clippedInside: docVerdict.clippedInside,
+            failures: docVerdict.failures,
+          }));
+      }
       checkpoint(`document-fit-${where}`, {
         ok: docVerdict.ok, scrolls: docVerdict.scrolls, bodyClamped: docVerdict.bodyClamped,
         clippedInside: docVerdict.clippedInside, failures: docVerdict.failures,
       });
 
-      // STAGE 0 / F-04: containment, overlap and the card-box chain, recorded for Stage A's acceptance
-      // list. Same scope rule as the four above: measured now, enforced when the Core is rebuilt.
+      gate(Boolean(row.coreAnatomy?.present), `Core anatomy present @${where}`, 'Core reticle box and ancestors measured');
       if (row.coreAnatomy?.present) {
         const containment = evaluateCoreContainment({
           box: row.coreAnatomy.box, viewport: row.coreAnatomy.viewport, points: row.coreAnatomy.points,
         });
         const cardFree = evaluateCoreCardFree({ ancestors: row.coreAnatomy.ancestors });
+        gate(containment.ok === true,
+          `Core is fully contained and unoccluded @${where}`,
+          `hit ${containment.pointsHit}/${containment.pointsExpected}, failures ${JSON.stringify(containment.failures)}`);
+        gate(cardFree.ok === true,
+          `Core has no card box around it @${where}`,
+          JSON.stringify(cardFree.offenders));
         checkpoint(`core-anatomy-${where}`, {
           diameter: row.coreAnatomy.diameter,
           centre: row.coreAnatomy.centre,
@@ -1169,11 +1260,20 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         });
       }
 
-      // MEASURED for Step B: the numbers exist, are published, and are compared with the targets.
       const interactive = evaluateInteractiveCount(row.inventory?.interactive ?? []);
       const coreVerdict = baselineRow.coreVerdict ?? {};
-      gate(interactive.count > 0, `the interactive counter measured something @${where}`,
-        `${interactive.count} visible control(s), ceiling ${interactive.max}`);
+      gate(interactive.count > 0 && interactive.ok === true,
+        `first-screen interactive budget <= ${interactive.max} @${where}`,
+        `${interactive.count}/${interactive.max} visible reachable control(s)`);
+      gate(coreVerdict.ok === true,
+        `Core diameter and visual dominance @${where}`,
+        JSON.stringify({
+          diameter: coreVerdict.diameter,
+          expected: coreVerdict.expected,
+          diameterRatio: coreVerdict.diameterRatio,
+          areaRatio: coreVerdict.areaRatio,
+          failures: coreVerdict.failures,
+        }));
       checkpoint(`interactive-${where}`, {
         count: interactive.count, max: interactive.max,
         ok: interactive.ok, over: interactive.over,
@@ -1183,7 +1283,10 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       });
       gate(interiors.panels >= 4, `the deck still has its panels @${where}`, `${interiors.panels} panels`);
 
-      gate(doc.horizontalOverflow === false, `no horizontal overflow @${where}`,
+      const horizVerdict = evaluateHorizontalOverflow({
+        scrollWidth: doc.scrollWidth, clientWidth: doc.clientWidth,
+      });
+      gate(doc.horizontalOverflow === false && horizVerdict.ok === true, `no horizontal overflow @${where}`,
         `${doc.scrollWidth} > ${doc.clientWidth}`);
 
       if (contrast.minimum !== null) {
@@ -1230,13 +1333,14 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       const bootPage = await bootContext.newPage();
       const started = Date.now();
       await bootPage.goto(fixture.url(query), { waitUntil: 'domcontentloaded', timeout: 30_000 });
-      // The overlay is up only while the sequence is reading; wait for it to appear or to have finished.
+      // "Appeared" means a painted overlay, not an already-finished lifecycle record. A sequence that
+      // finishes before this wait must not make the mid-boot isolation gate pass on no measurement.
       const appeared = await bootPage.waitForFunction(
         () => {
           const overlay = document.getElementById('hud-boot-sequence');
           if (!overlay) return false;
-          return overlay.hidden === false || overlay.dataset.outcome === 'finished'
-            || overlay.dataset.outcome === 'expired';
+          const style = getComputedStyle(overlay);
+          return overlay.hidden === false && style.display !== 'none' && style.visibility !== 'hidden';
         },
         null,
         { timeout: 15_000 },
@@ -1262,13 +1366,63 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       };
     });
 
-    // (a) a fresh session on a seeded workstation: the sequence RUNS, from real sources, inside 4 s.
+    // (a) a fresh session on a seeded workstation: the sequence RUNS, from real sources, inside 4 s,
+    // and isolates the viewport so underlying Deck chrome never bleeds through mid-boot (Defect 2).
     const first = await bootRun('');
-    // T-46 evidence pass: the boot overlay as an IMAGE, captured MID-PLAY on the overlay's own page in
-    // its own context. It has to happen here - the overlay lives for the length of one sequence and is
-    // gone by the time any later step runs - and it has to happen before the wait below, or the sequence
-    // has finished and the picture is of an empty page.
+    let midBootIsolation = null;
     if (first.appeared) {
+      midBootIsolation = await first.bootPage.evaluate(() => {
+        const overlay = document.getElementById('hud-boot-sequence');
+        if (!overlay) return null;
+        const style = getComputedStyle(overlay);
+        const box = overlay.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const sampleCoords = [
+          [24, 24],
+          [Math.round(vw / 2), 24],
+          [vw - 24, 24],
+          [Math.round(vw / 2), Math.round(vh / 2)],
+          [24, vh - 24],
+          [vw - 24, vh - 24],
+        ];
+        const hitPoints = sampleCoords.map(([x, y]) => {
+          const hit = document.elementFromPoint(x, y);
+          return {
+            x,
+            y,
+            hitBoot: Boolean(hit && (hit === overlay || overlay.contains(hit))),
+            hitTag: hit ? hit.tagName.toLowerCase() : null,
+            hitId: hit?.id || null,
+          };
+        });
+        const topChrome = ['.topbar', 'nav.nav', 'section.deck', 'section.command-bar']
+          .map((sel) => document.querySelector(sel))
+          .filter(Boolean)
+          .reduce((maxZ, el) => {
+            const z = Number.parseInt(getComputedStyle(el).zIndex, 10);
+            return Number.isFinite(z) ? Math.max(maxZ, z) : maxZ;
+          }, 0);
+        return {
+          present: true,
+          hidden: overlay.hidden === true || style.display === 'none' || style.visibility === 'hidden',
+          box: {
+            left: Math.round(box.left),
+            top: Math.round(box.top),
+            right: Math.round(box.right),
+            bottom: Math.round(box.bottom),
+            width: Math.round(box.width),
+            height: Math.round(box.height),
+          },
+          viewport: { width: vw, height: vh },
+          backgroundColor: style.backgroundColor,
+          opacity: Number.parseFloat(style.opacity),
+          pointerEvents: style.pointerEvents,
+          zIndex: Number.parseInt(style.zIndex, 10),
+          hudMaxZIndex: topChrome,
+          hitPoints,
+        };
+      });
       const bootShot = path.join(artifactDir, 'view-boot-midplay.png');
       await first.bootPage.screenshot({ path: bootShot, fullPage: false }).catch(() => null);
       if (fs.existsSync(bootShot)) {
@@ -1282,8 +1436,42 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         });
       }
     }
-    run.boot = { firstSession: null, secondLoad: null, quick: null, forcedFailure: null, reducedMotion: null };
+    const isolationFor = (measurement) => {
+      if (!measurement) return null;
+      return evaluateBootIsolation({
+        active: measurement.present === true,
+        hidden: measurement.hidden === true,
+        box: measurement.box,
+        viewport: measurement.viewport,
+        backgroundColor: measurement.backgroundColor,
+        opacity: measurement.opacity,
+        pointerEvents: measurement.pointerEvents,
+        zIndex: measurement.zIndex,
+        hudMaxZIndex: measurement.hudMaxZIndex,
+        hitPoints: measurement.hitPoints,
+      });
+    };
+    run.boot = {
+      firstSession: null,
+      isolation: isolationFor(midBootIsolation),
+      secondLoad: null,
+      quick: null,
+      forcedFailure: null,
+      reducedMotion: null,
+    };
     if (first.appeared) {
+      const isolationVerdict = run.boot.isolation ?? isolationFor(midBootIsolation);
+      gate(midBootIsolation?.hidden === false && isolationVerdict?.ok === true,
+        'the boot overlay isolates the viewport with zero HUD chrome bleed-through',
+        JSON.stringify({
+          alpha: isolationVerdict.alpha,
+          coversViewport: isolationVerdict.coversViewport,
+          blocksPointer: isolationVerdict.blocksPointer,
+          aboveChrome: isolationVerdict.aboveChrome,
+          pointsHit: isolationVerdict.pointsHit,
+          pointsExpected: isolationVerdict.pointsExpected,
+          failures: isolationVerdict.failures,
+        }));
       await first.bootPage.waitForFunction(
         () => {
           const overlay = document.getElementById('hud-boot-sequence');

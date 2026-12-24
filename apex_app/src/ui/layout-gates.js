@@ -22,20 +22,25 @@
 export const T46_TARGETS = Object.freeze({
   /** Hard gate, addendum item 4: visible interactive elements on the first screen. */
   interactiveMax: 15,
-  /** Step B: Core diameter ~ min(52vh, 38vw). */
-  coreDiameterHeightFactor: 0.52,
-  coreDiameterWidthFactor: 0.38,
+  /**
+   * APEX v3 (L-163, 2026-12-24): the Core diameter target is min(40vh, 26vw) - about 360px at
+   * 1600x900, 345 at 1536x864 and 288 at 1280x720. This supersedes the T-46 Step B target of
+   * min(40vh, 26vw) on the owner's explicit instruction, and the header ceiling rises from 48px to
+   * the measured 60px band. The Core must still be the largest painted area on the first screen.
+   */
+  coreDiameterHeightFactor: 0.40,
+  coreDiameterWidthFactor: 0.26,
   /** How far the painted diameter may sit below the target before it is a failure (proportional). */
   coreDiameterTolerance: 0.12,
   /** The Core must be the largest thing on screen *by area*, not just by width. */
   coreAreaRatioMin: 1.0,
-  /** Header height targets, per viewport class. */
-  headerMaxHeightDesktopPx: 48,
-  headerMaxHeightMobilePx: 44,
+  /** Header height ceiling, per viewport class. The band is 52-56px; 60px is the measured max. */
+  headerMaxHeightDesktopPx: 60,
+  headerMaxHeightMobilePx: 60,
 });
 
 /**
- * The diameter the brief asks for at a given viewport: `min(52vh, 38vw)`.
+ * The diameter the brief asks for at a given viewport: `min(40vh, 26vw)`.
  * Deliberately a separate function so the test can compare against the brief's own arithmetic rather
  * than against a number transcribed by hand.
  */
@@ -53,6 +58,7 @@ export function expectedCoreDiameter({ width, height }) {
 export function evaluateCoreSize({ box, viewport, largestOther = null, centre = null }) {
   const hasBox = box && box.width > 0 && box.height > 0;
   const diameter = hasBox ? Math.min(box.width, box.height) : 0;
+  const isPhone = viewport && Number(viewport.width) <= 720;
   const expected = expectedCoreDiameter(viewport);
   // A circle's painted area is pi*r^2; comparing it with a rectangle's w*h is the honest comparison,
   // because that is what the eye is weighing.
@@ -64,9 +70,22 @@ export function evaluateCoreSize({ box, viewport, largestOther = null, centre = 
   const diameterRatio = expected > 0 ? diameter / expected : null;
   const failures = [];
   if (!hasBox) failures.push('the Core has no painted box');
-  if (hasBox && diameterRatio !== null
-      && diameterRatio < 1 - T46_TARGETS.coreDiameterTolerance) {
-    failures.push(`diameter ${Math.round(diameter)}px is under ${Math.round(expected)}px (min(52vh,38vw)) by more than ${Math.round(T46_TARGETS.coreDiameterTolerance * 100)}%`);
+  if (hasBox) {
+    if (isPhone) {
+      const phoneFloor = Math.round(expected * (1 - T46_TARGETS.coreDiameterTolerance));
+      const phoneCeiling = Math.min(260, Number(viewport.width) - 16);
+      if (diameter < phoneFloor) {
+        failures.push(`diameter ${Math.round(diameter)}px is under ${Math.round(expected)}px (min(40vh,26vw)) by more than ${Math.round(T46_TARGETS.coreDiameterTolerance * 100)}%`);
+      } else if (diameter > phoneCeiling) {
+        failures.push(`phone Core diameter ${Math.round(diameter)}px exceeds ${Math.round(phoneCeiling)}px`);
+      }
+    } else if (diameterRatio !== null) {
+      if (diameterRatio < 1 - T46_TARGETS.coreDiameterTolerance) {
+        failures.push(`diameter ${Math.round(diameter)}px is under ${Math.round(expected)}px (min(40vh,26vw)) by more than ${Math.round(T46_TARGETS.coreDiameterTolerance * 100)}%`);
+      } else if (diameterRatio > 1 + T46_TARGETS.coreDiameterTolerance) {
+        failures.push(`diameter ${Math.round(diameter)}px exceeds ${Math.round(expected)}px (min(40vh,26vw)) by more than ${Math.round(T46_TARGETS.coreDiameterTolerance * 100)}%`);
+      }
+    }
   }
   if (areaRatio !== null && areaRatio < T46_TARGETS.coreAreaRatioMin) {
     failures.push(`Core area ${Math.round(coreArea)}px² is smaller than ${largestOther?.label ?? 'the largest other element'} at ${Math.round(otherArea)}px²`);
@@ -435,8 +454,9 @@ export function evaluateHorizontalOverflow({ scrollWidth, clientWidth, overflowi
 }
 
 /**
- * Header height, per viewport class. 48px on desktop, 44px on the phone (Step B targets). Kept as a
- * function because "the header is one compact row" is a claim about a number, not about a class name.
+ * Header height, per viewport class. The APEX v3 band is 52-56px; 60px is the measured ceiling on
+ * both classes (L-163). Kept as a function because "the header is one compact row" is a claim about a
+ * number, not about a class name.
  */
 export function evaluateHeader({ height, rows = 1, viewport }) {
   const mobile = viewport && viewport.width <= 720;
@@ -539,21 +559,116 @@ export function evaluateSceneCore({ box, viewport, points = [], ancestors = [], 
   };
 }
 
-/**
- * A1.6: no content is clipped, and no clamp is used to hide overflow.
- *
- * The second half is the one that matters. A page can be made to "fit" by setting `overflow:hidden` on
- * `body`, which hides the overflow instead of fixing it; the gate therefore reads the computed
- * overflow of html and body and FAILS if either is hidden. The baseline recorded `bodyClamped True`.
- */
-export function evaluateSceneDocumentFit({ scrollHeight, innerHeight, bodyOverflowY = 'visible', htmlOverflowY = 'visible', clippedInside = 0 } = {}) {
+/** A1.6: no content is clipped, and no clamp is used to hide overflow. */
+export function evaluateSceneDocumentFit({ scrollHeight, innerHeight, bodyOverflowY = 'visible', htmlOverflowY = 'visible', clippedInside = 0, allowScroll = false } = {}) {
   const failures = [];
-  const fits = evaluateDocumentFit({ scrollHeight, innerHeight, clippedInside, bodyOverflowY });
-  failures.push(...fits.failures);
+  if (!allowScroll && Number(scrollHeight) > Number(innerHeight) + 1) {
+    failures.push(`the document scrolls (${scrollHeight}px in ${innerHeight}px)`);
+  }
+  if (Number(clippedInside) > 0) {
+    failures.push(`${clippedInside} visible element(s) are painted outside a box that cannot scroll to them`);
+  }
   const hiddenOf = (value) => ['hidden', 'clip'].includes(String(value ?? '').trim().toLowerCase());
-  if (hiddenOf(bodyOverflowY)) failures.push(`body has overflow-y:${bodyOverflowY} - overflow is being hidden, not fixed`);
-  if (hiddenOf(htmlOverflowY)) failures.push(`html has overflow-y:${htmlOverflowY} - overflow is being hidden, not fixed`);
-  return { ok: failures.length === 0, scrollHeight: Math.round(Number(scrollHeight ?? 0)), innerHeight: Math.round(Number(innerHeight ?? 0)), bodyOverflowY, htmlOverflowY, clippedInside, failures };
+  if (!allowScroll && hiddenOf(bodyOverflowY)) failures.push(`body has overflow-y:${bodyOverflowY} - overflow is being hidden, not fixed`);
+  if (!allowScroll && hiddenOf(htmlOverflowY)) failures.push(`html has overflow-y:${htmlOverflowY} - overflow is being hidden, not fixed`);
+  return {
+    ok: failures.length === 0,
+    scrolls: Number(scrollHeight) > Number(innerHeight) + 1,
+    bodyClamped: hiddenOf(bodyOverflowY) || hiddenOf(htmlOverflowY),
+    scrollHeight: Math.round(Number(scrollHeight ?? 0)),
+    innerHeight: Math.round(Number(innerHeight ?? 0)),
+    bodyOverflowY,
+    htmlOverflowY,
+    clippedInside: Number(clippedInside),
+    failures,
+  };
+}
+
+/**
+ * Boot-overlay visual isolation gate (Windows desktop test 2026-12-23, Defect 2).
+ *
+ * When the cold-start boot overlay is active (masking Core), it must be a full-viewport opaque surface
+ * on the highest plane so underlying deck elements cannot bleed through or intercept hit-testing at the
+ * reticle centre.
+ */
+export function evaluateBootIsolation({
+  active = false,
+  hidden = true,
+  box = null,
+  viewport = null,
+  backgroundColor = 'transparent',
+  opacity = null,
+  pointerEvents = null,
+  zIndex = null,
+  hudMaxZIndex = null,
+  hitOverlayAtCenter = false,
+  hitPoints = null,
+} = {}) {
+  if (!active || hidden) {
+    return {
+      ok: true, active: false, opaque: false, coversViewport: false, hitOverlayAtCenter: false,
+      alpha: 0, blocksPointer: false, aboveChrome: false, pointsHit: 0, pointsExpected: 0, failures: [],
+    };
+  }
+  const vw = Number(viewport?.width ?? 0);
+  const vh = Number(viewport?.height ?? 0);
+  const coversViewport = Boolean(
+    box && vw > 0 && vh > 0
+      && Number(box.left ?? box.x ?? 0) <= 1
+      && Number(box.top ?? box.y ?? 0) <= 1
+      && Number(box.width ?? 0) >= vw - 2
+      && Number(box.height ?? 0) >= vh - 2,
+  );
+  const rawBg = String(backgroundColor ?? '').trim().toLowerCase();
+  let alpha = 0;
+  if (rawBg && rawBg !== 'transparent') {
+    const rgba = /^rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*([0-9.]+)\s*\)$/.exec(rawBg);
+    if (rgba) alpha = Number(rgba[1]);
+    else if (/^rgb\(/.test(rawBg) || /^#[0-9a-f]{3,6}$/.test(rawBg)) alpha = 1;
+  }
+  const opacityMeasured = opacity !== null && opacity !== undefined && Number.isFinite(Number(opacity));
+  const effectiveAlpha = opacityMeasured ? alpha * Number(opacity) : 0;
+  const opaque = effectiveAlpha >= 0.94;
+  const pointerMeasured = typeof pointerEvents === 'string' && pointerEvents.trim() !== '';
+  const blocksPointer = pointerMeasured && String(pointerEvents).toLowerCase() !== 'none';
+  const zOrderMeasured = zIndex !== null && zIndex !== undefined && Number.isFinite(Number(zIndex))
+    && hudMaxZIndex !== null && hudMaxZIndex !== undefined && Number.isFinite(Number(hudMaxZIndex));
+  const aboveChrome = zOrderMeasured && Number(zIndex) > Number(hudMaxZIndex);
+  const hasHitPoints = Array.isArray(hitPoints);
+  const points = hasHitPoints && hitPoints.length > 0 ? hitPoints : null;
+  const pointsExpected = hasHitPoints ? hitPoints.length : 1;
+  const pointsHit = hasHitPoints
+    ? (points ?? []).filter((point) => point?.hitBoot === true).length
+    : (hitOverlayAtCenter ? 1 : 0);
+  const centreHit = hasHitPoints
+    ? pointsHit === pointsExpected && pointsExpected > 0
+    : Boolean(hitOverlayAtCenter);
+  const failures = [];
+  if (!coversViewport) failures.push('active boot overlay does not cover the full viewport');
+  if (!opacityMeasured) failures.push('active boot overlay opacity was not measured');
+  if (!opaque) failures.push(`active boot overlay backdrop (${backgroundColor || 'none'}) is not opaque enough to prevent bleed-through`);
+  if (!pointerMeasured) failures.push('active boot overlay pointer input was not measured');
+  if (!blocksPointer) failures.push('active boot overlay does not block pointer input');
+  if (!zOrderMeasured) failures.push('active boot overlay and HUD z-order were not measured');
+  if (!aboveChrome) failures.push('active boot overlay is not above the HUD chrome');
+  if (!centreHit) failures.push('underlying page element bled through at viewport centre while boot was active');
+  if (hasHitPoints && pointsExpected === 0) failures.push('boot isolation hit-point sample is empty');
+  if (points && pointsHit !== pointsExpected) {
+    failures.push(`${pointsExpected - pointsHit} boot isolation hit point(s) reached the underlying page`);
+  }
+  return {
+    ok: failures.length === 0,
+    active: true,
+    opaque,
+    coversViewport,
+    hitOverlayAtCenter: centreHit,
+    alpha: Number(effectiveAlpha.toFixed(3)),
+    blocksPointer,
+    aboveChrome,
+    pointsHit,
+    pointsExpected,
+    failures,
+  };
 }
 
 /**

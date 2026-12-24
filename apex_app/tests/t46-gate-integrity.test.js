@@ -24,6 +24,8 @@ import {
   evaluatePanelReachability,
   evaluatePanels,
   evaluateDocumentFit,
+  evaluateSceneDocumentFit,
+  evaluateBootIsolation,
   evaluateHorizontalOverflow,
   evaluateHeader,
   evaluateContrast,
@@ -197,16 +199,16 @@ test('the gate names the controls when it fails, so the report can say which', (
 // ---------------------------------------------------------------------------------------------------
 // FIXTURE 3 — a tiny Core. This is the shape the width-only `isWidest` could not see.
 // ---------------------------------------------------------------------------------------------------
-test('a tiny Core FAILS the min(52vh,38vw) diameter gate (F-04)', () => {
-  // At 1600x900 the brief wants min(52vh, 38vw) = min(468, 608) = 468px. The fixture Core is 144px,
-  // which is the size the old walk recorded when it mis-measured the reticle — less than a third of it.
+test('a tiny Core FAILS the min(40vh,26vw) diameter gate (F-04)', () => {
+  // APEX v3 (L-163): at 1600x900 the target is min(40vh, 26vw) = min(360, 416) = 360px. The fixture
+  // Core is 144px, which is the size the old walk recorded when it mis-measured the reticle.
   const verdict = evaluateCoreSize({
     box: { x: 800, y: 300, width: 144, height: 144 },
     viewport: DESKTOP,
     largestOther: { width: 300, height: 120, label: 'a panel' },
   });
   assert.equal(verdict.ok, false);
-  assert.equal(verdict.expected, 468);
+  assert.equal(verdict.expected, 360);
   assert.ok(verdict.failures.some((line) => /diameter/.test(line)), 'the diameter failure is named');
 });
 
@@ -235,11 +237,22 @@ test('a Core at the target diameter that dominates by area PASSES at all three v
   }
 });
 
-test('the brief\'s own arithmetic is what the gate uses', () => {
-  // 1600x900: 52vh = 468, 38vw = 608 -> 468.  1280x720: 374 vs 486 -> 374.  390x844: 439 vs 148 -> 148.
-  assert.equal(Math.round(expectedCoreDiameter(DESKTOP)), 468);
-  assert.equal(Math.round(expectedCoreDiameter(LAPTOP)), 374);
-  assert.equal(Math.round(expectedCoreDiameter(PHONE)), 148);
+test('a Core that exceeds min(40vh,26vw) + 12% on desktop FAILS the upper bound', () => {
+  // At 1600x900 expected is 360px; +12% is 403px. A 544px Core exceeds it and must fail.
+  const verdict = evaluateCoreSize({
+    box: { x: 800, y: 450, width: 544, height: 544 },
+    viewport: DESKTOP,
+    largestOther: { width: 300, height: 150, label: 'a panel' },
+  });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.failures.some((line) => /exceeds/.test(line)));
+});
+
+test('the APEX v3 arithmetic is what the gate uses', () => {
+  // 1600x900: 40vh = 360, 26vw = 416 -> 360.  1280x720: 288 vs 333 -> 288.  390x844: 338 vs 101 -> 101.
+  assert.equal(Math.round(expectedCoreDiameter(DESKTOP)), 360);
+  assert.equal(Math.round(expectedCoreDiameter(LAPTOP)), 288);
+  assert.equal(Math.round(expectedCoreDiameter(PHONE)), 101);
 });
 
 test('a Core with no painted box FAILS rather than being skipped', () => {
@@ -318,19 +331,19 @@ test('390x844 that fits passes', () => {
 // ---------------------------------------------------------------------------------------------------
 // Header height, and the contrast floor.
 // ---------------------------------------------------------------------------------------------------
-test('a 64px desktop header FAILS the 48px target; 48px passes', () => {
+test('a 64px desktop header FAILS the 60px ceiling; the 54px band passes', () => {
   const bad = evaluateHeader({ height: 64, rows: 1, viewport: DESKTOP });
   assert.equal(bad.ok, false);
-  assert.equal(bad.max, 48);
-  assert.equal(evaluateHeader({ height: 48, rows: 1, viewport: DESKTOP }).ok, true);
-  assert.equal(evaluateHeader({ height: 48, rows: 2, viewport: DESKTOP }).ok, false, 'two rows fail even at 44px tall');
+  assert.equal(bad.max, 60);
+  assert.equal(evaluateHeader({ height: 54, rows: 1, viewport: DESKTOP }).ok, true);
+  assert.equal(evaluateHeader({ height: 54, rows: 2, viewport: DESKTOP }).ok, false, 'two rows fail even inside the height ceiling');
 });
 
-test('the phone header is held to 44px, and a 56px header FAILS', () => {
-  const bad = evaluateHeader({ height: 56, rows: 1, viewport: PHONE });
+test('the phone header is held to the same 60px ceiling, and a 64px header FAILS', () => {
+  const bad = evaluateHeader({ height: 64, rows: 1, viewport: PHONE });
   assert.equal(bad.ok, false);
-  assert.equal(bad.max, 44);
-  assert.equal(evaluateHeader({ height: 44, rows: 1, viewport: PHONE }).ok, true);
+  assert.equal(bad.max, 60);
+  assert.equal(evaluateHeader({ height: 52, rows: 1, viewport: PHONE }).ok, true);
 });
 
 test('contrast: the worst selector and ratio are reported, and 4.49 fails', () => {
@@ -383,7 +396,7 @@ test('summaryFor carries Core diameter, area ratio, interactive count, clamp sta
   assert.equal(summary.bodyClamped, true);
   assert.equal(summary.contrastSelector, '#briefing-status');
   assert.equal(summary.coreDiameter, 240);
-  assert.equal(summary.coreDiameterRatio, Number((240 / 468).toFixed(3)));
+  assert.equal(summary.coreDiameterRatio, Number((240 / 360).toFixed(3)));
 });
 
 // ---------------------------------------------------------------------------------------------------
@@ -491,3 +504,141 @@ test('an empty ancestor chain passes but reports zero checked, so "nothing check
   assert.equal(verdict.ok, true);
   assert.equal(verdict.checked, 0);
 });
+
+// ---------------------------------------------------------------------------------------------------
+// Windows desktop findings (2026-12-23): root clamp anti-gaming & boot bleed-through broken fixtures.
+// ---------------------------------------------------------------------------------------------------
+
+test('FIXTURE: root overflow:hidden clamp FAILS evaluateSceneDocumentFit even when scrollHeight == innerHeight', () => {
+  const clampedBody = evaluateSceneDocumentFit({
+    scrollHeight: 864,
+    innerHeight: 864,
+    bodyOverflowY: 'hidden',
+    htmlOverflowY: 'visible',
+    clippedInside: 0,
+  });
+  assert.equal(clampedBody.ok, false, 'body overflow-y:hidden must fail the unclamped desktop fit gate');
+  assert.equal(clampedBody.bodyClamped, true);
+  assert.ok(clampedBody.failures.some((line) => /body has overflow-y:hidden/.test(line)));
+
+  const clampedHtml = evaluateSceneDocumentFit({
+    scrollHeight: 864,
+    innerHeight: 864,
+    bodyOverflowY: 'visible',
+    htmlOverflowY: 'clip',
+    clippedInside: 0,
+  });
+  assert.equal(clampedHtml.ok, false, 'html overflow-y:clip must fail the unclamped desktop fit gate');
+  assert.ok(clampedHtml.failures.some((line) => /html has overflow-y:clip/.test(line)));
+
+  const genuineFit = evaluateSceneDocumentFit({
+    scrollHeight: 864,
+    innerHeight: 864,
+    bodyOverflowY: 'visible',
+    htmlOverflowY: 'visible',
+    clippedInside: 0,
+  });
+  assert.equal(genuineFit.ok, true, 'unclamped document that fits 1536x864 passes');
+  assert.equal(genuineFit.bodyClamped, false);
+});
+
+test('FIXTURE: transparent or pointer-events:none active boot overlay FAILS evaluateBootIsolation (Defect 2)', () => {
+  // Exact failure mode captured on Windows: active boot overlay in the bottom-left with transparent
+  // backdrop and pointer-events:none so the reticle bled through at the viewport centre.
+  const bleedingBoot = evaluateBootIsolation({
+    active: true,
+    hidden: false,
+    box: { x: 0, y: 0, width: 1536, height: 864 },
+    viewport: { width: 1536, height: 864 },
+    backgroundColor: 'rgba(0, 0, 0, 0)',
+    hitOverlayAtCenter: false,
+  });
+  assert.equal(bleedingBoot.ok, false, 'bleeding boot overlay must fail');
+  assert.equal(bleedingBoot.opaque, false);
+  assert.equal(bleedingBoot.hitOverlayAtCenter, false);
+  assert.ok(bleedingBoot.failures.some((line) => /not opaque enough/.test(line)));
+  assert.ok(bleedingBoot.failures.some((line) => /bled through at viewport centre/.test(line)));
+
+  // Corner-only box also fails even if opaque.
+  const cornerOnlyBoot = evaluateBootIsolation({
+    active: true,
+    hidden: false,
+    box: { x: 20, y: 600, width: 540, height: 240 },
+    viewport: { width: 1536, height: 864 },
+    backgroundColor: 'rgba(5, 8, 15, 0.98)',
+    hitOverlayAtCenter: false,
+  });
+  assert.equal(cornerOnlyBoot.ok, false);
+  assert.equal(cornerOnlyBoot.coversViewport, false);
+
+  // Full-viewport opaque void backdrop passes while active, and hidden overlay passes when inactive.
+  const isolatedBoot = evaluateBootIsolation({
+    active: true,
+    hidden: false,
+    box: { x: 0, y: 0, width: 1536, height: 864 },
+    viewport: { width: 1536, height: 864 },
+    backgroundColor: 'rgba(5, 8, 15, 0.98)',
+    opacity: 1,
+    pointerEvents: 'auto',
+    zIndex: 90,
+    hudMaxZIndex: 20,
+    hitOverlayAtCenter: true,
+  });
+  assert.equal(isolatedBoot.ok, true, isolatedBoot.failures.join('; '));
+
+  const dismissedBoot = evaluateBootIsolation({ active: false, hidden: true });
+  assert.equal(dismissedBoot.ok, true);
+});
+
+test('FIXTURE: boot isolation checks pointer input, chrome plane and every hit point', () => {
+  const isolated = {
+    active: true,
+    hidden: false,
+    box: { x: 0, y: 0, width: 1280, height: 720 },
+    viewport: { width: 1280, height: 720 },
+    backgroundColor: 'rgba(5, 8, 15, 0.97)',
+    opacity: 1,
+    pointerEvents: 'auto',
+    zIndex: 90,
+    hudMaxZIndex: 20,
+    hitPoints: [{ hitBoot: true }, { hitBoot: true }],
+  };
+  assert.equal(evaluateBootIsolation(isolated).ok, true);
+
+  const unmeasured = evaluateBootIsolation({
+    ...isolated,
+    opacity: null,
+    pointerEvents: null,
+    zIndex: null,
+    hudMaxZIndex: null,
+  });
+  assert.equal(unmeasured.ok, false);
+  assert.ok(unmeasured.failures.some((line) => /opacity was not measured/.test(line)));
+  assert.ok(unmeasured.failures.some((line) => /pointer input was not measured/.test(line)));
+  assert.ok(unmeasured.failures.some((line) => /z-order were not measured/.test(line)));
+
+  const emptyHits = evaluateBootIsolation({ ...isolated, hitPoints: [] });
+  assert.equal(emptyHits.ok, false);
+  assert.equal(emptyHits.pointsExpected, 0);
+  assert.ok(emptyHits.failures.some((line) => /sample is empty/.test(line)));
+
+  const pointerless = evaluateBootIsolation({ ...isolated, pointerEvents: 'none' });
+  assert.equal(pointerless.ok, false);
+  assert.equal(pointerless.blocksPointer, false);
+  assert.ok(pointerless.failures.some((line) => /does not block pointer input/.test(line)));
+
+  const belowChrome = evaluateBootIsolation({ ...isolated, zIndex: 10, hudMaxZIndex: 20 });
+  assert.equal(belowChrome.ok, false);
+  assert.equal(belowChrome.aboveChrome, false);
+  assert.ok(belowChrome.failures.some((line) => /not above the HUD chrome/.test(line)));
+
+  const occluded = evaluateBootIsolation({
+    ...isolated,
+    hitPoints: [{ hitBoot: true }, { hitBoot: false, hitId: 'core-reticle' }],
+  });
+  assert.equal(occluded.ok, false);
+  assert.equal(occluded.pointsHit, 1);
+  assert.equal(occluded.pointsExpected, 2);
+  assert.ok(occluded.failures.some((line) => /hit point/.test(line)));
+});
+

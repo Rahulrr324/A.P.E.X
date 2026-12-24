@@ -10,8 +10,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "electron .",
-    "test": "node --test tests/"
+    "start": "node bin/launch.mjs",
+    "test": "node --test tests/",
+    "verify:laptop": "node tools/verify-laptop.mjs"
   },
   "devDependencies": {
     "electron": "45.8.2"

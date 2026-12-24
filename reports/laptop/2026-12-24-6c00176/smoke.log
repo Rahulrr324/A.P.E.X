@@ -1,0 +1,5 @@
+[smoke] data dir: /tmp/apex-smoke-gLtkxS (APEX_DATA_ISOLATED=1, APEX_EXPERIENCE_CAPTURE=off)
+[smoke] server: node /home/user/A.P.E.X/apex_app/bin/apex-serve.js (cwd=/home/user/A.P.E.X/apex_app, APEX_UI_PORT=0, APEX_UI_HOST=127.0.0.1)
+[smoke] open line: Open: http://127.0.0.1:46475/?token=501a89d143c1f3b46210b0adb500ed6f95ea3a4ea72ff76c
+[smoke] server bound to 127.0.0.1 (not localhost): confirmed
+[smoke] FAIL: electron binary not found at /home/user/A.P.E.X/apex_desktop/node_modules/electron/dist/electron — run: cd apex_desktop && npm install

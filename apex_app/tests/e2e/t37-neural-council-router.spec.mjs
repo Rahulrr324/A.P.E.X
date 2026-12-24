@@ -227,6 +227,10 @@ test('T-37: Track 2, the Council with its constraint core, the command router an
     const dispatch = async (line, expectedRoute) => {
       await page.locator('#chat-text').fill(line);
       await page.locator('#send').click();
+      // APEX v3: the raw receipt starts collapsed behind the Details toggle. The dataset is set
+      // when the receipt renders, so wait on the route first, then open Details and assert visible.
+      await expect(page.locator('#dispatch-receipt')).toHaveAttribute('data-route', expectedRoute, { timeout: 30_000 });
+      await page.locator('#dispatch-details').click();
       await expect(page.locator('#dispatch-receipt')).toBeVisible({ timeout: 30_000 });
       await expect(page.locator('#dispatch-receipt')).toHaveAttribute('data-route', expectedRoute, { timeout: 30_000 });
       const receipt = await page.evaluate(() => {
