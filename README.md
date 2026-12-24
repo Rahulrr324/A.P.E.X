@@ -135,12 +135,34 @@ program does not execute it.
 ```sh
 cd apex_app
 npm test
+npm run test:syntax   # node --check on every .js/.mjs + a parse of the served UI client
 ```
 
 The C++ research tree is validated with CMake/CTest using the commands above. The Python
 validation harness described in historical tooling commits is not present in this checkout,
-so no command here invokes it. Current working agreements for the shared checkout are in
-[`DEVELOPMENT_WORKFLOW.md`](DEVELOPMENT_WORKFLOW.md).
+so no command here invokes it. The governing spec is
+[`docs/APEX_MASTER_BUILD_SPEC.md`](docs/APEX_MASTER_BUILD_SPEC.md); live status is in
+[`docs/STATUS.md`](docs/STATUS.md). The pre-spec vision archive (old PDFs, progress docs,
+workflow notes) is under [`docs/archive/`](docs/archive/README.md) — superseded, vision only.
+
+### Owner-laptop verification (M0 exit, spec Section 10)
+
+```sh
+cd apex_desktop
+npm install   # Electron dev dependency, once
+npm run verify:laptop
+```
+
+An isolated run (temporary data dir, `APEX_DATA_ISOLATED=1`,
+`APEX_EXPERIENCE_CAPTURE=off`, kernel-picked free loopback port; no API keys, no real
+data) that prints environment info, runs the desktop unit tests, launches the real
+Electron shell against a real local APEX server through the smoke harnesses, snapshots
+the offline UI server, checks the ECP lockdown latch, and tries an optional local
+Ollama probe. Every row is reported PASS / FAIL / NOT RUN — interactive surfaces that
+need a human session (tray click, global hotkey, overlay toggle, close-to-tray, clean
+quit) and the Windows-only Notepad proof are marked NOT RUN with the reason, never
+silently skipped. Results and screenshots land in
+`reports/laptop/<date>-<sha>/result.json`. Exit code is 1 only when a row FAILs.
 
 ## Historical record tooling
 

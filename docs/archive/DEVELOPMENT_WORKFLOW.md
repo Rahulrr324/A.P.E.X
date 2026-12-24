@@ -1,3 +1,5 @@
+Archived vision only. Superseded by docs/APEX_MASTER_BUILD_SPEC.md.
+
 # APEX development workflow
 
 This document covers how we build APEX across several coding environments. It is
