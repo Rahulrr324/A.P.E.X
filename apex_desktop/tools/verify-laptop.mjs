@@ -148,10 +148,14 @@ async function main() {
   record('close-to-tray', NOT_RUN, 'needs interactive window close; single-instance smoke covers process lifetime');
   record('clean quit', NOT_RUN, 'needs interactive quit; smoke watchdogs prove the process tree is killable and clean');
 
-  // 5. Notepad proof (Windows only, side-by-side only when built — §10).
-  record('Notepad proof (win32, side-by-side)', NOT_RUN, process.platform === 'win32'
-    ? 'requires the built side-by-side binary; run on the Windows laptop'
-    : `not applicable on ${process.platform}; Windows-only proof`);
+  // 5. Notepad proof (Windows only — §10, M1 item 3): the repo's own guarded
+  // SendInput + UI Automation readback check against an isolated Notepad.
+  // 10/10 consecutive verified runs on the laptop close the M1 action gate;
+  // one run here records PASS/FAIL for this session's attempt. Non-Windows
+  // hosts record NOT RUN with the reason — never a silent skip.
+  console.log('\nNotepad proof (win32 only)');
+  const notepad = await notepadProof(reportDir);
+  record('Notepad UIA proof (win32)', notepad.status, notepad.detail);
 
   // 6. Lockdown check: server refuses mutations while engaged (fresh isolated app).
   console.log('\nLockdown check');
@@ -162,6 +166,14 @@ async function main() {
   console.log('\nOllama benchmark (optional)');
   const ollama = await ollamaBench();
   record('ollama local benchmark', ollama.status, ollama.detail);
+
+  // 8. M1 model eval (20-question, Section 8 item 2) — the measured run behind
+  // reports/m1/02-model-eval.json. Runs apex_app's harness when Ollama answers;
+  // otherwise NOT RUN with the reason. Numbers are never invented here.
+  console.log('\nM1 model eval (20-question, local)');
+  const evalRun = await m1ModelEval(reportDir);
+  record('m1 model eval 20-question', evalRun.status, evalRun.detail);
+  fs.writeFileSync(path.join(reportDir, 'm1-model-eval.log'), evalRun.log);
 
   const summary = rows.map((r) => ({ item: r.item, status: r.status, detail: r.detail }));
   const counts = { PASS: rows.filter((r) => r.status === PASS).length, FAIL: rows.filter((r) => r.status === FAIL).length, NOT_RUN: rows.filter((r) => r.status === NOT_RUN).length };
@@ -187,6 +199,62 @@ async function main() {
 
 function firstLine(text) {
   return String(text).split('\n').map((l) => l.trim()).filter(Boolean)[0] ?? '';
+}
+
+function runScript(file, { cwd, env = {}, timeoutMs = 180000 } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [file], {
+      cwd,
+      env: { ...process.env, ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.stderr.on('data', (chunk) => { out += chunk; });
+    const timer = setTimeout(() => { child.kill('SIGKILL'); }, timeoutMs);
+    child.on('error', (error) => { clearTimeout(timer); resolve({ code: 1, out: `${out}\n${error.message}` }); });
+    child.on('close', (code) => { clearTimeout(timer); resolve({ code: code ?? 1, out }); });
+  });
+}
+
+async function notepadProof(reportDir) {
+  if (process.platform !== 'win32') {
+    return { status: NOT_RUN, detail: `Windows-only proof; not applicable on ${process.platform} (run on the Windows laptop)` };
+  }
+  const tool = path.join(APP_DIR, 'tools', 'windows-sendinput-check.mjs');
+  if (!fs.existsSync(tool)) return { status: FAIL, detail: `guarded-input check missing at ${path.relative(REPO_ROOT, tool)}` };
+  const run = await runScript(tool, { cwd: APP_DIR, timeoutMs: 300000 });
+  const readbackSrc = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'apex-notepad-readback.json');
+  if (fs.existsSync(readbackSrc)) {
+    await fsp.copyFile(readbackSrc, path.join(reportDir, 'notepad-readback.json')).catch(() => {});
+  }
+  if (/VERIFIED: isolated Notepad/.test(run.out)) {
+    return { status: PASS, detail: 'UI Automation read a typed string back from an isolated Notepad window (see notepad-readback.json)' };
+  }
+  const unverified = /UNVERIFIED: [^\n]*/.exec(run.out)?.[0] ?? 'no VERIFIED line in tool output';
+  return { status: FAIL, detail: unverified.slice(0, 300) };
+}
+
+async function m1ModelEval(reportDir) {
+  const outPath = path.join(reportDir, 'm1-model-eval.json');
+  const tool = path.join(APP_DIR, 'tools', 'm1-model-eval.mjs');
+  if (!fs.existsSync(tool)) return { status: FAIL, detail: `eval harness missing at ${path.relative(REPO_ROOT, tool)}`, log: '' };
+  const run = await runScript(tool, {
+    cwd: APP_DIR,
+    env: { APEX_M1_EVAL_OUT: outPath },
+    timeoutMs: 900000,
+  });
+  let detail = firstLine(run.out) || `exit ${run.code}`;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(outPath, 'utf8'));
+    if (parsed.status === 'NOT_RUN') return { status: NOT_RUN, detail: String(parsed.reason ?? detail).slice(0, 300), log: run.out };
+    if (parsed.measured) {
+      detail = `model=${parsed.model} passed=${parsed.measured.questionsPassed}/${parsed.results?.length ?? '?'} median=${parsed.measured.medianTotalMs}ms tok/s=${parsed.measured.medianTokensPerSec} gate=${parsed.measured.gate} vram=${parsed.measured.vramMiB ?? 'n/a'}MiB`;
+    }
+  } catch { /* fall through to exit-code mapping */ }
+  if (run.code === 0) return { status: PASS, detail, log: run.out };
+  if (run.code === 2) return { status: NOT_RUN, detail, log: run.out };
+  return { status: FAIL, detail: `${detail} (exit ${run.code})`, log: run.out };
 }
 
 function runNodeScript(file, extraEnv = {}) {

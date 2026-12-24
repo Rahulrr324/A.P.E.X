@@ -1,0 +1,322 @@
+TAP version 13
+# Subtest: exactly the three T-46 measured desktop sizes exist and MIN_WINDOW_SIZE is 1100x700
+ok 1 - exactly the three T-46 measured desktop sizes exist and MIN_WINDOW_SIZE is 1100x700
+  ---
+  duration_ms: 1.799239
+  type: 'test'
+  ...
+# Subtest: the default window size is the measured 1536x864 (1920x1080 @ 125% Windows scaling)
+ok 2 - the default window size is the measured 1536x864 (1920x1080 @ 125% Windows scaling)
+  ---
+  duration_ms: 0.182683
+  type: 'test'
+  ...
+# Subtest: the exported sizes are immutable
+ok 3 - the exported sizes are immutable
+  ---
+  duration_ms: 0.154218
+  type: 'test'
+  ...
+# Subtest: null or undefined resolves to the default
+ok 4 - null or undefined resolves to the default
+  ---
+  duration_ms: 0.156846
+  type: 'test'
+  ...
+# Subtest: each measured size resolves to itself
+ok 5 - each measured size resolves to itself
+  ---
+  duration_ms: 0.220063
+  type: 'test'
+  ...
+# Subtest: an unmeasured size is refused, not guessed
+ok 6 - an unmeasured size is refused, not guessed
+  ---
+  duration_ms: 0.471695
+  type: 'test'
+  ...
+# Subtest: a malformed request is refused with a TypeError
+ok 7 - a malformed request is refused with a TypeError
+  ---
+  duration_ms: 0.248678
+  type: 'test'
+  ...
+# Subtest: isMeasuredSize recognises only the measured desktop set
+ok 8 - isMeasuredSize recognises only the measured desktop set
+  ---
+  duration_ms: 0.143336
+  type: 'test'
+  ...
+# Subtest: Windows resolves electron.exe from path.txt with shell: false (never electron.cmd)
+ok 9 - Windows resolves electron.exe from path.txt with shell: false (never electron.cmd)
+  ---
+  duration_ms: 0.866178
+  type: 'test'
+  ...
+# Subtest: Windows falls back to dist\\electron.exe when path.txt is absent
+ok 10 - Windows falls back to dist\\electron.exe when path.txt is absent
+  ---
+  duration_ms: 0.546475
+  type: 'test'
+  ...
+# Subtest: POSIX resolves the native binary without shell: true
+ok 11 - POSIX resolves the native binary without shell: true
+  ---
+  duration_ms: 0.295716
+  type: 'test'
+  ...
+# Subtest: .cmd, .bat, and .ps1 shims and shell: true are refused unconditionally
+ok 12 - .cmd, .bat, and .ps1 shims and shell: true are refused unconditionally
+  ---
+  duration_ms: 0.2942
+  type: 'test'
+  ...
+# Subtest: bin/launch.mjs, smoke.mjs, and instance-smoke.mjs never spawn electron.cmd or pass shell: true
+ok 13 - bin/launch.mjs, smoke.mjs, and instance-smoke.mjs never spawn electron.cmd or pass shell: true
+  ---
+  duration_ms: 0.93857
+  type: 'test'
+  ...
+# Subtest: the loopback host set mirrors apex_app: 127.0.0.1 and ::1 only
+ok 14 - the loopback host set mirrors apex_app: 127.0.0.1 and ::1 only
+  ---
+  duration_ms: 0.102142
+  type: 'test'
+  ...
+# Subtest: requiredWebPreferences is exactly contextIsolation on, nodeIntegration off, sandbox on
+ok 15 - requiredWebPreferences is exactly contextIsolation on, nodeIntegration off, sandbox on
+  ---
+  duration_ms: 1.946624
+  type: 'test'
+  ...
+# Subtest: the loopback UI URL, on either loopback host and any port, is allowed
+ok 16 - the loopback UI URL, on either loopback host and any port, is allowed
+  ---
+  duration_ms: 0.259717
+  type: 'test'
+  ...
+# Subtest: everything that is not the loopback UI URL is denied
+ok 17 - everything that is not the loopback UI URL is denied
+  ---
+  duration_ms: 0.183224
+  type: 'test'
+  ...
+# Subtest: navigationDecision allows only the loopback URL and denies the rest
+ok 18 - navigationDecision allows only the loopback URL and denies the rest
+  ---
+  duration_ms: 0.204418
+  type: 'test'
+  ...
+# Subtest: new windows are denied for every URL
+ok 19 - new windows are denied for every URL
+  ---
+  duration_ms: 0.078011
+  type: 'test'
+  ...
+# Subtest: the URL comes from APEX_UI_URL when no --url argument is given
+ok 20 - the URL comes from APEX_UI_URL when no --url argument is given
+  ---
+  duration_ms: 0.137243
+  type: 'test'
+  ...
+# Subtest: --url=VALUE wins over the environment
+ok 21 - --url=VALUE wins over the environment
+  ---
+  duration_ms: 0.06415
+  type: 'test'
+  ...
+# Subtest: --url VALUE (space-separated) also wins over the environment
+ok 22 - --url VALUE (space-separated) also wins over the environment
+  ---
+  duration_ms: 0.054375
+  type: 'test'
+  ...
+# Subtest: other argv tokens do not confuse the scan
+ok 23 - other argv tokens do not confuse the scan
+  ---
+  duration_ms: 0.096817
+  type: 'test'
+  ...
+# Subtest: the first --url wins when the flag is repeated
+ok 24 - the first --url wins when the flag is repeated
+  ---
+  duration_ms: 0.140532
+  type: 'test'
+  ...
+# Subtest: nothing to load is a clear error naming both mechanisms
+ok 25 - nothing to load is a clear error naming both mechanisms
+  ---
+  duration_ms: 0.104703
+  type: 'test'
+  ...
+# Subtest: an empty APEX_UI_URL counts as missing, not as a URL
+ok 26 - an empty APEX_UI_URL counts as missing, not as a URL
+  ---
+  duration_ms: 0.125081
+  type: 'test'
+  ...
+# Subtest: --url with no value is an error, not a fall-through to the environment
+ok 27 - --url with no value is an error, not a fall-through to the environment
+  ---
+  duration_ms: 0.112754
+  type: 'test'
+  ...
+# Subtest: parsing does not judge the URL: a non-loopback value parses and reaches main.js
+ok 28 - parsing does not judge the URL: a non-loopback value parses and reaches main.js
+  ---
+  duration_ms: 0.063372
+  type: 'test'
+  ...
+# Subtest: the menu has exactly four items, in order, with the required labels and actions
+ok 29 - the menu has exactly four items, in order, with the required labels and actions
+  ---
+  duration_ms: 0.214315
+  type: 'test'
+  ...
+# Subtest: the menu is immutable: no further item can be added at runtime
+ok 30 - the menu is immutable: no further item can be added at runtime
+  ---
+  duration_ms: 0.1452
+  type: 'test'
+  ...
+# Subtest: the tray tooltip is APEX
+ok 31 - the tray tooltip is APEX
+  ---
+  duration_ms: 0.051807
+  type: 'test'
+  ...
+# Subtest: a tray click does what "Open APEX" does
+ok 32 - a tray click does what "Open APEX" does
+  ---
+  duration_ms: 0.048233
+  type: 'test'
+  ...
+# Subtest: the icon is an inline PNG data URL that decodes to a real PNG
+ok 33 - the icon is an inline PNG data URL that decodes to a real PNG
+  ---
+  duration_ms: 0.122225
+  type: 'test'
+  ...
+# Subtest: the module output carries no token, dataDir, or server-start wording
+ok 34 - the module output carries no token, dataDir, or server-start wording
+  ---
+  duration_ms: 0.10018
+  type: 'test'
+  ...
+# Subtest: the accelerator is a non-empty string with a modifier and a key
+ok 35 - the accelerator is a non-empty string with a modifier and a key
+  ---
+  duration_ms: 0.10615
+  type: 'test'
+  ...
+# Subtest: the hotkey does what the tray click does: show the same window
+ok 36 - the hotkey does what the tray click does: show the same window
+  ---
+  duration_ms: 0.060564
+  type: 'test'
+  ...
+# Subtest: the module output carries no token, datadir, or server-start wording
+ok 37 - the module output carries no token, datadir, or server-start wording
+  ---
+  duration_ms: 0.073255
+  type: 'test'
+  ...
+# Subtest: the checkbox is off for anything except an explicit true
+ok 38 - the checkbox is off for anything except an explicit true
+  ---
+  duration_ms: 0.091403
+  type: 'test'
+  ...
+# Subtest: the menu item shape is exact, frozen, and uses the shared label and action
+ok 39 - the menu item shape is exact, frozen, and uses the shared label and action
+  ---
+  duration_ms: 0.066091
+  type: 'test'
+  ...
+# Subtest: loginItemSettings carries exactly one key: openAtLogin
+ok 40 - loginItemSettings carries exactly one key: openAtLogin
+  ---
+  duration_ms: 0.082435
+  type: 'test'
+  ...
+# Subtest: autostart is supported on Windows and macOS only
+ok 41 - autostart is supported on Windows and macOS only
+  ---
+  duration_ms: 0.078267
+  type: 'test'
+  ...
+# Subtest: the module output carries no token, datadir, or server-start wording
+ok 42 - the module output carries no token, datadir, or server-start wording
+  ---
+  duration_ms: 0.0902
+  type: 'test'
+  ...
+# Subtest: the overlay checkbox is off for anything except a literal true
+ok 43 - the overlay checkbox is off for anything except a literal true
+  ---
+  duration_ms: 0.103589
+  type: 'test'
+  ...
+# Subtest: overlayWindowOptions has exactly the eight named keys with the exact values
+ok 44 - overlayWindowOptions has exactly the eight named keys with the exact values
+  ---
+  duration_ms: 0.093305
+  type: 'test'
+  ...
+# Subtest: overlayWindowOptions and OVERLAY_SIZE are frozen
+ok 45 - overlayWindowOptions and OVERLAY_SIZE are frozen
+  ---
+  duration_ms: 0.111638
+  type: 'test'
+  ...
+# Subtest: overlayMenuItem has the exact shape and is frozen
+ok 46 - overlayMenuItem has the exact shape and is frozen
+  ---
+  duration_ms: 0.084556
+  type: 'test'
+  ...
+# Subtest: the module output carries no token, dataDir, or server-start wording
+ok 47 - the module output carries no token, dataDir, or server-start wording
+  ---
+  duration_ms: 0.682986
+  type: 'test'
+  ...
+# Subtest: only a literal true keeps the process running
+ok 48 - only a literal true keeps the process running
+  ---
+  duration_ms: 0.156137
+  type: 'test'
+  ...
+# Subtest: instanceLockDecision output is frozen and cannot be changed
+ok 49 - instanceLockDecision output is frozen and cannot be changed
+  ---
+  duration_ms: 0.09828
+  type: 'test'
+  ...
+# Subtest: secondInstanceAction shows the main window only for a literal true
+ok 50 - secondInstanceAction shows the main window only for a literal true
+  ---
+  duration_ms: 0.195391
+  type: 'test'
+  ...
+# Subtest: secondInstanceAction output is frozen and the action constant is exact
+ok 51 - secondInstanceAction output is frozen and the action constant is exact
+  ---
+  duration_ms: 0.090237
+  type: 'test'
+  ...
+# Subtest: the module output carries no token, dataDir, or server-start wording
+ok 52 - the module output carries no token, dataDir, or server-start wording
+  ---
+  duration_ms: 0.162465
+  type: 'test'
+  ...
+1..52
+# tests 52
+# suites 0
+# pass 52
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 125.954773

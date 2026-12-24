@@ -963,6 +963,43 @@ export function createUiServer({
   let reminderTimer = null;
   let reminderTickRunning = false;
 
+  // M1 (master spec Section 8): the configured LOCAL (Ollama) model endpoint is a
+  // required source for the Core. Killing the model server must read as degraded
+  // within 2 s with the true reason, so the health projection probes availability —
+  // but a probe per snapshot would hammer the endpoint and stall /api/state when it
+  // hangs. One cached probe (750 ms TTL, 700 ms timeout) bounds both: worst-case
+  // staleness stays under 2 s. Eligibility is deliberately narrow: only an Ollama
+  // backend is probed. Health must never spend a CLOUD provider call (the T-51
+  // privacy invariant counts them), and gateways without an HTTP endpoint
+  // (NoBackend, in-process doubles) keep today's behaviour exactly.
+  const MODEL_PROBE_TTL_MS = 750;
+  const MODEL_PROBE_TIMEOUT_MS = 700;
+  let modelProbeCache = null;
+  function modelProbeEligible() {
+    try {
+      if (typeof app.gateway?.checkAvailability !== 'function') return false;
+      const described = app.gateway.describe?.();
+      return described?.configured === true
+        && described.provider === 'ollama'
+        && typeof described.endpoint === 'string' && described.endpoint.length > 0;
+    } catch {
+      return false;
+    }
+  }
+  function modelProbe() {
+    if (!modelProbeEligible()) return Promise.resolve(null);
+    const nowMs = Date.now();
+    if (!modelProbeCache || nowMs - modelProbeCache.at >= MODEL_PROBE_TTL_MS) {
+      modelProbeCache = {
+        at: nowMs,
+        promise: Promise.resolve()
+          .then(() => app.gateway.checkAvailability({ timeoutMs: MODEL_PROBE_TIMEOUT_MS }))
+          .catch((err) => ({ available: false, reachable: false, detail: String(err?.message ?? err) })),
+      };
+    }
+    return modelProbeCache.promise;
+  }
+
   async function tickReminders() {
     if (reminderTickRunning || typeof app.commandBar?.tickReminders !== 'function') return;
     reminderTickRunning = true;
@@ -1118,7 +1155,14 @@ export function createUiServer({
         lastError: status.lastError ? singleLine(status.lastError, 240) : null,
         corruption: status.corruption ? singleLine(status.corruption.reason ?? status.corruption, 240) : null,
       })),
-      captureOwner(async () => collectHealth(app, { checkModel: false }), (status) => {
+      captureOwner(async () => {
+        if (!modelProbeEligible()) return collectHealth(app, { checkModel: false });
+        return collectHealth(app, {
+          checkModel: true,
+          modelTimeoutMs: MODEL_PROBE_TIMEOUT_MS,
+          modelProbe: await modelProbe(),
+        });
+      }, (status) => {
         const healthStates = ['healthy', 'unknown', 'degraded', 'blocked', 'failed'];
         if (!status || !healthStates.includes(status.overall)
           || !Array.isArray(status.areas) || !Array.isArray(status.attention) || !Array.isArray(status.errors)
@@ -2202,6 +2246,12 @@ export function createUiServer({
     const unavailable = [];
     if (session.unavailable) unavailable.push(singleLine(session.unavailable, 160));
     if (situation && typeof situation.unavailable === 'string') unavailable.push(singleLine(situation.unavailable, 160));
+    // M1: a configured model endpoint that no longer answers is a required-source
+    // outage, named plainly so the Core reads degraded with the true reason.
+    const modelProbeResult = await modelProbe();
+    if (modelProbeResult && modelProbeResult.available !== true) {
+      unavailable.push(singleLine(`model backend unavailable: ${modelProbeResult.detail ?? 'availability probe failed'}`, 160));
+    }
 
     const body = {
       app: APP_NAME,

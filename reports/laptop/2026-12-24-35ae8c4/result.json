@@ -1,0 +1,98 @@
+{
+  "spec": "docs/APEX_MASTER_BUILD_SPEC.md Section 10",
+  "date": "2026-12-24",
+  "gitSha": "35ae8c4",
+  "environment": {
+    "node": "v22.22.3",
+    "platform": "linux",
+    "arch": "x64",
+    "os": "Linux 6.1.158+",
+    "cpus": 2,
+    "totalMemGB": 3.8,
+    "gitSha": "35ae8c4",
+    "date": "2026-12-24"
+  },
+  "isolated": {
+    "APEX_DATA_ISOLATED": "1",
+    "APEX_EXPERIENCE_CAPTURE": "off",
+    "note": "temporary data dir under the OS temp root; no real data touched"
+  },
+  "counts": {
+    "PASS": 3,
+    "FAIL": 0,
+    "NOT_RUN": 11
+  },
+  "rows": [
+    {
+      "item": "desktop unit tests",
+      "status": "PASS",
+      "detail": "52 pass, 0 fail"
+    },
+    {
+      "item": "window + page smoke",
+      "status": "NOT RUN",
+      "detail": "Electron binary not installed in this sandbox (npm ci in apex_desktop on the laptop); server-half proven, window-half NOT RUN"
+    },
+    {
+      "item": "single-instance smoke",
+      "status": "NOT RUN",
+      "detail": "Electron binary not installed in this sandbox; NOT RUN here, proven on the laptop"
+    },
+    {
+      "item": "UI server serves page + health offline",
+      "status": "PASS",
+      "detail": "GET / -> 200, GET /api/health -> 200"
+    },
+    {
+      "item": "tray menu",
+      "status": "NOT RUN",
+      "detail": "needs interactive tray click; shell launch proven by smoke"
+    },
+    {
+      "item": "global hotkey",
+      "status": "NOT RUN",
+      "detail": "needs interactive hotkey press; policy unit tests cover the contract"
+    },
+    {
+      "item": "autostart toggle",
+      "status": "NOT RUN",
+      "detail": "autostartSupported(linux)=false; live toggle needs a human session"
+    },
+    {
+      "item": "overlay show/hide",
+      "status": "NOT RUN",
+      "detail": "needs interactive toggle; policy unit tests cover the contract"
+    },
+    {
+      "item": "close-to-tray",
+      "status": "NOT RUN",
+      "detail": "needs interactive window close; single-instance smoke covers process lifetime"
+    },
+    {
+      "item": "clean quit",
+      "status": "NOT RUN",
+      "detail": "needs interactive quit; smoke watchdogs prove the process tree is killable and clean"
+    },
+    {
+      "item": "Notepad UIA proof (win32)",
+      "status": "NOT RUN",
+      "detail": "Windows-only proof; not applicable on linux (run on the Windows laptop)"
+    },
+    {
+      "item": "lockdown blocks mutation",
+      "status": "PASS",
+      "detail": "latch active=true, read /api/state under lockdown -> 200 (reads stay available; writes refuse at the ECP)"
+    },
+    {
+      "item": "ollama local benchmark",
+      "status": "NOT RUN",
+      "detail": "no local Ollama answering on 127.0.0.1:11434 (optional)"
+    },
+    {
+      "item": "m1 model eval 20-question",
+      "status": "NOT RUN",
+      "detail": "no Ollama answering at http://127.0.0.1:11434 (GET /api/tags failed); on the laptop: start Ollama, ollama pull qwen2.5:3b, then re-run"
+    }
+  ],
+  "reportDir": "reports/laptop/2026-12-24-35ae8c4"
+}
