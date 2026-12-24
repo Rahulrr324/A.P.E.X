@@ -53,9 +53,10 @@ import { startT46Ui, T46_SCHEMA, T46_GATES, T46_VIEWPORTS } from './t46-fixtures
 // on a deliberately broken fixture (a clipped panel, 20 buttons, a tiny Core) before this walk trusts
 // them to pass on the real deck.
 import {
-  evaluatePanelReachability, evaluateDocumentFit, evaluateInteractiveCount,
-  evaluateCoreSize, evaluateHorizontalOverflow,
-  evaluateCoreContainment, evaluateCoreCardFree, CORE_OVERLAP_POINTS,
+  evaluatePanelReachability, evaluateDocumentFit, evaluateSceneDocumentFit,
+  evaluateInteractiveCount, evaluateSceneInteractive,
+  evaluateCoreSize, evaluateHorizontalOverflow, evaluateHeader,
+  evaluateCoreContainment, evaluateCoreCardFree, evaluateBootIsolation, CORE_OVERLAP_POINTS,
 } from '../../src/ui/layout-gates.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -627,7 +628,9 @@ async function measureDocument(page) {
       deck: deckBox ? { height: Math.round(deckBox.height), bottom: Math.round(deckBox.bottom) } : null,
       deckScreens: deckBox ? Number((deckBox.height / window.innerHeight).toFixed(3)) : null,
       // The anti-gaming clause reads this: a deck only fits by clipping if the page clips it.
+      bodyOverflow: getComputedStyle(document.body).overflow,
       bodyOverflowY: getComputedStyle(document.body).overflowY,
+      htmlOverflow: getComputedStyle(doc).overflow,
       htmlOverflowY: getComputedStyle(doc).overflowY,
     };
   });
@@ -1032,11 +1035,20 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         largestOther: row.inventory?.largestOther ?? null,
         centre: row.core?.centre ?? null,
       }),
-      documentVerdict: evaluateDocumentFit({
-        scrollHeight: row.document?.scrollHeight ?? null,
-        innerHeight: row.document?.innerHeight ?? null,
+      documentVerdict: evaluateSceneDocumentFit({
+        documentElement: {
+          scrollHeight: row.document?.scrollHeight ?? null,
+          scrollWidth: row.document?.scrollWidth ?? null,
+          clientWidth: row.document?.clientWidth ?? null,
+          overflow: row.document?.htmlOverflow ?? 'visible',
+          overflowY: row.document?.htmlOverflowY ?? 'visible',
+        },
+        body: {
+          overflow: row.document?.bodyOverflow ?? 'visible',
+          overflowY: row.document?.bodyOverflowY ?? 'visible',
+        },
+        viewport: { width: row.viewport.width, height: row.viewport.height },
         clippedInside: (row.interiors?.rows ?? []).reduce((sum, panel) => sum + Math.max(0, panel.clippedContent || 0), 0),
-        bodyOverflowY: row.document?.bodyOverflowY ?? 'visible',
       }),
       panelVerdicts: (row.interiors?.rows ?? []).map((panel) => evaluatePanelReachability(panel)),
       mobileStacked: row.mobile ? row.mobile.stacked : null,
@@ -1059,9 +1071,10 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       const where = `${viewport.width}x${viewport.height}`;
 
       if (!viewport.mobile) {
+        const headerVerdict = evaluateHeader({ header, maxHeight: T46_GATES.headerMaxHeightPx });
         gate(header.present === true, `header present @${where}`, 'a header element exists');
-        gate(header.height <= T46_GATES.headerMaxHeightPx,
-          `header height @${where}`, `${header.height}px must be <= ${T46_GATES.headerMaxHeightPx}px`);
+        gate(headerVerdict.ok === true && header.height <= T46_GATES.headerMaxHeightPx,
+          `header height @${where}`, `${header.height}px must be <= ${T46_GATES.headerMaxHeightPx}px (${JSON.stringify(headerVerdict.failures)})`);
         gate(header.rows === 1, `header is one row @${where}`, `${header.rows} row(s)`);
         gate(header.overflowing.length === 0, `nothing overflows the header @${where}`, JSON.stringify(header.overflowing));
         gate(header.strip['clock'] === true && header.strip['mode'] === true && header.strip['connectivity'] === true,
@@ -1088,6 +1101,10 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
 
         gate(commandBar.dockedToBottom === true, `the command bar is docked to the bottom @${where}`,
           `position ${commandBar.position}, bottom ${commandBar.box.bottom} of ${commandBar.viewport.height}`);
+      } else {
+        gate(header.present === true, `header present @${where}`, 'a header element exists');
+        gate(header.height <= (T46_GATES.headerMaxHeightMobilePx ?? 44),
+          `header height @${where}`, `${header.height}px must be <= ${T46_GATES.headerMaxHeightMobilePx ?? 44}px`);
       }
 
       gate(commandBar.present === true, `command bar present @${where}`, 'the bar exists');
@@ -1096,66 +1113,60 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       gate(commandBar.formVisible === true && commandBar.textVisible === true,
         `the command input is paintable @${where}`, 'form and textarea have a box');
 
-      // T-46 STEP A (2026-12-01): the STEP A verdicts.
-      //
-      // ALL FOUR ARE RECORDED, NOT ENFORCED, and that is a deliberate scope decision stated here rather
-      // than discovered later. Step A's deliverable is a gate that can tell the truth; Step B is where
-      // the layout is rebuilt to meet it. Enforcing Step B's targets against today's deck would turn CI
-      // red for a layout nobody has built yet, and Step A would then have failed at its own stated task.
-      //
-      // What Step A HAS established, for the first time, is the numbers. The first CI run with these
-      // gates measured them on the real deck:
-      //
-      //   desktop 1600x900   interactive 22/15 OVER   coreDia 544px (target 468, 116%)   areaRatio 0.811
-      //   laptop  1280x720   interactive 21/15 OVER   coreDia 425px (target 374, 114%)   areaRatio 0.751
-      //   phone   390x844    interactive 21/15 OVER   coreDia 351px (target 148, 237%)   areaRatio 0.552
-      //
-      // (These come from run 46826923980, head 69421da. An earlier comment in this file said 76/73/51;
-      // those numbers were never measured and the correction is noted here so the two cannot be
-      // confused by anyone reading the history.)
-      //
-      // Three of those are Step B's work list, and one of them is a genuine surprise: at 1600x900 the
-      // Core is 16% LARGER than min(52vh,38vw), and on the phone it is 137% larger. Step B's brief said
-      // "Core centred & LARGEST, diameter ~min(52vh,38vw)" - the rule as written would SHRINK today's
-      // Core. That is recorded rather than acted on, because a target that contradicts the measurement
-      // is the owner's decision, not mine.
-      //
-      // `ok` is still reported per viewport in the summary and in evidence.txt, so Step B can watch the
-      // status change without this file changing. The ledger row records exactly this status.
-      // The verdicts are computed once, when the baseline is built, and looked up here by viewport name.
-      // Reading them off `row` was a defect: `row` is the live measurement and does not carry them.
+      // T-46 STEP B: all shared layout-gate verdicts are enforced as real assertions, using the exact
+      // functions verified against deliberately broken fixtures in tests/t46-gate-integrity.test.js.
       const baselineRow = (run.baseline ?? []).find((entry) => entry.width === viewport.width
         && entry.height === viewport.height) ?? {};
       const failedPanels = (baselineRow.panelVerdicts ?? []).filter((verdict) => !verdict.ok);
-      // Recorded, not enforced. The rule now distinguishes a box that CLIPS (overflow hidden - a real
-      // defect, always) from content painted past its box inside a scrolling ancestor (the deck's
-      // rail-and-panel shape, reachable by design). On the first run the only failures reported were of
-      // the second kind, which is what exposed the rule's own error.
+      gate(failedPanels.length === 0,
+        `every panel is reachable without silent clipping @${where}`,
+        JSON.stringify(failedPanels.map((verdict) => ({ label: verdict.label, reason: verdict.reason }))));
       checkpoint(`panel-reachability-${where}`, {
         failed: failedPanels.map((verdict) => ({ label: verdict.label, reason: verdict.reason })),
         legacyUnreachable: interiors.unreachable.length,
       });
 
-      // The clipping half of F-01. `documentVerdict` fails on clipped content even when the clamped
-      // document reports no scroll - the reading the old gate could not produce.
       const docVerdict = baselineRow.documentVerdict ?? evaluateDocumentFit({
         scrollHeight: doc?.scrollHeight, innerHeight: doc?.innerHeight, clippedInside: 0,
+        bodyOverflowY: doc?.bodyOverflowY, htmlOverflowY: doc?.htmlOverflowY,
+        bodyOverflow: doc?.bodyOverflow, htmlOverflow: doc?.htmlOverflow,
       });
-      // Recorded, not enforced, for the reason stated above. The measurement is real: at 1600x900 the
-      // first run with this gate found 80 visible elements painted outside a box that cannot scroll to
-      // them, with bodyClamped true - i.e. exactly the condition F-01 could not see, now visible.
+      if (!viewport.mobile) {
+        gate(docVerdict.ok === true,
+          `unclamped document fits the viewport @${where}`,
+          JSON.stringify({
+            scrollHeight: docVerdict.scrollHeight,
+            innerHeight: docVerdict.innerHeight,
+            rootOverflowHidden: docVerdict.rootOverflowHidden,
+            clippedInside: docVerdict.clippedInside,
+            failures: docVerdict.failures,
+          }));
+      } else {
+        gate(docVerdict.rootOverflowHidden === false && docVerdict.clippedInside === 0,
+          `mobile document is unclamped with zero silent clipping @${where}`,
+          JSON.stringify({
+            rootOverflowHidden: docVerdict.rootOverflowHidden,
+            clippedInside: docVerdict.clippedInside,
+            failures: docVerdict.failures,
+          }));
+      }
       checkpoint(`document-fit-${where}`, {
         ok: docVerdict.ok, scrolls: docVerdict.scrolls, bodyClamped: docVerdict.bodyClamped,
         clippedInside: docVerdict.clippedInside, failures: docVerdict.failures,
       });
 
-      // STAGE 0 / F-04: containment, overlap and the card-box chain, recorded for Stage A's acceptance
-      // list. Same scope rule as the four above: measured now, enforced when the Core is rebuilt.
+      gate(Boolean(row.coreAnatomy?.present), `Core anatomy present @${where}`, 'Core reticle box and ancestors measured');
       if (row.coreAnatomy?.present) {
         const containment = evaluateCoreContainment({
           box: row.coreAnatomy.box, viewport: row.coreAnatomy.viewport, points: row.coreAnatomy.points,
         });
         const cardFree = evaluateCoreCardFree({ ancestors: row.coreAnatomy.ancestors });
+        gate(containment.ok === true,
+          `Core is fully contained and unoccluded @${where}`,
+          `hit ${containment.pointsHit}/${containment.pointsExpected}, failures ${JSON.stringify(containment.failures)}`);
+        gate(cardFree.ok === true,
+          `Core has no card box around it @${where}`,
+          JSON.stringify(cardFree.offenders));
         checkpoint(`core-anatomy-${where}`, {
           diameter: row.coreAnatomy.diameter,
           centre: row.coreAnatomy.centre,
@@ -1169,11 +1180,20 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         });
       }
 
-      // MEASURED for Step B: the numbers exist, are published, and are compared with the targets.
       const interactive = evaluateInteractiveCount(row.inventory?.interactive ?? []);
       const coreVerdict = baselineRow.coreVerdict ?? {};
-      gate(interactive.count > 0, `the interactive counter measured something @${where}`,
-        `${interactive.count} visible control(s), ceiling ${interactive.max}`);
+      gate(interactive.count > 0 && interactive.ok === true,
+        `first-screen interactive budget <= ${interactive.max} @${where}`,
+        `${interactive.count}/${interactive.max} visible reachable control(s)`);
+      gate(coreVerdict.ok === true,
+        `Core diameter and visual dominance @${where}`,
+        JSON.stringify({
+          diameter: coreVerdict.diameter,
+          expected: coreVerdict.expected,
+          diameterRatio: coreVerdict.diameterRatio,
+          areaRatio: coreVerdict.areaRatio,
+          failures: coreVerdict.failures,
+        }));
       checkpoint(`interactive-${where}`, {
         count: interactive.count, max: interactive.max,
         ok: interactive.ok, over: interactive.over,
@@ -1183,7 +1203,10 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       });
       gate(interiors.panels >= 4, `the deck still has its panels @${where}`, `${interiors.panels} panels`);
 
-      gate(doc.horizontalOverflow === false, `no horizontal overflow @${where}`,
+      const horizVerdict = evaluateHorizontalOverflow({
+        scrollWidth: doc.scrollWidth, clientWidth: doc.clientWidth,
+      });
+      gate(doc.horizontalOverflow === false && horizVerdict.ok === true, `no horizontal overflow @${where}`,
         `${doc.scrollWidth} > ${doc.clientWidth}`);
 
       if (contrast.minimum !== null) {
@@ -1262,13 +1285,63 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       };
     });
 
-    // (a) a fresh session on a seeded workstation: the sequence RUNS, from real sources, inside 4 s.
+    // (a) a fresh session on a seeded workstation: the sequence RUNS, from real sources, inside 4 s,
+    // and isolates the viewport so underlying Deck chrome never bleeds through mid-boot (Defect 2).
     const first = await bootRun('');
-    // T-46 evidence pass: the boot overlay as an IMAGE, captured MID-PLAY on the overlay's own page in
-    // its own context. It has to happen here - the overlay lives for the length of one sequence and is
-    // gone by the time any later step runs - and it has to happen before the wait below, or the sequence
-    // has finished and the picture is of an empty page.
+    let midBootIsolation = null;
     if (first.appeared) {
+      midBootIsolation = await first.bootPage.evaluate(() => {
+        const overlay = document.getElementById('hud-boot-sequence');
+        if (!overlay) return null;
+        const style = getComputedStyle(overlay);
+        const box = overlay.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const sampleCoords = [
+          [24, 24],
+          [Math.round(vw / 2), 24],
+          [vw - 24, 24],
+          [Math.round(vw / 2), Math.round(vh / 2)],
+          [24, vh - 24],
+          [vw - 24, vh - 24],
+        ];
+        const hitPoints = sampleCoords.map(([x, y]) => {
+          const hit = document.elementFromPoint(x, y);
+          return {
+            x,
+            y,
+            hitBoot: Boolean(hit && (hit === overlay || overlay.contains(hit))),
+            hitTag: hit ? hit.tagName.toLowerCase() : null,
+            hitId: hit?.id || null,
+          };
+        });
+        const topChrome = ['.topbar', 'nav.nav', 'section.deck', 'section.command-bar']
+          .map((sel) => document.querySelector(sel))
+          .filter(Boolean)
+          .reduce((maxZ, el) => {
+            const z = Number.parseInt(getComputedStyle(el).zIndex, 10);
+            return Number.isFinite(z) ? Math.max(maxZ, z) : maxZ;
+          }, 0);
+        return {
+          present: true,
+          hidden: overlay.hidden === true || style.display === 'none' || style.visibility === 'hidden',
+          box: {
+            left: Math.round(box.left),
+            top: Math.round(box.top),
+            right: Math.round(box.right),
+            bottom: Math.round(box.bottom),
+            width: Math.round(box.width),
+            height: Math.round(box.height),
+          },
+          viewport: { width: vw, height: vh },
+          backgroundColor: style.backgroundColor,
+          opacity: Number.parseFloat(style.opacity),
+          pointerEvents: style.pointerEvents,
+          zIndex: Number.parseInt(style.zIndex, 10),
+          hudMaxZIndex: topChrome,
+          hitPoints,
+        };
+      });
       const bootShot = path.join(artifactDir, 'view-boot-midplay.png');
       await first.bootPage.screenshot({ path: bootShot, fullPage: false }).catch(() => null);
       if (fs.existsSync(bootShot)) {
@@ -1282,8 +1355,27 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         });
       }
     }
-    run.boot = { firstSession: null, secondLoad: null, quick: null, forcedFailure: null, reducedMotion: null };
+    run.boot = {
+      firstSession: null,
+      isolation: midBootIsolation ? evaluateBootIsolation({ overlay: midBootIsolation }) : null,
+      secondLoad: null,
+      quick: null,
+      forcedFailure: null,
+      reducedMotion: null,
+    };
     if (first.appeared) {
+      const isolationVerdict = run.boot.isolation ?? evaluateBootIsolation({ overlay: midBootIsolation });
+      gate(isolationVerdict.ok === true,
+        'the boot overlay isolates the viewport with zero HUD chrome bleed-through',
+        JSON.stringify({
+          alpha: isolationVerdict.alpha,
+          coversViewport: isolationVerdict.coversViewport,
+          blocksPointer: isolationVerdict.blocksPointer,
+          aboveChrome: isolationVerdict.aboveChrome,
+          pointsHit: isolationVerdict.pointsHit,
+          pointsExpected: isolationVerdict.pointsExpected,
+          failures: isolationVerdict.failures,
+        }));
       await first.bootPage.waitForFunction(
         () => {
           const overlay = document.getElementById('hud-boot-sequence');

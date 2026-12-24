@@ -92,21 +92,10 @@ export const UI_PAGE = `<!doctype html>
        session, Quick boot, Run Boot Sequence, and the six system badges - are in #measures-panel, which
        the Measures button opens and Escape closes. Every one of them keeps its id. -->
   <div class="topbar-actions">
-    <!-- T-32 Step 1: the command dispatch is reachable from the top bar, so Tab reaches it before the
-         workspace tabs, and Ctrl+K or / opens it from anywhere. -->
-    <button id="command-trigger" type="button" class="hud-chip" aria-keyshortcuts="Control+K" aria-controls="chat-text">
-      Command <kbd>Ctrl K</kbd>
-    </button>
-    <!-- T-40 Step 3: the command and keyboard reference. It opens as a panel rather than a modal, so the
-         owner can read it while still typing in the bar, and Escape closes it without losing the line. -->
-    <button id="hud-help-toggle" type="button" class="hud-chip" aria-keyshortcuts="?" aria-controls="hud-command-help" aria-expanded="false">
-      Help <kbd>?</kbd>
-    </button>
     <!-- T-46 STEP 1: the popover. It is a panel, not a modal: it never traps focus, Escape closes it and
          returns focus to this button, and everything it carries is also reachable from the System view.
-         The overlay toggle moved INTO it in the second pass: the band keeps two buttons and two
-         selects, and the toggle is one click away behind a button that is itself one click away. A HUD's
-         status band is not a toolbox. -->
+         Command and Help live inside #measures-panel alongside the posture and display controls so the
+         first-open status band stays uncluttered while keeping every shortcut (Ctrl+K, ?) live. -->
     <button id="measures-trigger" type="button" class="hud-chip" aria-expanded="false"
             aria-controls="measures-panel" aria-keyshortcuts="Escape">
       Measures
@@ -122,6 +111,17 @@ export const UI_PAGE = `<!doctype html>
      changed is WHERE the reading is drawn, not what it says. -->
 <div id="measures-panel" class="measures-panel" role="group" aria-label="System measures and display settings" hidden>
   <p class="measures-title">Measures <span class="measures-hint">readings the header has no room for · Esc closes</span></p>
+  <div class="measures-group">
+    <p class="measures-key">Dispatch</p>
+    <div class="measures-row">
+      <button id="command-trigger" type="button" class="quiet small" aria-keyshortcuts="Control+K" aria-controls="chat-text">
+        Command <kbd>Ctrl K</kbd>
+      </button>
+      <button id="hud-help-toggle" type="button" class="quiet small" aria-keyshortcuts="?" aria-controls="hud-command-help" aria-expanded="false">
+        Help <kbd>?</kbd>
+      </button>
+    </div>
+  </div>
   <div class="measures-group">
     <p class="measures-key">System</p>
     <div class="measures-row">
@@ -366,10 +366,12 @@ export const UI_PAGE = `<!doctype html>
       <p id="briefing-delta-status" class="workspace-status" role="status" aria-live="polite">Loading what changed…</p>
       <ul id="briefing-delta" class="work"></ul>
       <div class="row">
-        <label for="briefing-ack-reason" class="visually-hidden">Reason for this checkpoint</label>
-        <input id="briefing-ack-reason" type="text" maxlength="240" placeholder="optional reason for this checkpoint">
         <button id="briefing-acknowledge" type="button" class="small">Acknowledge briefing</button>
         <span id="briefing-ack-status" class="meta" role="status" aria-live="polite"></span>
+      </div>
+      <div class="row" hidden>
+        <label for="briefing-ack-reason" class="visually-hidden">Reason for this checkpoint</label>
+        <input id="briefing-ack-reason" type="text" maxlength="240" placeholder="optional reason for this checkpoint">
       </div>
       <p class="meta">Acknowledging writes a checkpoint of what the stores hold now; it authorizes nothing and changes no other record.</p>
     </section>
@@ -1248,8 +1250,34 @@ body::before {
 .hud-help-table th:first-child, .hud-help-table td:first-child { width: 30%; }
 .item .title, .item .meta, .workspace-status, #perception-budget, #perception-summary .title,
 #perception-observations .title, #briefing-perception { overflow-wrap: anywhere; }
-.skip-link { position: absolute; left: -999px; top: 0; }
-.skip-link:focus { left: 1rem; top: 1rem; z-index: 100; background: var(--panel-strong); padding: .5rem; border-radius: 8px; }
+/* Visually hidden IN PLACE rather than parked off-screen so negative coordinates never affect scroll boxes. */
+.skip-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.skip-link:focus {
+  position: fixed;
+  left: 1rem;
+  top: 1rem;
+  z-index: 100;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: .5rem;
+  overflow: visible;
+  clip-path: none;
+  clip: auto;
+  background: var(--panel-strong);
+  border-radius: 8px;
+}
 .topbar {
   display: grid;
   grid-template-columns: auto 1fr auto;
@@ -1293,9 +1321,15 @@ h1 { margin: 0; font-family: var(--font-display); font-size: 1.35rem; letter-spa
   grid-template-columns: minmax(18rem, 1fr) minmax(22rem, 1.35fr) minmax(18rem, 1fr);
   gap: 1rem; padding: 1rem 1.25rem 6rem; align-items: start;
 }
-.rail, .panel, .stage {
+.rail, .panel {
   background: rgba(12, 28, 48, var(--panel-alpha, 0.55)); border: 1px solid var(--line); border-radius: var(--radius);
   backdrop-filter: blur(12px);
+}
+.stage {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
 }
 .panel { padding: 1rem; min-width: 0; }
 .rail { padding: .85rem; display: grid; gap: 1rem; align-content: start; }
@@ -1407,9 +1441,9 @@ h3 { margin: .8rem 0 .4rem; font-size: .85rem; color: var(--gold); }
   overflow-wrap: anywhere;
 }
 .deck pre { white-space: pre-wrap; }
-/* The Core's caption keeps its own tighter cap (the Core's fit), above the blanket 544px cap: a
-   blanket must never LOOSEN what an element's own rule bounded. */
-#core-caption { max-width: min(32rem, 544px, calc(var(--core-fit, 24rem) * 1px)); }
+/* The Core's caption keeps its own tighter cap (the Core's fit and min(52vh, 38vw)), above the blanket
+   544px cap: a blanket must never LOOSEN what an element's own rule bounded. */
+#core-caption { max-width: min(32rem, 52vh, 38vw, 544px, calc(var(--core-fit, 24rem) * 1px)); }
 
 /* The dispatch receipt - the post-dispatch rows the review names (reply, stages, receipt, tier row) -
    is rendered inside the command bar's form, not the deck, so it gets the same 544px cap and wrap. */
@@ -1438,7 +1472,7 @@ h3 { margin: .8rem 0 .4rem; font-size: .85rem; color: var(--gold); }
    paragraph under a 425px reticle on a laptop, so the widest thing in the deck was the sentence
    describing the Core - the hosted walk named it. This is the rule that wins; the T-46 block's
    duplicate was an earlier edit that landed beside it. */
-.core-caption { color: var(--muted); font-size: .82rem; text-align: center; margin: 0; max-width: min(32rem, calc(var(--core-fit, 24rem) * 1px)); }
+.core-caption { color: var(--muted); font-size: .82rem; text-align: center; margin: 0; max-width: min(32rem, 52vh, 38vw, calc(var(--core-fit, 24rem) * 1px)); }
 body[data-core-state="idle"] .core-halo { animation: breathe 3.2s ease-in-out infinite; }
 body[data-core-state="thinking"] .core-ring.outer { animation-duration: 4s; stroke: var(--gold); }
 body[data-core-state="awaiting_approval"] .core-ring.outer { stroke: var(--gold); stroke-dasharray: 2 8; }
@@ -1540,15 +1574,17 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
   .diff-table th:nth-child(1), .diff-table td:nth-child(1),
   .diff-table th:nth-child(2), .diff-table td:nth-child(2) { width: 2.4rem; }
   .telemetry-table th:nth-child(2), .telemetry-table td:nth-child(2) { width: 3.4rem; }
-  /* T-46 STEP 1: the phone. A layout of its own rather than the desktop one narrowed: the Core is the
-     first thing in the deck, the cards stack under it full width, the command bar is docked to the
+  /* T-46 STEP 1 / STEP B: the phone. A layout of its own rather than the desktop one narrowed: the Core
+     is the first thing in the deck, the cards stack under it full width, the command bar is docked to the
      bottom edge, and the navigation becomes a bottom bar of its own. */
-  body[data-layout="mobile"] .topbar { height: 56px; min-height: 56px; max-height: 56px; padding: 0 .6rem; grid-template-columns: auto 1fr auto; gap: .4rem; }
-  body[data-layout="mobile"] .topbar h1 { font-size: .9rem; letter-spacing: .16em; }
-  body[data-layout="mobile"] .topbar-meta { gap: .25rem; }
-  body[data-layout="mobile"] .strip-item { padding: .05rem .28rem; }
+  body[data-layout="mobile"] .topbar { height: 44px; min-height: 44px; max-height: 44px; padding: 0 .45rem; grid-template-columns: auto minmax(0, 1fr) auto; gap: .3rem; }
+  body[data-layout="mobile"] .topbar h1 { font-size: .82rem; letter-spacing: .14em; }
+  body[data-layout="mobile"] .brand-mark { width: 1.5rem; height: 1.5rem; font-size: .78rem; }
+  body[data-layout="mobile"] .topbar-meta { gap: .2rem; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  body[data-layout="mobile"] .topbar-meta::-webkit-scrollbar { display: none; }
+  body[data-layout="mobile"] .strip-item { padding: .04rem .24rem; }
   body[data-layout="mobile"] .strip-key { display: none; }
-  body[data-layout="mobile"] .topbar .badge, body[data-layout="mobile"] .topbar .meta { font-size: .62rem; }
+  body[data-layout="mobile"] .topbar .badge, body[data-layout="mobile"] .topbar .meta { font-size: .58rem; padding: .06rem .28rem; }
   body[data-layout="mobile"] #mode { display: none; }
   body[data-layout="mobile"] .topbar-actions .quiet.small { display: none; }
   body[data-layout="mobile"] .shell, body[data-layout="mobile"] .workspace { flex-direction: column; }
@@ -1558,8 +1594,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
        the Core's bottom twice. A flex column has one axis and no placement to disagree with. */
     display: flex;
     flex-direction: column;
-    gap: .5rem;
-    padding: .5rem .55rem .6rem;
+    gap: .4rem;
+    padding: .35rem .5rem .45rem;
     overflow-y: auto;
   }
   body[data-layout="mobile"] .stage {
@@ -1574,28 +1610,31 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
     display: flex;
     flex-direction: column;
     flex: 0 0 auto;
-    gap: .5rem;
+    gap: .4rem;
     overflow: visible;
-    padding: .4rem;
+    padding: .25rem;
   }
   body[data-layout="mobile"] .stage > * { flex: 0 0 auto; width: 100%; }
-  body[data-layout="mobile"] .core { width: min(62vw, 15rem); }
+  body[data-layout="mobile"] .core,
+  body[data-layout="mobile"] #core-reticle { width: min(62vw, 15.5rem); }
   body[data-layout="mobile"] .core-wrap { order: -2; }
   body[data-layout="mobile"] .rail {
     order: 1;
     flex: 0 0 auto;
+    align-self: stretch;
+    max-height: none;
     grid-auto-rows: auto;
     grid-template-columns: minmax(0, 1fr);
     width: 100%;
     overflow: visible;
   }
-  body[data-layout="mobile"] .rail .panel { overflow: visible; }
+  body[data-layout="mobile"] .rail .panel { overflow-y: auto; max-height: 92px; }
   /* T-46 STEP 1: on a phone the two side panels keep a bounded height and scroll inside themselves.
      Unbounded they measured 811px and 141px, which put the Core's own captions between the Core and the
      mission list - and an owner had to scroll past a paragraph to reach their alerts. The Core's state
      and caption are NOT in these panels: they stay directly under the Core, which is the reading. */
   body[data-layout="mobile"] .stage > #exec-comms-panel,
-  body[data-layout="mobile"] .stage > #conversation-panel { max-height: 34vh; overflow-y: auto; }
+  body[data-layout="mobile"] .stage > #conversation-panel { max-height: 92px; overflow-y: auto; }
   /* The command bar is the last thing in the shell and stays on the bottom edge. */
   body[data-layout="mobile"] .command-bar { order: 4; padding: .35rem .55rem; }
   body[data-layout="mobile"] .command-bar #chat-text { min-height: 1.9rem; }
@@ -1646,11 +1685,21 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
    with no way to reach it is a measured failure: the panel rules never set overflow:hidden.
    ============================================================================================ */
 
-/* The document is exactly one viewport tall and is not a scroll container. This is the one place the
-   milestone uses overflow:hidden, and it is safe because the band below is a real scroll region: no
-   content is unreachable, it is one scroll inside a different element. */
-html, body { height: 100%; overflow: hidden; }
-body { display: flex; flex-direction: column; min-height: 0; }
+/* The document fits the viewport natively (100dvh with 100vh fallback) WITHOUT root overflow:hidden
+   clamping. The shell and workspace band manage internal scroll containers cleanly so nothing overflows
+   the document vertically or horizontally while evaluateDocumentFit / evaluateSceneDocumentFit can
+   still catch any genuine overflow. */
+html { height: 100%; }
+body {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: visible;
+}
 
 /* The shell holds the navigation, the command strip and the deck; the workspace views are its
    siblings. Both scroll the same way, so switching between Deck and System does not change the shape
@@ -1688,31 +1737,31 @@ body { display: flex; flex-direction: column; min-height: 0; }
   overflow-x: hidden;
 }
 
-/* ---------------------------------------------------------------- the header: one 64px band --- */
+/* ---------------------------------------------------------------- the header: one 48px band --- */
 .topbar {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: .75rem;
+  gap: .55rem;
   align-items: center;
   flex: 0 0 auto;
-  height: 64px;
-  min-height: 64px;
-  max-height: 64px;
-  padding: 0 1rem 0 1.1rem;
+  height: 48px;
+  min-height: 48px;
+  max-height: 48px;
+  padding: 0 .85rem 0 .95rem;
   overflow: hidden;
   border-bottom: 1px solid var(--line);
-  background: rgba(5, 8, 15, 0.86);
+  background: rgba(5, 8, 15, 0.88);
   backdrop-filter: blur(14px);
 }
-.topbar h1 { font-size: 1.05rem; letter-spacing: .22em; line-height: 1; }
+.topbar h1 { font-size: .95rem; letter-spacing: .2em; line-height: 1; }
 .topbar .sub { display: none; }
-.brand { gap: .6rem; }
-.brand-mark { width: 1.9rem; height: 1.9rem; font-size: .95rem; }
-.topbar-meta, .topbar-actions { flex-wrap: nowrap; gap: .4rem; min-width: 0; }
+.brand { gap: .5rem; }
+.brand-mark { width: 1.65rem; height: 1.65rem; font-size: .85rem; }
+.topbar-meta, .topbar-actions { flex-wrap: nowrap; gap: .35rem; min-width: 0; }
 .topbar-meta { justify-content: center; }
 .topbar-actions { justify-content: flex-end; }
-.topbar .meta, .topbar .badge { font-size: .7rem; padding: .1rem .45rem; white-space: nowrap; }
-.topbar select.small, .topbar .quiet.small, .topbar .hud-chip { font-size: .7rem; padding: .18rem .5rem; }
+.topbar .meta, .topbar .badge { font-size: .68rem; padding: .08rem .4rem; white-space: nowrap; }
+.topbar select.small, .topbar .quiet.small, .topbar .hud-chip { font-size: .68rem; padding: .15rem .48rem; }
 .topbar .hud-chip kbd { display: none; }
 
 /* The compact strip: five readings, each a key and a value, in one line. The values are written by
@@ -1737,7 +1786,7 @@ body { display: flex; flex-direction: column; min-height: 0; }
 /* ---------------------------------------------------------------- the measures popover --------- */
 .measures-panel {
   position: fixed;
-  top: 68px;
+  top: 52px;
   right: 1rem;
   z-index: 45;
   width: min(34rem, calc(100vw - 2rem));
@@ -1761,47 +1810,54 @@ body { display: flex; flex-direction: column; min-height: 0; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
-  gap: .65rem;
-  padding: .65rem .9rem .7rem;
+  gap: .6rem;
+  padding: .45rem .85rem .5rem;
   align-items: stretch;
   min-height: 0;
   flex: 1 1 auto;
-  /* The deck fills the band exactly. A deck taller than the band scrolls the band, which the spec
-     measures: the deck itself must not exceed one viewport. */
-  overflow: hidden;
+  /* The deck fills the band cleanly while allowing scrolling when needed rather than silent clipping. */
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 .stage {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto auto;
-  gap: .5rem;
+  gap: .35rem;
   min-height: 0;
   min-width: 0;
-  padding: .5rem;
-  overflow: hidden;
+  padding: .25rem;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
-/* The Core leads. It takes the stage's spare vertical space, and it is bounded by the SHORTER of the
-   two dimensions the stage offers, so on a laptop it cannot push the panels below the fold. */
+/* The Core leads. It takes the stage's spare vertical space, and it is bounded by min(52vh, 38vw) and
+   the SHORTER of the two dimensions the stage offers, so it hits the Step B diameter target cleanly and
+   never sits inside a card box. */
 .core-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: .35rem;
-  padding: .2rem;
+  gap: .2rem;
+  padding: .1rem;
   min-height: 0;
-  overflow: hidden;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 .core {
-  width: min(34rem, 100%, calc(var(--core-fit, 24rem) * 1px));
+  width: min(34rem, 52vh, 38vw, 100%, calc(var(--core-fit, 24rem) * 1px));
   height: auto;
   filter: drop-shadow(0 0 18px rgba(0, 229, 255, 0.25));
 }
-.core-state { font-size: 1.15rem; }
+.core-state { font-size: 1.05rem; line-height: 1.15; }
 /* T-46 STEP 1: the caption sits UNDER the Core and is bounded by it. At 34rem it was 526px of
    paragraph on a laptop whose reticle is 425px - so the widest thing in the deck was the sentence
    describing the Core, not the Core. Bounding it to the fit is also the better typography. */
 
-.stage > #exec-comms-panel, .stage > #conversation-panel { overflow-y: auto; max-height: 22vh; }
+.stage > #exec-comms-panel, .stage > #conversation-panel { overflow-y: auto; max-height: 13vh; }
 /* T-46 STEP 1: a line of prose is not a competitor for width. The exec-comms headline and its body run
    at a readable measure instead of the stage's full width - 713px of single-line sentence was, by
    measurement, the widest thing in the deck and it outgrew the Core at both desktop viewports.
@@ -1810,30 +1866,39 @@ body { display: flex; flex-direction: column; min-height: 0; }
    reticle is 425px, so the panel's message line was still the widest thing in the deck. Whatever the
    Core is, prose is not wider than it. The ch value stays as the readable maximum. */
 #exec-comms-panel, #exec-comms-panel p, #exec-comms-panel .exec-comms-line {
-  max-width: min(46ch, calc(var(--core-fit, 24rem) * 1px));
+  max-width: min(46ch, 52vh, 38vw, calc(var(--core-fit, 24rem) * 1px));
 }
-/* T-52 REVIEW item a: the conversation column follows the Core's fit, but the fit variable resolves
-   slightly over the Core's painted 544px, which made this panel's meta line the widest content in the
-   deck. The Core's width is the hard contract: never wider than 544px. */
-#conversation-panel, #conversation-panel p { max-width: min(66ch, 544px, calc(var(--core-fit, 24rem) * 1px)); }
+/* T-52 REVIEW item a: the conversation column follows the Core's fit, bounded by min(52vh, 38vw) so its
+   prose lines can never outgrow the Core's painted width at any viewport. */
+#conversation-panel, #conversation-panel p { max-width: min(66ch, 52vh, 38vw, 544px, calc(var(--core-fit, 24rem) * 1px)); }
 
-/* The rails are columns of panels beside the Core. Each panel scrolls inside itself, so a rail never
-   grows the band and never hides its last row. */
+/* The rails are columns of panels beside the Core. Each panel scrolls inside itself, and each rail
+   sizes to its bounded content (align-self: start, max-height: min(46vh, 360px)) so an <aside class="rail">
+   never stretches across the entire deck height to eclipse the Core's painted area. */
 .rail {
   display: grid;
-  grid-auto-rows: minmax(0, 1fr);
-  gap: .6rem;
+  grid-auto-rows: minmax(0, auto);
+  gap: .5rem;
   min-height: 0;
   min-width: 0;
+  max-height: min(46vh, 360px);
   padding: 0;
-  align-content: stretch;
-  /* T-46 STEP 1: the RAIL scrolls. A column of two panels - two active missions and a task graph - is
-     720px of content in a 720px column, and overflow:hidden here clipped 24 elements the owner could
-     not reach. The rail is the scroll container and each panel keeps its own; both are measured. */
+  align-self: start;
+  align-content: start;
   overflow-y: auto;
   overflow-x: hidden;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
 }
-.rail .panel { overflow-y: auto; min-height: 0; }
+[data-depth-plane="z3"].rail {
+  background: transparent;
+  backdrop-filter: none;
+  border: 0;
+  box-shadow: none;
+}
+.rail .panel { overflow-y: auto; min-height: 0; max-height: 20vh; }
 .deck .panel { padding: .6rem .7rem; }
 .deck .panel h2 { font-size: .82rem; }
 .deck .panel li { font-size: .74rem; }
@@ -1927,7 +1992,7 @@ body[data-motion="reduced"] *, body[data-motion="reduced"] *::before { animation
   :root { --line: rgba(190, 215, 240, 0.5); --muted: #b9cde3; --glass: rgba(8, 18, 30, 0.9); }
 }
 body[data-contrast="high"] { --line: rgba(205, 226, 246, 0.6); --line-strong: rgba(0, 229, 255, 0.9); --muted: #c3d6ea; --glass: rgba(6, 14, 24, 0.94); }
-body[data-contrast="high"] .panel, body[data-contrast="high"] .rail, body[data-contrast="high"] .stage { border-width: 2px; }
+body[data-contrast="high"] .panel, body[data-contrast="high"] .rail { border-width: 2px; }
 body[data-contrast="high"]::before { display: none; }
 @media (prefers-reduced-motion: reduce) {
   body { animation: none; }
@@ -1988,7 +2053,6 @@ body[data-motion="reduced"] #hud-grid { opacity: 0.25; }
 /* The glass surface for the focal plane: the same tokens, at the Part 4 blur range, with the panel
    radius the spec asks for and tabular numerals wherever a counter is drawn. */
 [data-depth-plane="z3"] .panel,
-[data-depth-plane="z3"].stage,
 [data-depth-plane="z3"].rail,
 [data-depth-plane="z3"] .view,
 [data-depth-plane="z3"].view {
@@ -1996,6 +2060,12 @@ body[data-motion="reduced"] #hud-grid { opacity: 0.25; }
   backdrop-filter: blur(var(--surface-blur));
   border-radius: var(--radius);
   transition: border-color var(--motion-panel) ease, box-shadow var(--motion-panel) ease;
+}
+[data-depth-plane="z3"].stage {
+  background: transparent;
+  backdrop-filter: none;
+  border: 0;
+  box-shadow: none;
 }
 [data-depth-plane="z4"] {
   background: var(--glass-strong);
@@ -2017,7 +2087,7 @@ body[data-motion="reduced"] #hud-grid { opacity: 0.25; }
    caught it ("the reticle is square at desktop: Expected 144 Received 260"), which is exactly what
    that assertion is for. */
 #core-reticle {
-  width: min(34rem, 100%, calc(var(--core-fit, 24rem) * 1px));
+  width: min(34rem, 52vh, 38vw, 100%, calc(var(--core-fit, 24rem) * 1px));
   /* T-46 STEP 1: the reticle is a flex item of .core-wrap, and a column flex item's automatic minimum
      is content-based - so with height: auto the box took the WIDTH it had been given (357px) as its
      height and stopped being square. It is its own size now: flex-shrink 0, an explicit 1/1, and
@@ -2027,6 +2097,11 @@ body[data-motion="reduced"] #hud-grid { opacity: 0.25; }
   height: auto;
   min-height: 0;
   transition: filter var(--motion-posture) ease;
+}
+@media (max-width: 720px) {
+  body[data-layout="mobile"] #core-reticle {
+    width: min(62vw, 15.5rem);
+  }
 }
 #core-reticle .reticle-azimuth { transform-origin: 120px 120px; animation: spin var(--reticle-spin-azimuth) linear infinite; }
 #core-reticle .reticle-telemetry { transform-origin: 120px 120px; animation: spin var(--reticle-spin-telemetry) linear infinite reverse; }
@@ -2154,25 +2229,30 @@ body[data-motion="reduced"] .core, body[data-motion="reduced"] .core-halo { anim
 .boot-lines { font-family: var(--font-mono); color: var(--muted); max-width: 36rem; width: 100%; }
 .boot-lines div { padding: .2rem 0; }
 
-/* T-36 Step 2 (2026-11-21): the boot sequence panel. It is deliberately NOT a full-screen
-   blocker: the backdrop takes no pointer events and the panel sits in the lower-left corner, so
-   the emergency controls above it stay clickable while the machine wakes. The hidden attribute is
-   used rather than a class, so the element is out of the tab order entirely while it is away. */
+/* T-36 Step 2 / T-46 STEP B: the boot sequence overlay.
+   Isolated as an opaque full-viewport opening surface while active so the underlying Deck chrome never
+   bleeds through mid-boot (Defect 2). It remains role="region" (never aria-modal), never traps focus,
+   finishes inside the 4 s budget, runs once per session, and dismisses immediately on Escape or any key. */
 .hud-boot {
-  position: fixed; inset: 0; z-index: 60; pointer-events: none;
-  display: flex; align-items: flex-end; justify-content: flex-start;
-  padding: 1.25rem;
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: auto;
+  background: rgba(5, 8, 15, 0.97);
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
 }
 .hud-boot[hidden] { display: none; }
 .hud-boot-panel {
   pointer-events: auto;
-  background: rgba(9, 16, 28, 0.96);
-  border: 1px solid rgba(0, 229, 255, 0.35);
+  background: rgba(9, 16, 28, 0.98);
+  border: 1px solid rgba(0, 229, 255, 0.38);
   border-radius: 4px;
-  padding: 1rem 1.25rem;
-  max-width: 34rem;
+  padding: 1.2rem 1.4rem;
+  max-width: 36rem;
   width: 100%;
-  box-shadow: 0 0 24px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
 }
 .hud-boot-message { font-family: var(--font-mono); color: var(--cyan); letter-spacing: .04em; margin: 0 0 .6rem; }
 .hud-boot-steps { list-style: none; margin: 0 0 .75rem; padding: 0; font-family: var(--font-mono); font-size: .82rem; }
@@ -2316,7 +2396,7 @@ body[data-hud-flat="true"] .topbar {
   backdrop-filter: none;
   transition: none;
 }
-body[data-hud-flat="true"] .panel, body[data-hud-flat="true"] .rail, body[data-hud-flat="true"] .stage { background: var(--panel-solid, rgba(9, 16, 28, 0.96)); }
+body[data-hud-flat="true"] .panel, body[data-hud-flat="true"] .rail { background: var(--panel-solid, rgba(9, 16, 28, 0.96)); }
 /* T-35 Step 2: the handoff form. Two columns with minmax(0, ...) on the control side so a long
    device id shrinks instead of widening the page. */
 .handoff-form {
@@ -3650,6 +3730,7 @@ function renderApprovalCentre(result) {
   if (owner.text) {
     setWorkspaceStatus(els.approvalState, owner.text, owner.state);
     renderList(els.approvalItems, [], approvalItemNode, 'Unavailable: pending approvals could not be read.');
+    renderList(els.approvals, [], approvalItemNode, 'Unavailable: pending approvals could not be read.');
     return;
   }
   const sources = value?.sources || {};
@@ -3675,6 +3756,7 @@ function renderApprovalCentre(result) {
     ? 'No pending requests were found in the readable stores; other owners are unavailable.'
     : (value.truncated ? 'Requests exist, but this bounded page did not return an item.' : 'No pending approval requests are recorded.');
   renderList(els.approvalItems, value.items, approvalItemNode, emptyMessage);
+  renderList(els.approvals, value.items, approvalItemNode, emptyMessage);
 }
 
 function renderSentinel(result) {
@@ -8183,6 +8265,7 @@ async function refresh() {
     state.comms = null;
     renderExecComms();
   }
+  measureCoreFit();
   return snapshot !== null;
 }
 
@@ -9442,7 +9525,10 @@ function measureCoreFit() {
   // different widths.
   const reserved = (document.getElementById('core-state')?.getBoundingClientRect().height ?? 0)
     + (document.getElementById('core-caption')?.getBoundingClientRect().height ?? 0)
-    + 18;
+    + (document.getElementById('stepdown-state')?.getBoundingClientRect().height ?? 0)
+    + (document.getElementById('exec-comms-panel')?.getBoundingClientRect().height ?? 0)
+    + (document.getElementById('conversation-panel')?.getBoundingClientRect().height ?? 0)
+    + 24;
   // The stage's padding is part of the box and not part of the room: subtract it before fitting.
   let horizontalPadding = 0;
   let verticalPadding = 0;
@@ -9456,9 +9542,12 @@ function measureCoreFit() {
       verticalPadding = 0;
     }
   }
+  const vw = Number(window.innerWidth) || box.width;
+  const vh = Number(window.innerHeight) || box.height;
+  const targetBound = vw <= 720 ? Math.min(vw * 0.62, 248) : Math.min(vh * 0.52, vw * 0.38);
   const width = Math.max(96, box.width - horizontalPadding);
   const room = Math.max(96, box.height - verticalPadding - reserved);
-  const fit = Math.max(96, Math.min(width, room));
+  const fit = Math.max(96, Math.min(width, room, targetBound));
   document.body.style.setProperty('--core-fit', String(Math.round(fit)));
 }
 

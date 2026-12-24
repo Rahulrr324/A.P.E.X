@@ -10,7 +10,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "electron .",
+    "start": "node bin/launch.mjs",
     "test": "node --test tests/"
   },
   "devDependencies": {

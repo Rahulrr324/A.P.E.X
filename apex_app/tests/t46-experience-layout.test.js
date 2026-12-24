@@ -75,14 +75,11 @@ function baseRoutes() {
 }
 
 describe('T-46 STEP 1: the shell', () => {
-  test('the document is one viewport tall and the workspace band is the only scroll region', () => {
-    assert.match(UI_CSS, /html, body \{ height: 100%; overflow: hidden; \}/,
-      'the document is not a scroll container');
-    // T-52 REVIEW item d: the scroll region is the workspace BAND - exactly what the shell's own
-    // design note says ("the workspace band between them is the one scroll container"). The shell
-    // itself never scrolls, so the command strip is its last flex child and is docked by construction
-    // at every content height; when the shell scrolled instead, the bar left its dock under load.
-    // Both halves are still asserted, so a later change cannot keep one and drop the other.
+  test('the document fits the viewport without root overflow:hidden clamping and the workspace band is the scroll region', () => {
+    assert.match(UI_CSS, /body \{[\s\S]{0,160}height: 100dvh;[\s\S]{0,160}overflow-y: visible;/,
+      'the document fits 100dvh without clamping overflow-y: hidden');
+    assert.doesNotMatch(UI_CSS, /html,\s*body\s*\{[^}]*overflow:\s*hidden/,
+      'root overflow: hidden clamping is forbidden so evaluateDocumentFit can see genuine overflow');
     assert.match(UI_CSS, /\.shell \{[^}]*overflow: hidden/,
       'the shell itself never scrolls');
     assert.match(UI_CSS, /\.shell > \.deck \{[^}]*overflow-y: auto/,
@@ -93,12 +90,12 @@ describe('T-46 STEP 1: the shell', () => {
     assert.ok(bandRule.indexOf('overflow-y: auto') > -1, 'the scroll region exists');
   });
 
-  test('the header is one 64px band and everything in it is a reading', () => {
-    assert.match(UI_CSS, /\.topbar \{[^}]*height: 64px/);
-    assert.match(UI_CSS, /\.topbar \{[^}]*max-height: 64px/);
+  test('the header is one <= 48px band and everything in it is a reading', () => {
+    assert.match(UI_CSS, /\.topbar \{[^}]*height: 48px/);
+    assert.match(UI_CSS, /\.topbar \{[^}]*max-height: 48px/);
     assert.match(UI_CSS, /\.topbar-meta, \.topbar-actions \{ flex-wrap: nowrap/,
       'the header does not wrap');
-    // The five readings the brief names are on the band.
+    // The live readings the brief names are on the band.
     for (const id of ['clock', 'mode', 'connectivity', 'core-state-compact', 'latch-compact',
       'approvals-compact', 'watchpoints-compact']) {
       assert.ok(HEADER.includes(`id="${id}"`), `#${id} is on the band`);
@@ -150,7 +147,8 @@ describe('T-46 STEP 1: the phone layout', () => {
     assert.ok((UI_CSS.match(/body\[data-layout="mobile"\]/g) ?? []).length >= 15,
       'the phone has rules of its own rather than one override');
     // The three things the brief names, each a rule rather than an intention.
-    assert.match(UI_CSS, /body\[data-layout="mobile"\] \.core \{ width: min\(62vw, 15rem\); \}/);
+    assert.match(UI_CSS, /body\[data-layout="mobile"\] \.core,\s*body\[data-layout="mobile"\] #core-reticle \{ width: min\(62vw, 15\.5rem\); \}/);
+    assert.match(UI_CSS, /body\[data-layout="mobile"\] \.topbar \{ height: 44px; min-height: 44px; max-height: 44px;/);
     // The stage is ONE column on a phone. Without this the Core shared its grid row with the two
     // side panels, started 267px right of the left edge, and the "Core is first" gate failed with the
     // rails beginning above the Core's bottom.
@@ -167,7 +165,7 @@ describe('T-46 STEP 1: the phone layout', () => {
     assert.match(UI_CSS, /body\[data-layout="mobile"\] \.rail \{[^}]*flex: 0 0 auto/);
     // The side panels are bounded on a phone: unbounded they measured 811px and 141px, so an owner
     // scrolled past a paragraph to reach their alerts.
-    assert.match(UI_CSS, /body\[data-layout="mobile"\] \.stage > #exec-comms-panel,[\s\S]{0,120}max-height: 34vh; overflow-y: auto;/);
+    assert.match(UI_CSS, /body\[data-layout="mobile"\] \.stage > #exec-comms-panel,[\s\S]{0,120}max-height: 92px; overflow-y: auto;/);
     assert.match(UI_CSS, /body\[data-layout="mobile"\] \.stage > \* \{ flex: 0 0 auto; width: 100%; \}/);
     assert.match(UI_CSS, /body\[data-layout="mobile"\] \.rail \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
     // 6, not 5: the deck is 1 and the bar 4, and equal orders fall back to document order - the bar is
@@ -293,41 +291,28 @@ describe('T-46 STEP 1: the measures popover', () => {
 });
 
 describe('T-46 STEP 1: the Core leads', () => {
-  test('the Core is sized from the space it has, not from a constant', () => {
-    // The reticle's own rule is the one that wins (an id beats a class), so the fit is pinned there -
-    // and it is a WIDTH bound only. An earlier version also capped max-height, which squashed the square
-    // reticle into a 260x144 rectangle; the T-32 walk caught it, and this assertion is what would catch
-    // it again before the hosted run does.
-    assert.match(UI_CSS, /#core-reticle \{[^}]*width: min\(34rem, 100%, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/,
-      'the reticle takes the smaller of its column and its measured fit');
+  test('the Core is sized from the space it has and min(52vh, 38vw), not from a constant, and has no card box', () => {
+    assert.match(UI_CSS, /#core-reticle \{[^}]*width: min\(34rem, 52vh, 38vw, 100%, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/,
+      'the reticle takes the smaller of min(52vh, 38vw), its column, and its measured fit');
     assert.equal(/max-height/.test(UI_CSS.slice(UI_CSS.indexOf('#core-reticle {'), UI_CSS.indexOf('}', UI_CSS.indexOf('#core-reticle {')))), false,
       'the fit never caps the height, so the reticle stays square');
+    assert.match(UI_CSS, /\[data-depth-plane="z3"\]\.stage \{[\s\S]{0,120}background: transparent;[\s\S]{0,120}border: 0;/,
+      'the stage never wraps the Core in a card box');
     assert.match(UI_CLIENT, /function measureCoreFit\(\)/);
     assert.match(UI_CLIENT, /setProperty\('--core-fit'/);
   });
 
   test('prose runs at a readable measure, so it cannot outgrow the Core', () => {
-    // Measured by the hosted run: #exec-comms-headline was 713px of single-line sentence - wider than
-    // the 544px Core at 1600x900 - and the "Core is the widest element" gate named it. A bounded
-    // measure is both the layout fix and the better line length.
-    // The bound is the Core's own fit: a character count alone measured 526px on a laptop whose reticle
-    // is 425px, so the panel's message line was still wider than the Core.
-    assert.match(UI_CSS, /#exec-comms-panel, #exec-comms-panel p, #exec-comms-panel \.exec-comms-line \{[^}]*max-width: min\(46ch, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
-    // T-52 REVIEW item a: the 544px term is the Core's PAINTED width. --core-fit is the stage room
-    // (595 at 1600x900), so min(66ch, --core-fit) alone still let the panel's meta line render 550px
-    // under a 544px Core - the hosted run's "p 550 vs 544" finding. The bound is now the tighter of
-    // the readable measure, the Core's painted width, and the measured fit.
-    assert.match(UI_CSS, /#conversation-panel, #conversation-panel p \{[^}]*max-width: min\(66ch, 544px, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
-    // And the caption is bounded by the Core it captions: at a flat 34rem it was 526px of paragraph
-    // under a 425px reticle on a laptop, so the widest thing in the deck was the sentence about the Core.
-    assert.match(UI_CSS, /\.core-caption \{[^}]*max-width: min\(32rem, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
+    assert.match(UI_CSS, /#exec-comms-panel, #exec-comms-panel p, #exec-comms-panel \.exec-comms-line \{[^}]*max-width: min\(46ch, 52vh, 38vw, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
+    assert.match(UI_CSS, /#conversation-panel, #conversation-panel p \{[^}]*max-width: min\(66ch, 52vh, 38vw, 544px, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
+    assert.match(UI_CSS, /\.core-caption \{[^}]*max-width: min\(32rem, 52vh, 38vw, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
     assert.equal((UI_CSS.match(/\.core-caption \{/g) ?? []).length, 1,
       'one caption rule: a duplicate would let the older max-width win');
   });
 
   test('the stage gives the Core the spare height and the panels their own scroll', () => {
     assert.match(UI_CSS, /\.stage \{[^}]*grid-template-rows: minmax\(0, 1fr\) auto auto/);
-    assert.match(UI_CSS, /\.rail \.panel \{ overflow-y: auto; min-height: 0; \}/,
+    assert.match(UI_CSS, /\.rail \.panel \{ overflow-y: auto; min-height: 0; max-height: 20vh; \}/,
       'a panel scrolls inside itself rather than growing the band');
     assert.equal(/\.deck \.panel \{[^}]*overflow: hidden/.test(UI_CSS), false,
       'no panel clips its content');
@@ -517,22 +502,15 @@ describe('T-46 STEP 2: the boot sequence is per session, skippable, and bounded'
     assert.match(UI_CLIENT, /if \(!passive\) return null;/);
   });
 
-  test('the overlay never masks Degraded or an SSE failure', () => {
-    // The overlay is a fixed panel over the deck's bottom-left, not an opaque full-viewport modal, and
-    // the connectivity badge and the Core stay in the document and keep updating behind it.
-    assert.match(UI_CSS, /\.hud-boot \{[^}]*pointer-events: none/);
+  test('the boot overlay isolates the viewport while active and restores the Core when finished', () => {
+    // T-46 STEP B (Defect 2): while the boot sequence is active, .hud-boot is an opaque full-viewport
+    // opening surface above all HUD chrome (z-index: 90, alpha >= 0.95, pointer-events: auto) so underlying
+    // Deck chrome never bleeds through mid-boot. It remains role="region" (non-modal), never traps focus,
+    // dismisses on Escape / any key / #hud-boot-dismiss, and restores the authoritative Core state in finally.
+    assert.match(UI_CSS, /\.hud-boot \{[\s\S]{0,160}position: fixed;[\s\S]{0,160}z-index: 90;[\s\S]{0,160}pointer-events: auto;[\s\S]{0,160}background: rgba\(5, 8, 15, 0\.97\);/);
     assert.match(UI_CSS, /\.hud-boot-panel \{[^}]*pointer-events: auto/);
-    assert.doesNotMatch(UI_CSS, /\.hud-boot \{[^}]*background: [^;]*;/,
-      'the overlay itself is transparent: it never covers the deck');
-    // The overlay is transparent and only its panel takes pointers, so a Degraded that arrives while it
-    // is up is written to the same badges underneath it. The one state the sequence does set is Dormant,
-    // and it restores it in the same pass: the Core returns to the authoritative reading.
     assert.match(UI_CLIENT, /document\.body\.dataset\.coreState = 'dormant';/);
-    // The own-property finally block restores it; the comment text before the call is longer than a
-    // fixed window, so the window is generous rather than the assertion removed.
     assert.match(UI_CLIENT, /finally \{[\s\S]{0,400}dismissBootSequence\(\)/);
-    // The overlay carries no background of its own anywhere, including in the mobile block.
-    assert.doesNotMatch(UI_CSS, /\n\.hud-boot \{[^}]*background/);
   });
 
   test('the fixture URL helper handles a query, not only a path', () => {
@@ -548,6 +526,7 @@ describe('T-46 STEP 2: the boot sequence is per session, skippable, and bounded'
   test('STEP 2 is gated in the browser walk, not only asserted here', () => {
     const spec = fs.readFileSync(new URL('./e2e/t46-experience.spec.mjs', import.meta.url), 'utf8');
     for (const label of [
+      'the boot overlay isolates the viewport with zero HUD chrome bleed-through',
       'the boot sequence marks the session when it starts',
       'the boot sequence reports all six subsystems',
       'a read-only reveal reports the steps it did not run as not run',

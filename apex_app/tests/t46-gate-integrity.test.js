@@ -24,6 +24,8 @@ import {
   evaluatePanelReachability,
   evaluatePanels,
   evaluateDocumentFit,
+  evaluateSceneDocumentFit,
+  evaluateBootIsolation,
   evaluateHorizontalOverflow,
   evaluateHeader,
   evaluateContrast,
@@ -233,6 +235,17 @@ test('a Core at the target diameter that dominates by area PASSES at all three v
     });
     assert.equal(verdict.ok, true, `should pass at ${viewport.width}x${viewport.height}: ${verdict.failures.join('; ')}`);
   }
+});
+
+test('a Core that exceeds min(52vh,38vw) + 12% on desktop FAILS the upper bound', () => {
+  // At 1600x900 expected is 468px; +12% is 524px. A 544px Core exceeds it and must fail.
+  const verdict = evaluateCoreSize({
+    box: { x: 800, y: 450, width: 544, height: 544 },
+    viewport: DESKTOP,
+    largestOther: { width: 300, height: 150, label: 'a panel' },
+  });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.failures.some((line) => /exceeds/.test(line)));
 });
 
 test('the brief\'s own arithmetic is what the gate uses', () => {
@@ -491,3 +504,85 @@ test('an empty ancestor chain passes but reports zero checked, so "nothing check
   assert.equal(verdict.ok, true);
   assert.equal(verdict.checked, 0);
 });
+
+// ---------------------------------------------------------------------------------------------------
+// Windows desktop findings (2026-12-23): root clamp anti-gaming & boot bleed-through broken fixtures.
+// ---------------------------------------------------------------------------------------------------
+
+test('FIXTURE: root overflow:hidden clamp FAILS evaluateSceneDocumentFit even when scrollHeight == innerHeight', () => {
+  const clampedBody = evaluateSceneDocumentFit({
+    scrollHeight: 864,
+    innerHeight: 864,
+    bodyOverflowY: 'hidden',
+    htmlOverflowY: 'visible',
+    clippedInside: 0,
+  });
+  assert.equal(clampedBody.ok, false, 'body overflow-y:hidden must fail the unclamped desktop fit gate');
+  assert.equal(clampedBody.bodyClamped, true);
+  assert.ok(clampedBody.failures.some((line) => /body has overflow-y:hidden/.test(line)));
+
+  const clampedHtml = evaluateSceneDocumentFit({
+    scrollHeight: 864,
+    innerHeight: 864,
+    bodyOverflowY: 'visible',
+    htmlOverflowY: 'clip',
+    clippedInside: 0,
+  });
+  assert.equal(clampedHtml.ok, false, 'html overflow-y:clip must fail the unclamped desktop fit gate');
+  assert.ok(clampedHtml.failures.some((line) => /html has overflow-y:clip/.test(line)));
+
+  const genuineFit = evaluateSceneDocumentFit({
+    scrollHeight: 864,
+    innerHeight: 864,
+    bodyOverflowY: 'visible',
+    htmlOverflowY: 'visible',
+    clippedInside: 0,
+  });
+  assert.equal(genuineFit.ok, true, 'unclamped document that fits 1536x864 passes');
+  assert.equal(genuineFit.bodyClamped, false);
+});
+
+test('FIXTURE: transparent or pointer-events:none active boot overlay FAILS evaluateBootIsolation (Defect 2)', () => {
+  // Exact failure mode captured on Windows: active boot overlay in the bottom-left with transparent
+  // backdrop and pointer-events:none so the reticle bled through at the viewport centre.
+  const bleedingBoot = evaluateBootIsolation({
+    active: true,
+    hidden: false,
+    box: { x: 0, y: 0, width: 1536, height: 864 },
+    viewport: { width: 1536, height: 864 },
+    backgroundColor: 'rgba(0, 0, 0, 0)',
+    hitOverlayAtCenter: false,
+  });
+  assert.equal(bleedingBoot.ok, false, 'bleeding boot overlay must fail');
+  assert.equal(bleedingBoot.opaque, false);
+  assert.equal(bleedingBoot.hitOverlayAtCenter, false);
+  assert.ok(bleedingBoot.failures.some((line) => /not opaque enough/.test(line)));
+  assert.ok(bleedingBoot.failures.some((line) => /bled through at viewport centre/.test(line)));
+
+  // Corner-only box also fails even if opaque.
+  const cornerOnlyBoot = evaluateBootIsolation({
+    active: true,
+    hidden: false,
+    box: { x: 20, y: 600, width: 540, height: 240 },
+    viewport: { width: 1536, height: 864 },
+    backgroundColor: 'rgba(5, 8, 15, 0.98)',
+    hitOverlayAtCenter: false,
+  });
+  assert.equal(cornerOnlyBoot.ok, false);
+  assert.equal(cornerOnlyBoot.coversViewport, false);
+
+  // Full-viewport opaque void backdrop passes while active, and hidden overlay passes when inactive.
+  const isolatedBoot = evaluateBootIsolation({
+    active: true,
+    hidden: false,
+    box: { x: 0, y: 0, width: 1536, height: 864 },
+    viewport: { width: 1536, height: 864 },
+    backgroundColor: 'rgba(5, 8, 15, 0.98)',
+    hitOverlayAtCenter: true,
+  });
+  assert.equal(isolatedBoot.ok, true, isolatedBoot.failures.join('; '));
+
+  const dismissedBoot = evaluateBootIsolation({ active: false, hidden: true });
+  assert.equal(dismissedBoot.ok, true);
+});
+

@@ -27,11 +27,14 @@ import { ModelGateway, NoBackend } from '../../src/model/gateway.js';
 export const T46_TOKEN = 'T46-experience-pass-token-0123456789abcdef';
 export const T46_SCHEMA = 'apex.t46.experience/1';
 
-// The three viewports the acceptance gates name. A desktop is 1600x900, a laptop is 1280x720, and the
-// phone is 390x844 - the same three the T-45 walk measured, so a regression between the milestones is
-// the same measurement rather than a different one.
+// The four viewports the acceptance gates name:
+//   * desktop 1600x900 (reference workstation),
+//   * desktop-scaled 1536x864 (1920x1080 at 125% Windows DPI scaling, matching apex_desktop's default window),
+//   * laptop 1280x720 (HD laptop floor),
+//   * phone 390x844 (mobile responsive layout).
 export const T46_VIEWPORTS = Object.freeze([
   Object.freeze({ name: 'desktop', width: 1600, height: 900, mobile: false }),
+  Object.freeze({ name: 'desktop-scaled', width: 1536, height: 864, mobile: false }),
   Object.freeze({ name: 'laptop', width: 1280, height: 720, mobile: false }),
   Object.freeze({ name: 'phone', width: 390, height: 844, mobile: true }),
 ]);
@@ -40,7 +43,8 @@ export const T46_VIEWPORTS = Object.freeze([
 // baseline report, the spec and the CI annotation can all quote one definition: a gate that is stated in
 // three places drifts in two of them.
 export const T46_GATES = Object.freeze({
-  headerMaxHeightPx: 64,
+  headerMaxHeightPx: 48,
+  headerMaxHeightMobilePx: 44,
   coreCentreToleranceRatio: 0.05,
   deckMaxHeightScreens: 1,
   mobileBreakpointPx: 720,

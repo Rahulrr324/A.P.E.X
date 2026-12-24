@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { resolveUiUrl } from './src/ui-url.js';
-import { resolveWindowSize } from './src/window-config.js';
+import { MIN_WINDOW_SIZE, resolveWindowSize } from './src/window-config.js';
 import {
   TRAY_ICON_DATA_URL,
   TRAY_TOOLTIP,
@@ -96,10 +96,12 @@ let overlayCheckbox = null;
 
 if (uiUrl !== null) {
   app.whenReady().then(() => {
-    const size = resolveWindowSize(); // no override: the default is the measured 1600x900
+    const size = resolveWindowSize(); // no override: the default is the measured 1536x864
     const win = new BrowserWindow({
       width: size.width,
       height: size.height,
+      minWidth: MIN_WINDOW_SIZE.minWidth,
+      minHeight: MIN_WINDOW_SIZE.minHeight,
       webPreferences: {
         // Exactly the required policy — contextIsolation, nodeIntegration, sandbox — plus
         // the preload path. No other webPreferences overrides.

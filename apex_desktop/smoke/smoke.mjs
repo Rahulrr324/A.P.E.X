@@ -8,8 +8,8 @@
 //   1. temp APEX data dir (isolated, capture off, kernel-picked UI port)
 //   2. start the existing loopback server:  node bin/apex-serve.js  (cwd apex_app)
 //   3. read its `Open: http://127.0.0.1:<port>/…` line and require 127.0.0.1 (not localhost)
-//   4. launch Electron: apex_desktop/node_modules/.bin/electron . (cwd apex_desktop)
-//      with APEX_UI_URL = the printed URL
+//   4. launch Electron directly via the native binary (`node_modules/electron/dist/electron[.exe]`,
+//      never `.cmd`/`.bat` or `shell: true`) with APEX_UI_URL = the printed URL
 //   5. fetch the page once from this machine: the server exchanges the URL token for an
 //      `apex_ui` cookie (303) and serves the page on that cookie (200) — two round-trips
 //      by the server's own design, one confirmation step here
@@ -24,21 +24,16 @@
 // server command and the env contract come from apex_app, the launch from package.json.
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { electronSpawnSpec, resolveElectronBinary } from '../src/electron-binary.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url)); // apex_desktop/smoke
 const APEX_DESKTOP_DIR = resolve(HERE, '..'); // apex_desktop
 const APEX_APP_DIR = resolve(HERE, '..', '..', 'apex_app'); // apex_app
 const SERVER_SCRIPT = join(APEX_APP_DIR, 'bin', 'apex-serve.js');
-const ELECTRON_BIN = join(
-  APEX_DESKTOP_DIR,
-  'node_modules',
-  '.bin',
-  process.platform === 'win32' ? 'electron.cmd' : 'electron',
-);
 
 const WINDOW_OPEN_MS = 5_000;
 const SERVER_READY_TIMEOUT_MS = 20_000;
@@ -163,17 +158,17 @@ async function main() {
   step('server bound to 127.0.0.1 (not localhost): confirmed');
 
   // ---- 4. launch Electron with APEX_UI_URL ----
-  if (!existsSync(ELECTRON_BIN)) {
-    fatal(`electron launcher not found at ${ELECTRON_BIN} — run: cd apex_desktop && npm install`);
+  const electronResolution = resolveElectronBinary({ desktopDir: APEX_DESKTOP_DIR });
+  if (!electronResolution.exists) {
+    fatal(`electron binary not found at ${electronResolution.executable} — run: cd apex_desktop && npm install`);
   }
-  step(`electron: ${ELECTRON_BIN} . (cwd=${APEX_DESKTOP_DIR}, APEX_UI_URL=${url})`);
-  electron = spawn(ELECTRON_BIN, ['.'], {
+  const spec = electronSpawnSpec(electronResolution, ['.'], {
     cwd: APEX_DESKTOP_DIR,
     env: { ...process.env, APEX_UI_URL: url },
     stdio: ['ignore', 'pipe', 'pipe'],
-    // electron.cmd on Windows needs a shell; POSIX spawns the binary directly.
-    ...(process.platform === 'win32' ? { shell: true } : {}),
   });
+  step(`electron: ${spec.command} . (cwd=${APEX_DESKTOP_DIR}, shell=false, APEX_UI_URL=${url})`);
+  electron = spawn(spec.command, spec.args, spec.options);
   const electronExit = childExitPromise(electron);
   let electronOut = '';
   electron.stdout.on('data', (c) => { electronOut += c; });
