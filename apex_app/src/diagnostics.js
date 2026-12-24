@@ -136,7 +136,7 @@ async function inspectExperienceEvidence(app, limit = 20) {
   }
 }
 
-export async function collectDiagnostics(app, { checkModel = false, modelTimeoutMs = 2000 } = {}) {
+export async function collectDiagnostics(app, { checkModel = false, modelTimeoutMs = 2000, modelProbe = null } = {}) {
   const confirmed = [];
   const suspicions = [];
   const unchecked = [];
@@ -1001,7 +1001,10 @@ export async function collectDiagnostics(app, { checkModel = false, modelTimeout
     modelState = State.NOT_CHECKED;
   } else {
     try {
-      const result = await app.gateway.checkAvailability({ timeoutMs: modelTimeoutMs });
+      // M1: callers that already hold a fresh availability probe (the UI server's bounded
+      // cache) pass it in so one snapshot costs one model-server round trip, not two.
+      // The probe is a checkAvailability result; passing one changes nothing else here.
+      const result = modelProbe ?? await app.gateway.checkAvailability({ timeoutMs: modelTimeoutMs });
       modelReachable = result.reachable ?? null;
       if (result.available && result.modelListed === false) {
         modelState = State.UNCONFIRMED;

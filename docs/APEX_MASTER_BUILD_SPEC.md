@@ -1,6 +1,7 @@
 APEX — Master Build Specification v3.0
 
-Date: 2026-12-24 Repo: Rahulrr324/A.P.E.X Baseline inspected: main = 16de971; open PR #9 = branch arena/9b9cb1cd-a-p-e-x, head 6359c72, CI 9/9 green, not merged. Precedence: This file wins for every build, test, and scope decision. The old PDFs are the vision archive; move them to docs/archive/ with a "superseded" banner. They must not be used to reopen a decision here. This file replaces all earlier build orders, guides, and prompts.
+Date: 2026-12-24 Repo: Rahulrr324/A.P.E.X **Baseline inspected:** `main` = `35ae8c4` (PR #9 merged 2026-12-24; head was `67dc148`). M0 is done on `main`. Next milestone is M1.
+Working branch: `arena/9b9cb1cd-a-p-e-x` (one branch for all milestones; a new PR per milestone; see Section 3.2). Precedence: This file wins for every build, test, and scope decision. The old PDFs are the vision archive; move them to docs/archive/ with a "superseded" banner. They must not be used to reopen a decision here. This file replaces all earlier build orders, guides, and prompts.
 
 Status words (only these four):
 
@@ -76,12 +77,17 @@ Voice, wake word, STT/TTS, EDITH click-through overlay, camera or gesture input,
 | Laptop verifier | VS Code agent on the laptop (Section 16) | Runs the verify commands, saves the report and screenshots, reports PASS/FAIL/NOT RUN | Edit code, commit, push, merge, print secrets, touch real data |
 | Reviewer | This chat | Checks diff, evidence, invariants, and wording | Fix code |
 
-### 3.2 Branch and PR rule (owner, 2026-12-24)
+### 3.2 Branch and PR rule (owner, 2026-12-24; updated after PR #9 merged)
 
-PR #9 (arena/9b9cb1cd-a-p-e-x) is the single open PR. All new commits go there.
-Never merge, close, or delete PR #9 until the owner says OK at the final checkpoint.
-Fetch before work and before push. Never force-push, reset, clean, stash, or commit from the GitHub web/file API. Preserve stark/, reports, ledgers, and failed results.
-If main moves, merge or rebase main into the PR branch normally (no force-push).
+- `main` is the source of truth (also `AGENTS.md`). The owner's laptop stays on `main`. After each
+  merge, the owner only runs `git pull`.
+- One working branch for the whole build: `arena/9b9cb1cd-a-p-e-x`. Never make a new branch per
+  request or per milestone.
+- Each milestone: fetch `origin`; merge `origin/main` into the branch if `main` moved; do the work;
+  push; open a new PR from the branch to `main`; CI green; owner OK; merge; keep the branch for the
+  next milestone.
+- Never force-push, reset, clean, stash, or commit from the GitHub web/file API. Preserve `stark/`,
+  reports, ledgers, and failed results.
 
 ### 3.3 The owner evidence command
 
@@ -311,7 +317,7 @@ Presence unit tests (state mapping for all reachable states, empty snapshot inve
 
 Only these are in scope, in this order. No milestone starts before the previous exit is met.
 
-M0 — Reconcile (about 1 day, on PR #9 branch)
+M0 — Reconcile (done: merged in PR #9, merge commit `35ae8c4`)
 
 Fetch; confirm PR #9 open; add this file as docs/APEX_MASTER_BUILD_SPEC.md; move root PDFs to docs/archive/ with a "superseded — vision only" banner; add docs/STATUS.md with Section 5.8.
 Add or confirm a CI syntax guard: node --check on every .js/.mjs, plus parse of the served UI client. Keep the existing test:syntax.
@@ -445,7 +451,8 @@ Read AGENTS.md and docs/APEX_MASTER_BUILD_SPEC.md first.
 Rules: do NOT edit code, do NOT commit, push, or merge, do NOT print keys or tokens, do NOT run
 destructive commands. You may only run the verification commands and write files under
 reports/laptop/<date>-<sha>/.
-Task: fetch and check out the PR #9 branch (arena/9b9cb1cd-a-p-e-x). Then run:
+Task: update main and run the check. Run:
+  git fetch origin && git checkout main && git pull
   cd apex_desktop && npm run verify:laptop
 Report the printed summary table, the path of result.json, and every FAIL or NOT RUN item with its
 exact error text. If a command is missing, say so and stop — do not write code.

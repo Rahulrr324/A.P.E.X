@@ -160,9 +160,12 @@ Electron shell against a real local APEX server through the smoke harnesses, sna
 the offline UI server, checks the ECP lockdown latch, and tries an optional local
 Ollama probe. Every row is reported PASS / FAIL / NOT RUN — interactive surfaces that
 need a human session (tray click, global hotkey, overlay toggle, close-to-tray, clean
-quit) and the Windows-only Notepad proof are marked NOT RUN with the reason, never
-silently skipped. Results and screenshots land in
-`reports/laptop/<date>-<sha>/result.json`. Exit code is 1 only when a row FAILs.
+quit) are marked NOT RUN with the reason, never silently skipped. On Windows the
+Notepad UI Automation proof is attempted for real (PASS only on a verified
+readback); the M1 20-question model eval row runs the local-model harness
+whenever Ollama answers and is NOT RUN with the reason otherwise. Results and
+screenshots land in `reports/laptop/<date>-<sha>/result.json`. Exit code is 1 only
+when a row FAILs.
 
 ## Historical record tooling
 

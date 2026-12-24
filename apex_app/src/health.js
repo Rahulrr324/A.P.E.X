@@ -62,13 +62,13 @@ function failureDetail(err) {
   return safeText(err?.message ?? String(err));
 }
 
-export async function collectHealth(app, { checkModel = false, modelTimeoutMs = 2000 } = {}) {
+export async function collectHealth(app, { checkModel = false, modelTimeoutMs = 2000, modelProbe = null } = {}) {
   const areas = [];
   const attentionItems = [];
   const errors = [];
 
   // ---- application and its stores ------------------------------------------
-  const diag = await collectDiagnostics(app, { checkModel, modelTimeoutMs });
+  const diag = await collectDiagnostics(app, { checkModel, modelTimeoutMs, modelProbe });
   const storeEntries = Object.entries(diag.subsystems).filter(([key]) => key !== 'model');
   const healthyStores = storeEntries.filter(([, entry]) => mapDiagnosticState(entry.state) === Health.HEALTHY).length;
   const badStores = storeEntries.filter(([, entry]) => [State.CORRUPT, State.UNAVAILABLE].includes(entry.state));

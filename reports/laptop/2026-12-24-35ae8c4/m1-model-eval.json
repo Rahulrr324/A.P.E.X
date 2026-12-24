@@ -1,0 +1,12 @@
+{
+  "schema": "apex.m1-model-eval/1",
+  "spec": "docs/APEX_MASTER_BUILD_SPEC.md Section 8 M1 item 2",
+  "date": "2026-12-24T15:50:06.406Z",
+  "endpoint": "http://127.0.0.1:11434",
+  "output": "reports/laptop/2026-12-24-35ae8c4/m1-model-eval.json",
+  "status": "NOT_RUN",
+  "model": null,
+  "reason": "no Ollama answering at http://127.0.0.1:11434 (GET /api/tags failed); on the laptop: start Ollama, ollama pull qwen2.5:3b, then re-run",
+  "results": [],
+  "measured": null
+}
