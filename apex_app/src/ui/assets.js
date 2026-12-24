@@ -92,9 +92,12 @@ export const UI_PAGE = `<!doctype html>
        session, Quick boot, Run Boot Sequence, and the six system badges - are in #measures-panel, which
        the Measures button opens and Escape closes. Every one of them keeps its id. -->
   <div class="topbar-actions">
+    <button id="hud-help-toggle" type="button" class="quiet small" aria-keyshortcuts="?" aria-controls="hud-command-help" aria-expanded="false">
+      Help <kbd>?</kbd>
+    </button>
     <!-- T-46 STEP 1: the popover. It is a panel, not a modal: it never traps focus, Escape closes it and
          returns focus to this button, and everything it carries is also reachable from the System view.
-         Command and Help live inside #measures-panel alongside the posture and display controls so the
+         Command lives inside #measures-panel alongside the posture and display controls so the
          first-open status band stays uncluttered while keeping every shortcut (Ctrl+K, ?) live. -->
     <button id="measures-trigger" type="button" class="hud-chip" aria-expanded="false"
             aria-controls="measures-panel" aria-keyshortcuts="Escape">
@@ -116,9 +119,6 @@ export const UI_PAGE = `<!doctype html>
     <div class="measures-row">
       <button id="command-trigger" type="button" class="quiet small" aria-keyshortcuts="Control+K" aria-controls="chat-text">
         Command <kbd>Ctrl K</kbd>
-      </button>
-      <button id="hud-help-toggle" type="button" class="quiet small" aria-keyshortcuts="?" aria-controls="hud-command-help" aria-expanded="false">
-        Help <kbd>?</kbd>
       </button>
     </div>
   </div>
@@ -2480,6 +2480,58 @@ body[data-hud-posture="overlay"] .work { gap: .4rem; }
   .tactical-overlay-strip { font-size: .72rem; gap: .15rem .6rem; }
   .badge-row { gap: .3rem; }
 }
+
+/* T-46 STEP B: keep the first screen to a bounded set of controls without removing a workspace.
+   The fifteen buttons stay in the same DOM order and Tab order. The strip scrolls horizontally when
+   they do not fit; only the painted portion is part of the first-screen interactive inventory. */
+nav.nav {
+  width: min(100%, 48rem);
+  max-width: 48rem;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+nav.nav .nav-item { flex: 0 0 auto; }
+
+/* On a wide desktop the two stage panels sit beside the Core, not below it. Their height therefore
+   does not consume the Core's vertical room, while equal side tracks keep the Core centred. The deck
+   gives the stage enough width for the Core's min(52vh, 38vw) target and two readable panel columns. */
+@media (min-width: 1101px) {
+  .deck { grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr) minmax(0, 1fr); }
+  .stage {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2.3fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .stage > .core-wrap { grid-column: 2; grid-row: 1; }
+  .stage > #exec-comms-panel,
+  .stage > #conversation-panel {
+    max-width: 100%;
+    max-height: min(46vh, 360px);
+    overflow: auto;
+  }
+  .stage > #exec-comms-panel { grid-column: 1; grid-row: 1; }
+  .stage > #conversation-panel { grid-column: 3; grid-row: 1; }
+}
+
+/* The later 1100px rule sets .rail .panel to overflow:visible. Restore the phone's per-panel
+   scrollers after that rule. A rail itself sizes to its panels and is not a second clipping layer. */
+body[data-layout="mobile"] nav.nav {
+  width: 100%;
+  max-width: none;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+body[data-layout="mobile"] .deck .rail { overflow: visible; }
+body[data-layout="mobile"] .deck .rail .panel,
+body[data-layout="mobile"] .deck .stage > .panel { overflow: auto; }
+/* The inherited desktop prose caps include 38vw. On a phone that made the two stage panels about
+   145px wide inside a 390px viewport. They are stage rows, not prose columns, so let them use the
+   full content width and let the Core caption use the same width as the reticle. */
+body[data-layout="mobile"] .stage > #exec-comms-panel,
+body[data-layout="mobile"] .stage > #conversation-panel { width: 100%; max-width: 100%; }
+body[data-layout="mobile"] #core-caption { max-width: min(100%, 62vw); }
 `;
 
 
@@ -9504,6 +9556,12 @@ function applyLayout() {
   }
   document.body.dataset.layout = mobile ? 'mobile' : 'desktop';
   measureCoreFit();
+  // The stylesheet can arrive after the client's first synchronous layout read. Re-measure once the
+  // browser has painted so the computed-grid fallback and the wide-viewport signal cannot freeze a
+  // startup Core at the fallback size.
+  if (typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => measureCoreFit());
+  }
 }
 
 // The Core is sized by the space it actually has, not by a constant. The stage offers a column of a
@@ -9523,11 +9581,28 @@ function measureCoreFit() {
   if (box.width === 0 || box.height === 0) return;
   // The state line and the caption are measured rather than assumed, because both wrap differently at
   // different widths.
+  // At the wide breakpoint the stage panels share the Core's row (see the final responsive CSS),
+  // so their heights are not reserved from the Core's vertical room. On the stacked layouts they
+  // remain part of the same column and must still be included.
+  const wideViewport = typeof window.matchMedia === 'function'
+    && window.matchMedia('(min-width: 1101px)').matches === true;
+  let panelsBesideCore = wideViewport;
+  if (stage && typeof window.getComputedStyle === 'function') {
+    try {
+      const layout = window.getComputedStyle(stage);
+      const computedBesideCore = layout.display === 'grid'
+        && String(layout.gridTemplateColumns ?? '').split(/\s+/).filter(Boolean).length === 3
+        && String(layout.gridTemplateRows ?? '').split(/\s+/).filter(Boolean).length === 1;
+      panelsBesideCore = panelsBesideCore || computedBesideCore;
+    } catch {
+      // The wide-viewport signal above still covers browsers with incomplete computed-style shims.
+    }
+  }
   const reserved = (document.getElementById('core-state')?.getBoundingClientRect().height ?? 0)
     + (document.getElementById('core-caption')?.getBoundingClientRect().height ?? 0)
     + (document.getElementById('stepdown-state')?.getBoundingClientRect().height ?? 0)
-    + (document.getElementById('exec-comms-panel')?.getBoundingClientRect().height ?? 0)
-    + (document.getElementById('conversation-panel')?.getBoundingClientRect().height ?? 0)
+    + (panelsBesideCore ? 0 : (document.getElementById('exec-comms-panel')?.getBoundingClientRect().height ?? 0))
+    + (panelsBesideCore ? 0 : (document.getElementById('conversation-panel')?.getBoundingClientRect().height ?? 0))
     + 24;
   // The stage's padding is part of the box and not part of the room: subtract it before fitting.
   let horizontalPadding = 0;

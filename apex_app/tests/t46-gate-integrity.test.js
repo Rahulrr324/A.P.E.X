@@ -578,11 +578,67 @@ test('FIXTURE: transparent or pointer-events:none active boot overlay FAILS eval
     box: { x: 0, y: 0, width: 1536, height: 864 },
     viewport: { width: 1536, height: 864 },
     backgroundColor: 'rgba(5, 8, 15, 0.98)',
+    opacity: 1,
+    pointerEvents: 'auto',
+    zIndex: 90,
+    hudMaxZIndex: 20,
     hitOverlayAtCenter: true,
   });
   assert.equal(isolatedBoot.ok, true, isolatedBoot.failures.join('; '));
 
   const dismissedBoot = evaluateBootIsolation({ active: false, hidden: true });
   assert.equal(dismissedBoot.ok, true);
+});
+
+test('FIXTURE: boot isolation checks pointer input, chrome plane and every hit point', () => {
+  const isolated = {
+    active: true,
+    hidden: false,
+    box: { x: 0, y: 0, width: 1280, height: 720 },
+    viewport: { width: 1280, height: 720 },
+    backgroundColor: 'rgba(5, 8, 15, 0.97)',
+    opacity: 1,
+    pointerEvents: 'auto',
+    zIndex: 90,
+    hudMaxZIndex: 20,
+    hitPoints: [{ hitBoot: true }, { hitBoot: true }],
+  };
+  assert.equal(evaluateBootIsolation(isolated).ok, true);
+
+  const unmeasured = evaluateBootIsolation({
+    ...isolated,
+    opacity: null,
+    pointerEvents: null,
+    zIndex: null,
+    hudMaxZIndex: null,
+  });
+  assert.equal(unmeasured.ok, false);
+  assert.ok(unmeasured.failures.some((line) => /opacity was not measured/.test(line)));
+  assert.ok(unmeasured.failures.some((line) => /pointer input was not measured/.test(line)));
+  assert.ok(unmeasured.failures.some((line) => /z-order were not measured/.test(line)));
+
+  const emptyHits = evaluateBootIsolation({ ...isolated, hitPoints: [] });
+  assert.equal(emptyHits.ok, false);
+  assert.equal(emptyHits.pointsExpected, 0);
+  assert.ok(emptyHits.failures.some((line) => /sample is empty/.test(line)));
+
+  const pointerless = evaluateBootIsolation({ ...isolated, pointerEvents: 'none' });
+  assert.equal(pointerless.ok, false);
+  assert.equal(pointerless.blocksPointer, false);
+  assert.ok(pointerless.failures.some((line) => /does not block pointer input/.test(line)));
+
+  const belowChrome = evaluateBootIsolation({ ...isolated, zIndex: 10, hudMaxZIndex: 20 });
+  assert.equal(belowChrome.ok, false);
+  assert.equal(belowChrome.aboveChrome, false);
+  assert.ok(belowChrome.failures.some((line) => /not above the HUD chrome/.test(line)));
+
+  const occluded = evaluateBootIsolation({
+    ...isolated,
+    hitPoints: [{ hitBoot: true }, { hitBoot: false, hitId: 'core-reticle' }],
+  });
+  assert.equal(occluded.ok, false);
+  assert.equal(occluded.pointsHit, 1);
+  assert.equal(occluded.pointsExpected, 2);
+  assert.ok(occluded.failures.some((line) => /hit point/.test(line)));
 });
 

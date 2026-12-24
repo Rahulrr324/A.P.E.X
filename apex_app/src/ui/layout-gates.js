@@ -591,10 +591,18 @@ export function evaluateBootIsolation({
   box = null,
   viewport = null,
   backgroundColor = 'transparent',
+  opacity = null,
+  pointerEvents = null,
+  zIndex = null,
+  hudMaxZIndex = null,
   hitOverlayAtCenter = false,
+  hitPoints = null,
 } = {}) {
   if (!active || hidden) {
-    return { ok: true, active: false, opaque: false, coversViewport: false, hitOverlayAtCenter: false, failures: [] };
+    return {
+      ok: true, active: false, opaque: false, coversViewport: false, hitOverlayAtCenter: false,
+      alpha: 0, blocksPointer: false, aboveChrome: false, pointsHit: 0, pointsExpected: 0, failures: [],
+    };
   }
   const vw = Number(viewport?.width ?? 0);
   const vh = Number(viewport?.height ?? 0);
@@ -612,12 +620,49 @@ export function evaluateBootIsolation({
     if (rgba) alpha = Number(rgba[1]);
     else if (/^rgb\(/.test(rawBg) || /^#[0-9a-f]{3,6}$/.test(rawBg)) alpha = 1;
   }
-  const opaque = alpha >= 0.94;
+  const opacityMeasured = opacity !== null && opacity !== undefined && Number.isFinite(Number(opacity));
+  const effectiveAlpha = opacityMeasured ? alpha * Number(opacity) : 0;
+  const opaque = effectiveAlpha >= 0.94;
+  const pointerMeasured = typeof pointerEvents === 'string' && pointerEvents.trim() !== '';
+  const blocksPointer = pointerMeasured && String(pointerEvents).toLowerCase() !== 'none';
+  const zOrderMeasured = zIndex !== null && zIndex !== undefined && Number.isFinite(Number(zIndex))
+    && hudMaxZIndex !== null && hudMaxZIndex !== undefined && Number.isFinite(Number(hudMaxZIndex));
+  const aboveChrome = zOrderMeasured && Number(zIndex) > Number(hudMaxZIndex);
+  const hasHitPoints = Array.isArray(hitPoints);
+  const points = hasHitPoints && hitPoints.length > 0 ? hitPoints : null;
+  const pointsExpected = hasHitPoints ? hitPoints.length : 1;
+  const pointsHit = hasHitPoints
+    ? (points ?? []).filter((point) => point?.hitBoot === true).length
+    : (hitOverlayAtCenter ? 1 : 0);
+  const centreHit = hasHitPoints
+    ? pointsHit === pointsExpected && pointsExpected > 0
+    : Boolean(hitOverlayAtCenter);
   const failures = [];
   if (!coversViewport) failures.push('active boot overlay does not cover the full viewport');
+  if (!opacityMeasured) failures.push('active boot overlay opacity was not measured');
   if (!opaque) failures.push(`active boot overlay backdrop (${backgroundColor || 'none'}) is not opaque enough to prevent bleed-through`);
-  if (!hitOverlayAtCenter) failures.push('underlying page element bled through at viewport centre while boot was active');
-  return { ok: failures.length === 0, active: true, opaque, coversViewport, hitOverlayAtCenter: Boolean(hitOverlayAtCenter), failures };
+  if (!pointerMeasured) failures.push('active boot overlay pointer input was not measured');
+  if (!blocksPointer) failures.push('active boot overlay does not block pointer input');
+  if (!zOrderMeasured) failures.push('active boot overlay and HUD z-order were not measured');
+  if (!aboveChrome) failures.push('active boot overlay is not above the HUD chrome');
+  if (!centreHit) failures.push('underlying page element bled through at viewport centre while boot was active');
+  if (hasHitPoints && pointsExpected === 0) failures.push('boot isolation hit-point sample is empty');
+  if (points && pointsHit !== pointsExpected) {
+    failures.push(`${pointsExpected - pointsHit} boot isolation hit point(s) reached the underlying page`);
+  }
+  return {
+    ok: failures.length === 0,
+    active: true,
+    opaque,
+    coversViewport,
+    hitOverlayAtCenter: centreHit,
+    alpha: Number(effectiveAlpha.toFixed(3)),
+    blocksPointer,
+    aboveChrome,
+    pointsHit,
+    pointsExpected,
+    failures,
+  };
 }
 
 /**

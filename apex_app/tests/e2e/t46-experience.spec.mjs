@@ -401,18 +401,21 @@ async function measureCore(page) {
     // layout could win and no owner would make.
     const CONTENT = ['p', 'pre', 'table', 'svg', 'img', 'canvas', 'li > span', 'li > strong',
       'li > em', 'dd', 'dt', 'span.value'];
+    const svg = document.getElementById('core-reticle');
     const samples = [];
     if (deck) {
       for (const node of deck.querySelectorAll(CONTENT.join(','))) {
+        // The Core is the subject of this comparison, never its own competitor. In particular, do
+        // not round a fractional Core width up and then compare it with the unrounded SVG box.
+        if (svg && (node === svg || svg.contains(node))) continue;
         const rect = node.getBoundingClientRect();
         if (rect.width === 0 || rect.height === 0) continue;
         const style = getComputedStyle(node);
         if (style.visibility === 'hidden' || style.display === 'none') continue;
-        samples.push({ tag: node.tagName.toLowerCase(), id: node.id || null, width: Math.round(rect.width), height: Math.round(rect.height) });
+        samples.push({ tag: node.tagName.toLowerCase(), id: node.id || null, width: Math.round(rect.width), rawWidth: rect.width, height: Math.round(rect.height) });
       }
     }
-    const widest = samples.slice().sort((a, b) => b.width - a.width)[0] ?? null;
-    const svg = document.getElementById('core-reticle');
+    const widest = samples.slice().sort((a, b) => b.rawWidth - a.rawWidth)[0] ?? null;
     const svgBox = svg ? svg.getBoundingClientRect() : null;
     // "Beside": each rail's vertical band overlaps the Core's, and it starts to the left or the right.
     const rails = [...document.querySelectorAll('.deck .rail')].map((node) => {
@@ -439,8 +442,8 @@ async function measureCore(page) {
       // `isWidest` is the brief's claim, and it is checked against the Core's own painted width rather
       // than against which element happens to top a list: the Core must be wider than every other
       // content box in the deck, and by a margin - "the largest thing on screen" is not a photo finish.
-      isWidest: widest ? (svgBox !== null && svgBox.width >= widest.width) : false,
-      largestBy: widest && svgBox ? Math.round(svgBox.width - widest.width) : null,
+      isWidest: widest ? (svgBox !== null && svgBox.width >= widest.rawWidth) : false,
+      largestBy: widest && svgBox ? Math.round(svgBox.width - widest.rawWidth) : null,
       stageWidth: stage ? Math.round(stage.getBoundingClientRect().width) : null,
       rails,
       railsBeside: rails.length > 0 && rails.every((rail) => rail.beside),
@@ -469,9 +472,33 @@ async function measureFirstScreenInventory(page) {
       if (box.width <= 1 || box.height <= 1) return null;
       const style = getComputedStyle(node);
       if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return null;
-      // Inside the viewport, allowing for a partly-visible element whose top is above the fold.
-      if (box.bottom < 0 || box.top > vh || box.right < 0 || box.left > vw) return null;
-      return box;
+      // A scroll container's content box is not its painted box. Intersect with every clipping
+      // ancestor and with the viewport, so off-screen rows inside a panel cannot compete with the
+      // Core by the area of content the owner cannot currently see.
+      let left = Math.max(box.left, 0);
+      let top = Math.max(box.top, 0);
+      let right = Math.min(box.right, vw);
+      let bottom = Math.min(box.bottom, vh);
+      let ancestor = node.parentElement;
+      while (ancestor && ancestor !== document.body) {
+        const ancestorStyle = getComputedStyle(ancestor);
+        const clipsX = ['hidden', 'clip', 'auto', 'scroll'].includes(ancestorStyle.overflowX);
+        const clipsY = ['hidden', 'clip', 'auto', 'scroll'].includes(ancestorStyle.overflowY);
+        if (clipsX || clipsY) {
+          const clip = ancestor.getBoundingClientRect();
+          if (clipsX) {
+            left = Math.max(left, clip.left);
+            right = Math.min(right, clip.right);
+          }
+          if (clipsY) {
+            top = Math.max(top, clip.top);
+            bottom = Math.min(bottom, clip.bottom);
+          }
+        }
+        ancestor = ancestor.parentElement;
+      }
+      if (right - left <= 1 || bottom - top <= 1) return null;
+      return { left, top, right, bottom, width: right - left, height: bottom - top };
     };
 
     const interactive = [];
@@ -497,7 +524,10 @@ async function measureFirstScreenInventory(page) {
         }
         scroller = scroller.parentElement;
       }
-      const inViewport = raw.bottom > 0 && raw.top < vh && raw.right > 0 && raw.left < vw;
+      // Use the same clipped, painted box as the area inventory. A raw rect inside a horizontal
+      // navigation strip can still be within the window while being completely clipped by the strip;
+      // counting that rect would make off-screen destinations look like first-screen controls.
+      const inViewport = painted(node) !== null;
       interactive.push({
         tag,
         id: node.id || null,
@@ -520,7 +550,10 @@ async function measureFirstScreenInventory(page) {
     for (const node of document.querySelectorAll('.deck *')) {
       if (coreRoot && (node === coreRoot || coreRoot.contains(node))) continue;
       const tag = node.tagName.toLowerCase();
-      if (['html', 'body', 'main', 'section', 'div'].includes(tag)) continue;
+      // Rails and stages are layout containers, not competing painted content. Their child text and
+      // lists are measured separately; counting the aside's transparent box made the Core lose area
+      // dominance even when every visible content box was smaller than the Core.
+      if (['html', 'body', 'main', 'section', 'div', 'aside'].includes(tag)) continue;
       const box = painted(node);
       if (!box) continue;
       const area = Math.round(box.width * box.height);
@@ -675,11 +708,6 @@ async function measurePanelInteriors(page) {
       const style = getComputedStyle(panel);
       const scrollable = style.overflowY === 'auto' || style.overflowY === 'scroll';
       const clipping = style.overflow === 'hidden' || style.overflowY === 'hidden' || style.overflowX === 'hidden';
-      // The reachability rule, in one sentence: content that goes past a box is fine if that box (or any
-      // ancestor between it and the band) can be scrolled to it. A panel is reachable when it scrolls
-      // itself, when it does not clip at all, or when its nearest clipping ancestor scrolls. The first
-      // version only checked the panel's own overflow and reported the rails - which scroll as a
-      // column, with each panel scrolling inside that - as unreachable content.
       const scrollingAncestor = (() => {
         let current = panel.parentElement;
         while (current && current !== document.body) {
@@ -690,22 +718,80 @@ async function measurePanelInteriors(page) {
         }
         return false;
       })();
-      let clippedContent = 0;
-      for (const child of panel.querySelectorAll('*')) {
-        const rect = child.getBoundingClientRect();
-        if (rect.width === 0 && rect.height === 0) continue;
-        if (rect.bottom > box.bottom + 2) clippedContent += 1;
+
+      // Prove the end of the panel is reachable, rather than inferring it from overflow-y:auto. Save
+      // every scroll position we touch: this measurement runs before the interactive inventory and
+      // must not leave the deck scrolled to its last row.
+      const scrollPositions = [{ node: panel, top: panel.scrollTop }];
+      let ancestor = panel.parentElement;
+      while (ancestor && ancestor !== document.body) {
+        scrollPositions.push({ node: ancestor, top: ancestor.scrollTop });
+        ancestor = ancestor.parentElement;
       }
+      const windowScroll = window.scrollY;
+      const last = panel.lastElementChild;
+      let lastChildScrolledIntoView = null;
+      let lastChildVisible = null;
+      if (last) {
+        // scrollIntoView({block:'nearest'}) can leave an already-visible, taller-than-panel list
+        // untouched. First bring the panel itself into view, then use its actual scroll range. At
+        // the range's end the last child's bottom is reachable even when the child is taller than
+        // the panel; requiring the whole child to fit would make ordinary lists impossible to pass.
+        panel.scrollIntoView({ block: 'nearest' });
+        panel.scrollTop = panel.scrollHeight;
+        const reachedBox = panel.getBoundingClientRect();
+        const lastBox = last.getBoundingClientRect();
+        const lastStyle = getComputedStyle(last);
+        const intersects = lastBox.bottom > reachedBox.top && lastBox.top < reachedBox.bottom
+          && lastBox.right > reachedBox.left && lastBox.left < reachedBox.right;
+        lastChildVisible = lastBox.width > 0 && lastBox.height > 0
+          && lastStyle.display !== 'none' && lastStyle.visibility !== 'hidden'
+          && Number(lastStyle.opacity) > 0 && intersects;
+        lastChildScrolledIntoView = lastBox.bottom <= reachedBox.bottom + 1 && intersects;
+      }
+      for (const entry of scrollPositions) entry.node.scrollTop = entry.top;
+      window.scrollTo(window.scrollX, windowScroll);
+
+      // A working panel scroller owns its overflow; the last-child proof above is what makes that
+      // overflow reachable. Only a non-scrolling panel can contribute silently clipped content here.
+      // When the panel is a rail, descendants inside a nested panel scroller belong to THAT panel's
+      // measurement, not to the rail's box. Counting them here made a correctly sized rail look as if
+      // its children were clipped after the probe had scrolled another panel.
+      let clippedContent = 0;
+      if (!scrollable) {
+        for (const child of panel.querySelectorAll('*')) {
+          let nestedScroller = false;
+          for (let owner = child.parentElement; owner && owner !== panel; owner = owner.parentElement) {
+            const ownerStyle = getComputedStyle(owner);
+            if ((ownerStyle.overflowY === 'auto' || ownerStyle.overflowY === 'scroll')
+              && owner.scrollHeight > owner.clientHeight + 1) {
+              nestedScroller = true;
+              break;
+            }
+          }
+          if (nestedScroller) continue;
+          const rect = child.getBoundingClientRect();
+          if (rect.width === 0 && rect.height === 0) continue;
+          if (rect.bottom > box.bottom + 2 || rect.top < box.top - 2) clippedContent += 1;
+        }
+      }
+      const hasOverflow = panel.scrollHeight > panel.clientHeight + 1;
+      const reachable = (!hasOverflow && clippedContent === 0)
+        || (scrollable && lastChildScrolledIntoView === true && lastChildVisible === true);
       rows.push({
         label: (panel.querySelector('h2, h3')?.textContent ?? '').trim().slice(0, 40) || null,
         height: Math.round(box.height),
         scrollHeight: Math.round(panel.scrollHeight),
         clientHeight: Math.round(panel.clientHeight),
+        overflowY: style.overflowY,
+        overflow: style.overflow,
         scrollable,
         clipping,
         clippedContent,
+        lastChildScrolledIntoView,
+        lastChildVisible,
         scrollingAncestor,
-        reachable: clippedContent === 0 || scrollable || (!clipping && scrollingAncestor) || scrollingAncestor,
+        reachable,
       });
     }
     const unreachable = rows.filter((row) => !row.reachable);
@@ -940,7 +1026,9 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
     // =========================================================== PASS 1: MEASURE ===============
     for (const viewport of T46_VIEWPORTS) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      await page.goto(fixture.url(), { waitUntil: 'domcontentloaded', timeout: 30_000 });
+      // Layout is measured after the transient boot reveal, not while it is opening. The explicit
+      // fast path suppresses that reveal; the boot-specific passes below still exercise it for real.
+      await page.goto(fixture.url('?quick=1'), { waitUntil: 'domcontentloaded', timeout: 30_000 });
       // The deck is live once the owner snapshot has been projected: an Idle or Awaiting Core is the
       // signal, and waiting for it is what keeps every measurement below from running against the
       // placeholder the page paints before the first read answers.
@@ -1036,18 +1124,10 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         centre: row.core?.centre ?? null,
       }),
       documentVerdict: evaluateSceneDocumentFit({
-        documentElement: {
-          scrollHeight: row.document?.scrollHeight ?? null,
-          scrollWidth: row.document?.scrollWidth ?? null,
-          clientWidth: row.document?.clientWidth ?? null,
-          overflow: row.document?.htmlOverflow ?? 'visible',
-          overflowY: row.document?.htmlOverflowY ?? 'visible',
-        },
-        body: {
-          overflow: row.document?.bodyOverflow ?? 'visible',
-          overflowY: row.document?.bodyOverflowY ?? 'visible',
-        },
-        viewport: { width: row.viewport.width, height: row.viewport.height },
+        scrollHeight: row.document?.scrollHeight ?? null,
+        innerHeight: row.document?.innerHeight ?? null,
+        bodyOverflowY: row.document?.bodyOverflowY ?? 'visible',
+        htmlOverflowY: row.document?.htmlOverflowY ?? 'visible',
         clippedInside: (row.interiors?.rows ?? []).reduce((sum, panel) => sum + Math.max(0, panel.clippedContent || 0), 0),
       }),
       panelVerdicts: (row.interiors?.rows ?? []).map((panel) => evaluatePanelReachability(panel)),
@@ -1071,7 +1151,7 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       const where = `${viewport.width}x${viewport.height}`;
 
       if (!viewport.mobile) {
-        const headerVerdict = evaluateHeader({ header, maxHeight: T46_GATES.headerMaxHeightPx });
+        const headerVerdict = evaluateHeader({ height: header.height, rows: header.rows, viewport });
         gate(header.present === true, `header present @${where}`, 'a header element exists');
         gate(headerVerdict.ok === true && header.height <= T46_GATES.headerMaxHeightPx,
           `header height @${where}`, `${header.height}px must be <= ${T46_GATES.headerMaxHeightPx}px (${JSON.stringify(headerVerdict.failures)})`);
@@ -1137,15 +1217,15 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
           JSON.stringify({
             scrollHeight: docVerdict.scrollHeight,
             innerHeight: docVerdict.innerHeight,
-            rootOverflowHidden: docVerdict.rootOverflowHidden,
+            bodyClamped: docVerdict.bodyClamped,
             clippedInside: docVerdict.clippedInside,
             failures: docVerdict.failures,
           }));
       } else {
-        gate(docVerdict.rootOverflowHidden === false && docVerdict.clippedInside === 0,
+        gate(docVerdict.bodyClamped === false && docVerdict.clippedInside === 0,
           `mobile document is unclamped with zero silent clipping @${where}`,
           JSON.stringify({
-            rootOverflowHidden: docVerdict.rootOverflowHidden,
+            bodyClamped: docVerdict.bodyClamped,
             clippedInside: docVerdict.clippedInside,
             failures: docVerdict.failures,
           }));
@@ -1253,13 +1333,14 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
       const bootPage = await bootContext.newPage();
       const started = Date.now();
       await bootPage.goto(fixture.url(query), { waitUntil: 'domcontentloaded', timeout: 30_000 });
-      // The overlay is up only while the sequence is reading; wait for it to appear or to have finished.
+      // "Appeared" means a painted overlay, not an already-finished lifecycle record. A sequence that
+      // finishes before this wait must not make the mid-boot isolation gate pass on no measurement.
       const appeared = await bootPage.waitForFunction(
         () => {
           const overlay = document.getElementById('hud-boot-sequence');
           if (!overlay) return false;
-          return overlay.hidden === false || overlay.dataset.outcome === 'finished'
-            || overlay.dataset.outcome === 'expired';
+          const style = getComputedStyle(overlay);
+          return overlay.hidden === false && style.display !== 'none' && style.visibility !== 'hidden';
         },
         null,
         { timeout: 15_000 },
@@ -1355,17 +1436,32 @@ test('T-46: the deck fits one viewport, the Core leads it, and every gate is mea
         });
       }
     }
+    const isolationFor = (measurement) => {
+      if (!measurement) return null;
+      return evaluateBootIsolation({
+        active: measurement.present === true,
+        hidden: measurement.hidden === true,
+        box: measurement.box,
+        viewport: measurement.viewport,
+        backgroundColor: measurement.backgroundColor,
+        opacity: measurement.opacity,
+        pointerEvents: measurement.pointerEvents,
+        zIndex: measurement.zIndex,
+        hudMaxZIndex: measurement.hudMaxZIndex,
+        hitPoints: measurement.hitPoints,
+      });
+    };
     run.boot = {
       firstSession: null,
-      isolation: midBootIsolation ? evaluateBootIsolation({ overlay: midBootIsolation }) : null,
+      isolation: isolationFor(midBootIsolation),
       secondLoad: null,
       quick: null,
       forcedFailure: null,
       reducedMotion: null,
     };
     if (first.appeared) {
-      const isolationVerdict = run.boot.isolation ?? evaluateBootIsolation({ overlay: midBootIsolation });
-      gate(isolationVerdict.ok === true,
+      const isolationVerdict = run.boot.isolation ?? isolationFor(midBootIsolation);
+      gate(midBootIsolation?.hidden === false && isolationVerdict?.ok === true,
         'the boot overlay isolates the viewport with zero HUD chrome bleed-through',
         JSON.stringify({
           alpha: isolationVerdict.alpha,

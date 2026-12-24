@@ -999,12 +999,38 @@ test('T53 review: every rendered beam clears ENGAGED and EXECUTING glyph boxes b
       && document.querySelectorAll('.module:not([hidden]) .module-body > *').length > 0, null, { timeout: 30_000 });
     for (const viewport of viewports) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      await page.waitForFunction(() => {
+      // A resize drives the shipped positionBeams() path asynchronously. Wait for the current viewport,
+      // matching module/beam counts, and stable rendered geometry before sampling label clearances. The
+      // old existence-only wait could measure the previous viewport's paths against the new labels.
+      await page.waitForFunction(({ width, height }) => {
         const api = window.__apexScene;
-        const paths = document.querySelectorAll('#beam-band path.beam');
-        return api?.live?.().seq > 0 && api.beams?.length > 0 && paths.length === api.beams.length
-          && Array.from(paths).every((path) => path.getTotalLength() > 0);
-      }, null, { timeout: 30_000 });
+        const core = document.getElementById('core-stage');
+        const band = document.getElementById('beam-band');
+        if (!api || typeof api.positionBeams !== 'function' || !Array.isArray(api.beams) || !core || !band
+          || innerWidth !== width || innerHeight !== height || api.live().seq <= 0) return false;
+        const paths = Array.from(band.querySelectorAll('svg.beam-svg path.beam'));
+        const modules = Array.from(document.querySelectorAll('.module'))
+          .filter((module) => !module.hidden && getComputedStyle(module).display !== 'none'
+            && module.querySelectorAll('.module-body > *').length > 0);
+        if (paths.length === 0 || api.beams.length !== paths.length || modules.length !== paths.length
+          || paths.some((path) => !path.getAttribute('d') || path.getTotalLength() <= 0)) return false;
+        const rect = (element) => {
+          const box = element.getBoundingClientRect();
+          return [box.left, box.top, box.width, box.height].map((value) => Math.round(value * 100) / 100);
+        };
+        const key = JSON.stringify({
+          core: rect(core),
+          modules: modules.map((module) => [module.id, rect(module)]),
+          paths: paths.map((path) => [path.getAttribute('data-beam'), path.getAttribute('d'), path.getAttribute('transform')]),
+        });
+        const now = Date.now();
+        if (window.__t53LabelStableKey !== key) {
+          window.__t53LabelStableKey = key;
+          window.__t53LabelStableSince = now;
+          return false;
+        }
+        return now - window.__t53LabelStableSince >= 300;
+      }, viewport, { timeout: 30_000 });
       const measured = await page.evaluate(({ name, width, height }) => {
         const labels = ['ENGAGED', 'EXECUTING'].map((word) => {
           const el = document.querySelector(`.core-state-label[data-state-label="${word}"]`);
