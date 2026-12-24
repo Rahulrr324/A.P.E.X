@@ -199,16 +199,16 @@ test('the gate names the controls when it fails, so the report can say which', (
 // ---------------------------------------------------------------------------------------------------
 // FIXTURE 3 — a tiny Core. This is the shape the width-only `isWidest` could not see.
 // ---------------------------------------------------------------------------------------------------
-test('a tiny Core FAILS the min(52vh,38vw) diameter gate (F-04)', () => {
-  // At 1600x900 the brief wants min(52vh, 38vw) = min(468, 608) = 468px. The fixture Core is 144px,
-  // which is the size the old walk recorded when it mis-measured the reticle — less than a third of it.
+test('a tiny Core FAILS the min(40vh,26vw) diameter gate (F-04)', () => {
+  // APEX v3 (L-163): at 1600x900 the target is min(40vh, 26vw) = min(360, 416) = 360px. The fixture
+  // Core is 144px, which is the size the old walk recorded when it mis-measured the reticle.
   const verdict = evaluateCoreSize({
     box: { x: 800, y: 300, width: 144, height: 144 },
     viewport: DESKTOP,
     largestOther: { width: 300, height: 120, label: 'a panel' },
   });
   assert.equal(verdict.ok, false);
-  assert.equal(verdict.expected, 468);
+  assert.equal(verdict.expected, 360);
   assert.ok(verdict.failures.some((line) => /diameter/.test(line)), 'the diameter failure is named');
 });
 
@@ -237,8 +237,8 @@ test('a Core at the target diameter that dominates by area PASSES at all three v
   }
 });
 
-test('a Core that exceeds min(52vh,38vw) + 12% on desktop FAILS the upper bound', () => {
-  // At 1600x900 expected is 468px; +12% is 524px. A 544px Core exceeds it and must fail.
+test('a Core that exceeds min(40vh,26vw) + 12% on desktop FAILS the upper bound', () => {
+  // At 1600x900 expected is 360px; +12% is 403px. A 544px Core exceeds it and must fail.
   const verdict = evaluateCoreSize({
     box: { x: 800, y: 450, width: 544, height: 544 },
     viewport: DESKTOP,
@@ -248,11 +248,11 @@ test('a Core that exceeds min(52vh,38vw) + 12% on desktop FAILS the upper bound'
   assert.ok(verdict.failures.some((line) => /exceeds/.test(line)));
 });
 
-test('the brief\'s own arithmetic is what the gate uses', () => {
-  // 1600x900: 52vh = 468, 38vw = 608 -> 468.  1280x720: 374 vs 486 -> 374.  390x844: 439 vs 148 -> 148.
-  assert.equal(Math.round(expectedCoreDiameter(DESKTOP)), 468);
-  assert.equal(Math.round(expectedCoreDiameter(LAPTOP)), 374);
-  assert.equal(Math.round(expectedCoreDiameter(PHONE)), 148);
+test('the APEX v3 arithmetic is what the gate uses', () => {
+  // 1600x900: 40vh = 360, 26vw = 416 -> 360.  1280x720: 288 vs 333 -> 288.  390x844: 338 vs 101 -> 101.
+  assert.equal(Math.round(expectedCoreDiameter(DESKTOP)), 360);
+  assert.equal(Math.round(expectedCoreDiameter(LAPTOP)), 288);
+  assert.equal(Math.round(expectedCoreDiameter(PHONE)), 101);
 });
 
 test('a Core with no painted box FAILS rather than being skipped', () => {
@@ -331,19 +331,19 @@ test('390x844 that fits passes', () => {
 // ---------------------------------------------------------------------------------------------------
 // Header height, and the contrast floor.
 // ---------------------------------------------------------------------------------------------------
-test('a 64px desktop header FAILS the 48px target; 48px passes', () => {
+test('a 64px desktop header FAILS the 60px ceiling; the 54px band passes', () => {
   const bad = evaluateHeader({ height: 64, rows: 1, viewport: DESKTOP });
   assert.equal(bad.ok, false);
-  assert.equal(bad.max, 48);
-  assert.equal(evaluateHeader({ height: 48, rows: 1, viewport: DESKTOP }).ok, true);
-  assert.equal(evaluateHeader({ height: 48, rows: 2, viewport: DESKTOP }).ok, false, 'two rows fail even at 44px tall');
+  assert.equal(bad.max, 60);
+  assert.equal(evaluateHeader({ height: 54, rows: 1, viewport: DESKTOP }).ok, true);
+  assert.equal(evaluateHeader({ height: 54, rows: 2, viewport: DESKTOP }).ok, false, 'two rows fail even inside the height ceiling');
 });
 
-test('the phone header is held to 44px, and a 56px header FAILS', () => {
-  const bad = evaluateHeader({ height: 56, rows: 1, viewport: PHONE });
+test('the phone header is held to the same 60px ceiling, and a 64px header FAILS', () => {
+  const bad = evaluateHeader({ height: 64, rows: 1, viewport: PHONE });
   assert.equal(bad.ok, false);
-  assert.equal(bad.max, 44);
-  assert.equal(evaluateHeader({ height: 44, rows: 1, viewport: PHONE }).ok, true);
+  assert.equal(bad.max, 60);
+  assert.equal(evaluateHeader({ height: 52, rows: 1, viewport: PHONE }).ok, true);
 });
 
 test('contrast: the worst selector and ratio are reported, and 4.49 fails', () => {
@@ -396,7 +396,7 @@ test('summaryFor carries Core diameter, area ratio, interactive count, clamp sta
   assert.equal(summary.bodyClamped, true);
   assert.equal(summary.contrastSelector, '#briefing-status');
   assert.equal(summary.coreDiameter, 240);
-  assert.equal(summary.coreDiameterRatio, Number((240 / 468).toFixed(3)));
+  assert.equal(summary.coreDiameterRatio, Number((240 / 360).toFixed(3)));
 });
 
 // ---------------------------------------------------------------------------------------------------

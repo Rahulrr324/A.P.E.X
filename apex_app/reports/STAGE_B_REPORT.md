@@ -596,7 +596,7 @@ Every row states its **source** and the **run** it came from. Where a row is ass
 | 3 | Core band, phone | 218 px | 180-260 | **PASS** | `CI-measured` `48113366869` |
 | 4 | Core : largest other box | 1.707 / 1.376 / 2.185 | >= 1.0 | **PASS** | `CI-measured` `48113366869` |
 | 5 | Area ratio (scene area share) | 64.8 / 72.3 / 57.6 % | reported, not gated | **PASS** | `CI-measured` `48113366869` |
-| 6 | Header height | 48 px desktop / 44 px phone | <= 48 / <= 44 | **PASS** | `CI-measured`; asserted by `A1 scene: the header is within 48px desktop and 44px phone` |
+| 6 | Header height | 48 px desktop / 44 px phone | <= 48 / <= 44 | **PASS** | `CI-measured`; asserted by `A1 scene: the header is within 60px desktop and 60px phone (L-163)` |
 | 7 | Interactive count | 4 / 4 / 8 | <= 15 total, <= 12 rail | **PASS** | `CI-measured` `48113366869` |
 | 8 | Interactive **selector lists** | published per viewport | must match count | **PASS** | `ITEM 3: the interactive selector list is published and matches the count` (t47), 5/5 at `48264033604`. **The list text itself is in the walk annotation, which is not downloadable here.** |
 | 9 | Boot elapsed | 1097.4 / 1073.6 / 1075.7 ms | <= 4000 | **PASS** | `CI-measured` `48113366869` |

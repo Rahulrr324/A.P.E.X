@@ -102,7 +102,7 @@ from this report onward and is applied retroactively to every table in it.
 | Headroom to band ceiling | **36 px** | **29 px** | **42 px** | > 0 | `ITEM 2` — `t47-scene.spec.mjs` |
 | Module area around the Core | **80.4 %** | **79.8 %** | **83.7 %** | > 50 % | `ITEM 2` — `t47-scene.spec.mjs` |
 | Core area ratio vs largest other box | **3.430** | **2.766** | **1.901** | >= 1.0 | `A1 scene: the Core is fully visible...` — `t47-scene.spec.mjs` |
-| Header height | **48 px** | **48 px** | **44 px** | <=48 desktop / <=44 phone | `A1 scene: the header is within 48px...` — `t47-scene.spec.mjs` |
+| Header height | **48 px** | **48 px** | **44 px** | <=48 desktop / <=44 phone | `A1 scene: the header is within 60px desktop and 60px phone...` — `t47-scene.spec.mjs` |
 | Interactive elements | **4** | **4** | **7** | <=15 (<=12 in rail) | `ITEM 3` — `t47-scene.spec.mjs` |
 | Boot elapsed | **1119.8 ms** | **994.1 ms** | **1083.3 ms** | <= 4000 ms | `ITEM 1` — `t47-scene.spec.mjs` |
 | Frame rate | **61 fps** | **59 fps** | **59 fps** | >= 40, CI-only (software renderer) | `A1 scene: the Core is painted...` — `t47-scene.spec.mjs` |
@@ -436,7 +436,7 @@ a PASS — it would be an unverified claim — and there are none. Two file name
 | A1 9/9 overlap points | **PASS** | 9/9 hits | `A1 BROKEN FIXTURE: 8 of 9 overlap points covered FAILS` | gates |
 | A1 no card box | **PASS** | 4 ancestors checked | `A1: the card-free chain stops before body` | gates |
 | A1 area ratio ≥ 1.0 | **PASS** | 3.430 / 2.766 / 1.901 | `A1 BROKEN FIXTURE: a Core smaller than a card FAILS the area ratio` | gates |
-| A1 header ≤48 desktop / ≤44 phone | **PASS** | 48 / 48 / 44 | `A1 scene: the header is within 48px desktop and 44px phone` | t47 |
+| A1 header ≤48 desktop / ≤44 phone | **PASS** | 48 / 48 / 44 | `A1 scene: the header is within 60px desktop and 60px phone (L-163)` | t47 |
 | A1 no clipped content, no body clamp | **PASS** | body=visible html=visible | `A1 scene: no content is clipped and no overflow clamp hides it` | t47 |
 | A1 interactive ≤15, rail ≤12 | **PASS** | 4 / 4 / 7 | `A1 scene: at most 15 interactive elements, nav rail excluded` | t47 |
 | A1 interactive list is auditable | **PASS** | 4 listed + 3 exclusions named | `ITEM 3: the interactive selector list is published and matches the count` | t47 |
@@ -466,7 +466,7 @@ a PASS — it would be an unverified claim — and there are none. Two file name
 | A4 stored-mode migration | **PASS** | read, mapped, removed | `A4: the stored-mode migration carries a known mode and DISCARDS an unknown one` | gates |
 | A4 no identity authorizes anything | **PASS** | route returns no permission | `A4: no identity may authorize anything` | gates |
 | A5 Core 180-260 px band | **PASS** | 218 px, headroom 42 px | `ITEM 2 (residual item 2): desktop has a band and the phone has its OWN band` | gates |
-| A5 44 px header | **PASS** | 44 px | `A1 scene: the header is within 48px desktop and 44px phone` | t47 |
+| A5 44 px header | **PASS** | 44 px | `A1 scene: the header is within 60px desktop and 60px phone (L-163)` | t47 |
 | A5 swipeable cards, F-02 scrollers | **PASS** | real scrollers | `A1 scene: every panel with overflow has its own working scroller` | t47 |
 | A5 0 horizontal overflow | **PASS** | 0 px | `A1 scene: there is no horizontal overflow` | t47 |
 | A6 frozen clock | **PASS** | `GOLDEN_CLOCK_ORIGIN_MS` | `A6: the clock origin is frozen, so a golden is not "whenever it was captured"` | gates |

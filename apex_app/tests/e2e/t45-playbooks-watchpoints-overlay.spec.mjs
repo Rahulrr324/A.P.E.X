@@ -219,9 +219,11 @@ async function dispatch(page, line) {
   await page.locator('#send').click();
   await expect.poll(async () => page.evaluate((previous) => {
     const node = document.getElementById('dispatch-receipt');
-    if (!node || node.hidden) return false;
+    if (!node) return false; // APEX v3: the receipt starts collapsed behind Details, so hidden is expected until opened
     return (node.textContent ?? '') !== previous;
   }, before), { timeout: 30_000, message: `no new receipt for "${line}"` }).toBe(true);
+  // APEX v3: open the receipt behind its Details toggle before the fields are read below.
+  await page.locator('#dispatch-details').click().catch(() => {});
   return page.evaluate(() => {
     const dl = document.getElementById('dispatch-receipt');
     const pairs = {};

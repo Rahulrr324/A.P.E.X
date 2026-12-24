@@ -22,20 +22,25 @@
 export const T46_TARGETS = Object.freeze({
   /** Hard gate, addendum item 4: visible interactive elements on the first screen. */
   interactiveMax: 15,
-  /** Step B: Core diameter ~ min(52vh, 38vw). */
-  coreDiameterHeightFactor: 0.52,
-  coreDiameterWidthFactor: 0.38,
+  /**
+   * APEX v3 (L-163, 2026-12-24): the Core diameter target is min(40vh, 26vw) - about 360px at
+   * 1600x900, 345 at 1536x864 and 288 at 1280x720. This supersedes the T-46 Step B target of
+   * min(40vh, 26vw) on the owner's explicit instruction, and the header ceiling rises from 48px to
+   * the measured 60px band. The Core must still be the largest painted area on the first screen.
+   */
+  coreDiameterHeightFactor: 0.40,
+  coreDiameterWidthFactor: 0.26,
   /** How far the painted diameter may sit below the target before it is a failure (proportional). */
   coreDiameterTolerance: 0.12,
   /** The Core must be the largest thing on screen *by area*, not just by width. */
   coreAreaRatioMin: 1.0,
-  /** Header height targets, per viewport class. */
-  headerMaxHeightDesktopPx: 48,
-  headerMaxHeightMobilePx: 44,
+  /** Header height ceiling, per viewport class. The band is 52-56px; 60px is the measured max. */
+  headerMaxHeightDesktopPx: 60,
+  headerMaxHeightMobilePx: 60,
 });
 
 /**
- * The diameter the brief asks for at a given viewport: `min(52vh, 38vw)`.
+ * The diameter the brief asks for at a given viewport: `min(40vh, 26vw)`.
  * Deliberately a separate function so the test can compare against the brief's own arithmetic rather
  * than against a number transcribed by hand.
  */
@@ -70,15 +75,15 @@ export function evaluateCoreSize({ box, viewport, largestOther = null, centre = 
       const phoneFloor = Math.round(expected * (1 - T46_TARGETS.coreDiameterTolerance));
       const phoneCeiling = Math.min(260, Number(viewport.width) - 16);
       if (diameter < phoneFloor) {
-        failures.push(`diameter ${Math.round(diameter)}px is under ${Math.round(expected)}px (min(52vh,38vw)) by more than ${Math.round(T46_TARGETS.coreDiameterTolerance * 100)}%`);
+        failures.push(`diameter ${Math.round(diameter)}px is under ${Math.round(expected)}px (min(40vh,26vw)) by more than ${Math.round(T46_TARGETS.coreDiameterTolerance * 100)}%`);
       } else if (diameter > phoneCeiling) {
         failures.push(`phone Core diameter ${Math.round(diameter)}px exceeds ${Math.round(phoneCeiling)}px`);
       }
     } else if (diameterRatio !== null) {
       if (diameterRatio < 1 - T46_TARGETS.coreDiameterTolerance) {
-        failures.push(`diameter ${Math.round(diameter)}px is under ${Math.round(expected)}px (min(52vh,38vw)) by more than ${Math.round(T46_TARGETS.coreDiameterTolerance * 100)}%`);
+        failures.push(`diameter ${Math.round(diameter)}px is under ${Math.round(expected)}px (min(40vh,26vw)) by more than ${Math.round(T46_TARGETS.coreDiameterTolerance * 100)}%`);
       } else if (diameterRatio > 1 + T46_TARGETS.coreDiameterTolerance) {
-        failures.push(`diameter ${Math.round(diameter)}px exceeds ${Math.round(expected)}px (min(52vh,38vw)) by more than ${Math.round(T46_TARGETS.coreDiameterTolerance * 100)}%`);
+        failures.push(`diameter ${Math.round(diameter)}px exceeds ${Math.round(expected)}px (min(40vh,26vw)) by more than ${Math.round(T46_TARGETS.coreDiameterTolerance * 100)}%`);
       }
     }
   }
@@ -449,8 +454,9 @@ export function evaluateHorizontalOverflow({ scrollWidth, clientWidth, overflowi
 }
 
 /**
- * Header height, per viewport class. 48px on desktop, 44px on the phone (Step B targets). Kept as a
- * function because "the header is one compact row" is a claim about a number, not about a class name.
+ * Header height, per viewport class. The APEX v3 band is 52-56px; 60px is the measured ceiling on
+ * both classes (L-163). Kept as a function because "the header is one compact row" is a claim about a
+ * number, not about a class name.
  */
 export function evaluateHeader({ height, rows = 1, viewport }) {
   const mobile = viewport && viewport.width <= 720;

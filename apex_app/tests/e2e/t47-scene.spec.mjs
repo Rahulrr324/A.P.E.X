@@ -266,13 +266,13 @@ test('STAGE A-REV: the served scene has no inline style attribute (CSP style-src
   }
 });
 
-test('A1 scene: the header is within 48px desktop and 44px phone, and does not wrap', async () => {
+test('A1 scene: the header is within 60px desktop and 60px phone (L-163), and does not wrap', async () => {
   const result = await walk();
   for (const row of result.rows) {
     const header = row.headerVerdict;
     expect(header.ok, `${row.viewport.name}: ${header.failures.join('; ')}`).toBe(true);
     expect(header.max, `${row.viewport.name}: the threshold must match the viewport class`).toBe(
-      row.viewport.width <= 720 ? 44 : 48,
+      60, // APEX v3 header ceiling, both classes (L-163)
     );
   }
 });

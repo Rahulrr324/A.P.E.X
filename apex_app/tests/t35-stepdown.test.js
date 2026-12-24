@@ -260,7 +260,7 @@ describe('T-35 the flash guard: nothing may cycle faster than three times a seco
       assert.ok(ms === 0 || ms >= FLASH_GUARD.minIntervalMs, `a Core state cadence of ${ms} ms is faster than the guard`);
     }
     const keyframes = [...UI_CSS.matchAll(/@keyframes\s+([a-z-]+)/g)].map((m) => m[1]);
-    assert.deepEqual([...new Set(keyframes)].sort(), ['breathe', 'particle-drift', 'spin']);
+    assert.deepEqual([...new Set(keyframes)].sort(), ['breathe', 'core-heartbeat', 'particle-drift', 'spin']);
   });
 });
 

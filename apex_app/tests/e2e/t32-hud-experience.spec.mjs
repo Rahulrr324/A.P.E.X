@@ -3,7 +3,7 @@
 // T-31 proved a real Chromium-family binary runs the shipped page. This suite proves the T-32
 // claims about that page are true in a computed-style sense rather than in the source:
 //
-//   * the void is #05080f, the glass planes blur, the panel radius is 2px and every telemetry
+//   * the void is #070c14 (APEX v3, L-163), the glass planes blur, the panel radius is 12px and every telemetry
 //     counter is tabular-nums;
 //   * the five depth planes have strictly increasing computed z-index, z0 < z1 < z2 < z3 < z4;
 //   * the reticle carries all five data-ring layers, is square, and changes its computed stroke,
@@ -395,15 +395,15 @@ test.describe('T-32 HUD experience', () => {
         await openDeck(page);
         const snapshot = await page.evaluate(DESIGN_SNAPSHOT);
         results.push({ viewport, snapshot });
-        expect(snapshot.voidToken.toLowerCase(), `--bg-void at ${viewport.name}`).toBe('#05080f');
+        expect(snapshot.voidToken.toLowerCase(), `--bg-void at ${viewport.name}`).toBe('#070c14'); // APEX v3 palette (L-163)
         // Chromium reports the computed background-color as an rgb() triple.
         expect(snapshot.bodyBackground.replace(/\s+/g, ' '), `body background at ${viewport.name}`)
-          .toBe('rgb(5, 8, 15)');
+          .toBe('rgb(7, 12, 20)'); // APEX v3 --bg-void #070c14 (L-163)
         expect(snapshot.glass, 'the z3 glass plane exists').not.toBeNull();
         expect(snapshot.glass.backdropFilter, `z3 backdrop-filter at ${viewport.name}`).toContain('blur(');
-        expect(snapshot.glass.borderRadius, `z3 panel radius at ${viewport.name}`).toBe('2px');
+        expect(snapshot.glass.borderRadius, `z3 panel radius at ${viewport.name}`).toBe('12px'); // APEX v3 chamfered panels (L-163)
         expect(snapshot.glass.backgroundColor.replace(/\s+/g, ' '), `z3 glass colour at ${viewport.name}`)
-          .toBe('rgba(12, 28, 48, 0.55)');
+          .toBe('rgba(11, 20, 32, 0.72)'); // APEX v3 --glass (L-163)
         expect(snapshot.critical?.backdropFilter ?? '', 'the z4 plane blurs').toContain('blur(');
         for (const counter of snapshot.tabular) {
           expect(counter.fontVariantNumeric, `${counter.selector} is tabular at ${viewport.name}`)
@@ -453,7 +453,7 @@ test.describe('T-32 HUD experience', () => {
 
       await lockDown(page, 'T-32 Step 2: reticle posture check');
       captured.lockdown = await page.evaluate(RETICLE_POSTURE);
-      expect(captured.lockdown.stroke, 'lockdown reticle is the alarm colour').toContain('225, 6, 0');
+      expect(captured.lockdown.stroke, 'lockdown reticle is the alarm colour').toContain('255, 107, 107') // APEX v3 danger #ff6b6b (L-163);
       expect(captured.lockdown.animationName, 'lockdown stops the continuous layers').toBe('none');
       await releaseLockdown(page, 'T-32 Step 2: reticle posture check complete');
       await setState(page, 'awaiting_approval');
@@ -480,8 +480,8 @@ test.describe('T-32 HUD experience', () => {
 
     expect(captured.idle.caption).toMatch(/idle/i);
     expect(captured.awaiting_approval.caption).toMatch(/awaiting/i);
-    expect(captured.idle.stroke, 'idle is the cyan posture').toContain('0, 229, 255');
-    expect(captured.awaiting_approval.stroke, 'awaiting approval is the gold posture').toContain('255, 176, 0');
+    expect(captured.idle.stroke, 'idle is the cyan posture').toContain('85, 200, 255'); // APEX v3 accent #55c8ff (L-163)
+    expect(captured.awaiting_approval.stroke, 'awaiting approval is the gold posture').toContain('255, 180, 84'); // APEX v3 warn #ffb454 (L-163)
 
     const signature = (posture) => [posture.stroke, posture.weight, posture.dash, posture.telemetryDash].join('|');
     const signatures = Object.entries(captured).map(([state, posture]) => [state, signature(posture)]);

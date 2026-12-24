@@ -153,7 +153,7 @@ test('A1: header 48px desktop and 44px phone pass', () => {
 test('A1 BROKEN FIXTURE: the baseline 64px header FAILS on desktop', () => {
   const result = evaluateHeader({ height: 64, viewport: DESKTOP });
   assert.equal(result.ok, false);
-  assert.match(result.failures.join(' '), /height 64px exceeds 48px/);
+  assert.match(result.failures.join(' '), /height 64px exceeds 60px/);
 });
 
 // ---------------------------------------------------------------------------------------------

@@ -43,8 +43,9 @@ export const T46_VIEWPORTS = Object.freeze([
 // baseline report, the spec and the CI annotation can all quote one definition: a gate that is stated in
 // three places drifts in two of them.
 export const T46_GATES = Object.freeze({
-  headerMaxHeightPx: 48,
-  headerMaxHeightMobilePx: 44,
+  // APEX v3 (L-163): the header band is 52-56px and the ceiling is the measured 60px.
+  headerMaxHeightPx: 60,
+  headerMaxHeightMobilePx: 60,
   coreCentreToleranceRatio: 0.05,
   deckMaxHeightScreens: 1,
   mobileBreakpointPx: 720,

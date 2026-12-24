@@ -90,9 +90,9 @@ describe('T-46 STEP 1: the shell', () => {
     assert.ok(bandRule.indexOf('overflow-y: auto') > -1, 'the scroll region exists');
   });
 
-  test('the header is one <= 48px band and everything in it is a reading', () => {
-    assert.match(UI_CSS, /\.topbar \{[^}]*height: 48px/);
-    assert.match(UI_CSS, /\.topbar \{[^}]*max-height: 48px/);
+  test('the header is one <= 60px band and everything in it is a reading', () => {
+    assert.match(UI_CSS, /\.topbar \{[^}]*height: 54px/);
+    assert.match(UI_CSS, /\.topbar \{[^}]*max-height: 54px/);
     assert.match(UI_CSS, /\.topbar-meta, \.topbar-actions \{ flex-wrap: nowrap/,
       'the header does not wrap');
     // The live readings the brief names are on the band.
@@ -148,7 +148,7 @@ describe('T-46 STEP 1: the phone layout', () => {
       'the phone has rules of its own rather than one override');
     // The three things the brief names, each a rule rather than an intention.
     assert.match(UI_CSS, /body\[data-layout="mobile"\] \.core,\s*body\[data-layout="mobile"\] #core-reticle \{ width: min\(62vw, 15\.5rem\); \}/);
-    assert.match(UI_CSS, /body\[data-layout="mobile"\] \.topbar \{ height: 44px; min-height: 44px; max-height: 44px;/);
+    assert.match(UI_CSS, /body\[data-layout="mobile"\] \.topbar \{ height: 52px; min-height: 52px; max-height: 52px;/);
     // The stage is ONE column on a phone. Without this the Core shared its grid row with the two
     // side panels, started 267px right of the left edge, and the "Core is first" gate failed with the
     // rails beginning above the Core's bottom.
@@ -291,9 +291,9 @@ describe('T-46 STEP 1: the measures popover', () => {
 });
 
 describe('T-46 STEP 1: the Core leads', () => {
-  test('the Core is sized from the space it has and min(52vh, 38vw), not from a constant, and has no card box', () => {
-    assert.match(UI_CSS, /#core-reticle \{[^}]*width: min\(34rem, 52vh, 38vw, 100%, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/,
-      'the reticle takes the smaller of min(52vh, 38vw), its column, and its measured fit');
+  test('the Core is sized from the space it has and min(40vh, 26vw), not from a constant, and has no card box', () => {
+    assert.match(UI_CSS, /#core-reticle \{[^}]*width: min\(34rem, 40vh, 26vw, 100%, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/,
+      'the reticle takes the smaller of min(40vh, 26vw), its column, and its measured fit');
     assert.equal(/max-height/.test(UI_CSS.slice(UI_CSS.indexOf('#core-reticle {'), UI_CSS.indexOf('}', UI_CSS.indexOf('#core-reticle {')))), false,
       'the fit never caps the height, so the reticle stays square');
     assert.match(UI_CSS, /\[data-depth-plane="z3"\]\.stage \{[\s\S]{0,120}background: transparent;[\s\S]{0,120}border: 0;/,
@@ -303,9 +303,9 @@ describe('T-46 STEP 1: the Core leads', () => {
   });
 
   test('prose runs at a readable measure, so it cannot outgrow the Core', () => {
-    assert.match(UI_CSS, /#exec-comms-panel, #exec-comms-panel p, #exec-comms-panel \.exec-comms-line \{[^}]*max-width: min\(46ch, 52vh, 38vw, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
-    assert.match(UI_CSS, /#conversation-panel, #conversation-panel p \{[^}]*max-width: min\(66ch, 52vh, 38vw, 544px, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
-    assert.match(UI_CSS, /\.core-caption \{[^}]*max-width: min\(32rem, 52vh, 38vw, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
+    assert.match(UI_CSS, /#exec-comms-panel, #exec-comms-panel p, #exec-comms-panel \.exec-comms-line \{[^}]*max-width: min\(46ch, 40vh, 26vw, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
+    assert.match(UI_CSS, /#conversation-panel, #conversation-panel p \{[^}]*max-width: min\(66ch, 40vh, 26vw, 544px, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
+    assert.match(UI_CSS, /\.core-caption \{[^}]*max-width: min\(32rem, 40vh, 26vw, calc\(var\(--core-fit, 24rem\) \* 1px\)\)/);
     assert.equal((UI_CSS.match(/\.core-caption \{/g) ?? []).length, 1,
       'one caption rule: a duplicate would let the older max-width win');
   });
